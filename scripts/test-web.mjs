@@ -485,6 +485,8 @@ async function snowScenario(browser, errors) {
     assert(caps.kinds.length && caps.kinds.every(k => k === 'garden-stem-part' || k === 'garden-flower-part'), `snow lies only on what grows above ground: ${caps.kinds}`);
     assert.match(caps.image, /^url\("data:image\/png/, 'the snow on a part is drawn from its own pixels');
     assert.equal(caps.events, 'none', 'the snow on a part is never in the way of a click');
+    const grass = await falling.page.evaluate(() => getComputedStyle(document.querySelector('.garden-grass-layer')).backgroundImage);
+    assert.match(grass, /^url\("data:image\/png.*\), url\(.*grass.*\.png"\)$/, 'snow lies on the grass, over the blades');
     await shot(falling.page, '22-snow.png');
     await falling.ctx.close();
     for (const [url, options, why] of [
@@ -496,7 +498,10 @@ async function snowScenario(browser, errors) {
         await still.page.waitForSelector('.garden-plants-layer .garden-part');
         const capped = await still.page.locator('.garden-part.has-snow-cap').count();
         if (options.reducedMotion) assert(capped > 0, 'snow still lies on the plants without the falling');
-        else assert.equal(capped, 0, '?snow=0 leaves the plants bare');
+        else {
+            assert.equal(capped, 0, '?snow=0 leaves the plants bare');
+            assert.equal(await still.page.locator('.garden-grass-layer.has-snow').count(), 0, '?snow=0 leaves the grass bare');
+        }
         await still.ctx.close();
     }
     console.log('snow: falls in front of the plants and settles on them with ?snow, lies still with reduced motion, and not at all with ?snow=0');

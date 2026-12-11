@@ -3154,6 +3154,15 @@ export class GardenView extends View {
         const grassImg = await loadImage(grassUrl);
         const grassLayer = world.createDiv("garden-grass-layer");
         grassLayer.style.backgroundImage = `url(${grassUrl})`;
+        // On a snowy day snow lies on the blades and between them, the way it lies on the plants.
+        if (snowing()) {
+            learnSprite(grassUrl, grassImg);
+            const grassSnow = snowCapOf(grassUrl);
+            if (grassSnow) {
+                grassLayer.addClass('has-snow');
+                grassLayer.style.backgroundImage = `url(${grassSnow}), url(${grassUrl})`;
+            }
+        }
         grassLayer.style.backgroundSize = `${Math.round(grassImg.naturalWidth * PIXEL_SCALE)}px ${Math.round(grassImg.naturalHeight * PIXEL_SCALE)}px`;
         grassLayer.setCssProps({ '--grass-height': `${Math.round(grassImg.naturalHeight * PIXEL_SCALE)}px` });
 

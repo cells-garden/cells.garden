@@ -2,7 +2,7 @@
  * Falling snow, drawn flake by flake on the garden's own pixel grid: the canvas
  * holds one pixel per art pixel and the page scales it up, pixelated, like
  * every sprite. Three depths make the snow fall through the scene rather than
- * over it: far flakes small, faint and slow, near ones larger, bright and quick.
+ * over it: every flake one art pixel, far ones dimmer and slower, near ones bright.
  * Every flake sways on its own, and a slow wind gusts through all of them.
  */
 
@@ -22,9 +22,9 @@ interface Depth {
 }
 
 const DEPTHS: readonly Depth[] = [
-    { area: 320, speed: [3, 5], sway: 0.6, wind: 0.4, size: 1, alpha: 0.4, colour: '#c9d3f0' },
-    { area: 750, speed: [6, 9], sway: 1.2, wind: 0.7, size: 1, alpha: 0.8, colour: '#eef2ff' },
-    { area: 2600, speed: [11, 15], sway: 2, wind: 1, size: 2, alpha: 0.95, colour: '#ffffff' },
+    { area: 320, speed: [1.5, 2.5], sway: 0.6, wind: 0.3, size: 1, alpha: 0.65, colour: '#c9d3f0' },
+    { area: 750, speed: [2.5, 4], sway: 1, wind: 0.5, size: 1, alpha: 0.85, colour: '#eef2ff' },
+    { area: 1600, speed: [4, 6], sway: 1.4, wind: 0.7, size: 1, alpha: 1, colour: '#ffffff' },
 ];
 
 interface Flake {

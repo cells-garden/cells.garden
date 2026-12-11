@@ -19,6 +19,7 @@ import { mineralOpacity, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
 import { snowCap, snowing } from './weather';
 import { startSnowfall } from './snowfall';
+import { Trail } from './trail';
 import { renderGardenItems } from './items';
 import { PanView } from './pan';
 import { HOLD_MS } from './touch';
@@ -830,7 +831,8 @@ export class GardenView extends View {
     private wormElRefs: HTMLElement[] = [];
     private wormPixelSize = 4;
     private wormSpeed = 960; // ms per tick (1/3 of current speed)
-    private wormTrailCanvas: HTMLCanvasElement | null = null;
+    /** The worm's tunnels and the drawings on the ground (trail.ts), kept from one garden drawn to the next. */
+    private trail: Trail | null = null;
     private wormIsRunning = false;
     private wormHitboxEl: HTMLElement | null = null;
     private _savedWormSegments: { x: number; y: number }[] | null = null;
@@ -1068,13 +1070,11 @@ export class GardenView extends View {
 
             // Draw trail pixel on canvas (dirt tunnel effect)
             // Canvas is ground-only, so offset Y by groundLineY
-            if (this.wormTrailCanvas) {
-                const ctx = this.wormTrailCanvas.getContext('2d');
-                if (ctx) {
-                    ctx.fillStyle = 'rgba(0, 0, 0, 1)';
-                    ctx.fillRect(oldTail.x, oldTail.y - groundLineY, seg, seg);
-                }
-            }
+            const tunnel = { x: oldTail.x, y: oldTail.y - groundLineY, width: seg, height: seg };
+            this.trail?.draw(tunnel, (ctx) => {
+                ctx.fillStyle = 'rgba(0, 0, 0, 1)';
+                ctx.fillRect(tunnel.x, tunnel.y, seg, seg);
+            });
 
             // Update DOM
             this.wormElRefs.forEach((el, i) => {
@@ -1433,13 +1433,9 @@ export class GardenView extends View {
 
 
             // Save canvas/camera anchors before DOM is destroyed.
-            let savedCanvasImage: string | null = null;
             const oldGroundLineY = this._dynamicGroundLineY;
             const oldViewport = this.viewport;
             const oldGroundRatio = oldViewport ? this.groundScreenRatio(oldViewport) : null;
-            if (this.wormTrailCanvas) {
-                try { savedCanvasImage = this.wormTrailCanvas.toDataURL(); } catch { /* unreadable canvas: the trail starts over */ }
-            }
 
             const container = this.contentEl;
             if (!container) return;
@@ -1480,17 +1476,11 @@ export class GardenView extends View {
             this.restorePeek();
             if (this.isDrawingMode) this.attachDrawingMode();
             // Canvas is now ground-only; offset by old ground line to align content
-            if (savedCanvasImage && this.wormTrailCanvas) {
-                const img = new Image();
-                img.onload = () => {
-                    const ctx = this.wormTrailCanvas?.getContext('2d');
-                    if (ctx) {
-                        // Offset by how much the ground line shifted between renders
-                        const yOffset = this._dynamicGroundLineY - oldGroundLineY;
-                        ctx.drawImage(img, 0, yOffset);
-                    }
-                };
-                img.src = savedCanvasImage;
+            const trail = this.viewport ? this._trails.get(this.viewport) : undefined;
+            if (trail) {
+                // Offset by how much the ground line shifted between renders
+                if (this.trail) trail.adopt(this.trail, this._dynamicGroundLineY - oldGroundLineY);
+                this.trail = trail;
             }
 
             // --- VIEW RESTORATION ---
@@ -1635,12 +1625,13 @@ export class GardenView extends View {
     };
 
     private screenToCanvasCoords(e: MouseEvent): { x: number; y: number } | null {
-        if (!this.wormTrailCanvas) return null;
-        const rect = this.wormTrailCanvas.getBoundingClientRect();
-        // rect is the CSS-displayed size of the canvas (affected by zoom/pan transform)
-        // canvas.width/height is the pixel resolution
-        const scaleX = this.wormTrailCanvas.width / rect.width;
-        const scaleY = this.wormTrailCanvas.height / rect.height;
+        const layer = this.trail?.layer;
+        if (!layer) return null;
+        const rect = layer.getBoundingClientRect();
+        // rect is the CSS-displayed size of the ground (affected by zoom/pan transform)
+        // offsetWidth/offsetHeight is its size in world pixels, a trail pixel each
+        const scaleX = layer.offsetWidth / rect.width;
+        const scaleY = layer.offsetHeight / rect.height;
         return {
             x: (e.clientX - rect.left) * scaleX,
             y: (e.clientY - rect.top) * scaleY
@@ -1648,33 +1639,43 @@ export class GardenView extends View {
     }
 
     private drawOnCanvas(e: MouseEvent) {
-        if (!this.wormTrailCanvas) return;
-        const ctx = this.wormTrailCanvas.getContext('2d');
-        if (!ctx) return;
+        const trail = this.trail;
+        if (!trail) return;
         const coords = this.screenToCanvasCoords(e);
         if (!coords) return;
 
         const brush = this.isActivelyErasing ? 32 : 4;
-        ctx.fillStyle = 'rgba(0, 0, 0, 1)';
-        ctx.strokeStyle = 'rgba(0, 0, 0, 1)';
+        const erasing = this.isActivelyErasing;
+        const from = !erasing && this.lastDrawX >= 0 ? { x: this.lastDrawX, y: this.lastDrawY } : coords;
+        // All the stroke can reach: the line between its ends, a brush wide, with its square caps.
+        const reach = {
+            x: Math.min(from.x, coords.x) - brush,
+            y: Math.min(from.y, coords.y) - brush,
+            width: Math.abs(coords.x - from.x) + 2 * brush,
+            height: Math.abs(coords.y - from.y) + 2 * brush,
+        };
+        trail.draw(reach, (ctx) => {
+            ctx.fillStyle = 'rgba(0, 0, 0, 1)';
+            ctx.strokeStyle = 'rgba(0, 0, 0, 1)';
 
-        if (this.isActivelyErasing) {
-            // A round eraser, rubbing the tunnels back out.
-            ctx.globalCompositeOperation = 'destination-out';
-            ctx.beginPath();
-            ctx.arc(coords.x, coords.y, brush / 2, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.globalCompositeOperation = 'source-over';
-        } else if (this.lastDrawX >= 0) {
-            ctx.lineWidth = brush;
-            ctx.lineCap = 'square';
-            ctx.beginPath();
-            ctx.moveTo(this.lastDrawX, this.lastDrawY);
-            ctx.lineTo(coords.x, coords.y);
-            ctx.stroke();
-        } else {
-            ctx.fillRect(coords.x - brush / 2, coords.y - brush / 2, brush, brush);
-        }
+            if (erasing) {
+                // A round eraser, rubbing the tunnels back out.
+                ctx.globalCompositeOperation = 'destination-out';
+                ctx.beginPath();
+                ctx.arc(coords.x, coords.y, brush / 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalCompositeOperation = 'source-over';
+            } else if (this.lastDrawX >= 0) {
+                ctx.lineWidth = brush;
+                ctx.lineCap = 'square';
+                ctx.beginPath();
+                ctx.moveTo(this.lastDrawX, this.lastDrawY);
+                ctx.lineTo(coords.x, coords.y);
+                ctx.stroke();
+            } else {
+                ctx.fillRect(coords.x - brush / 2, coords.y - brush / 2, brush, brush);
+            }
+        }, !erasing);
 
         this.lastDrawX = coords.x;
         this.lastDrawY = coords.y;
@@ -1715,8 +1716,7 @@ export class GardenView extends View {
     }
 
     private clearDrawing() {
-        const ctx = this.wormTrailCanvas?.getContext('2d');
-        if (ctx && this.wormTrailCanvas) ctx.clearRect(0, 0, this.wormTrailCanvas.width, this.wormTrailCanvas.height);
+        this.trail?.clear();
     }
 
     /** The label under the buttons: what the pointer is over, or the tool in hand. */
@@ -2287,6 +2287,8 @@ export class GardenView extends View {
     private _touchTap: { x: number; y: number; t: number } | null = null;
     /** Per garden drawn: settles once its plants are drawn, part by part (renderPlantSprite). */
     private _plantsDrawn = new WeakMap<HTMLElement, Promise<unknown>>();
+    /** Per garden drawn: its ground's trail, which takes the old one's tiles once it is swapped in (onOpen). */
+    private _trails = new WeakMap<HTMLElement, Trail>();
 
     /**
      * Right-click in the garden: on a plant's part, that cell's menu; anywhere else
@@ -2854,8 +2856,13 @@ export class GardenView extends View {
 
     private applyWorldTransform(world: HTMLElement, viewport: HTMLElement) {
         // Standard 2D camera math: origin at top-left makes centering predictable
-        world.setCssStyles({ transformOrigin: '0 0' });
-        world.style.transform = `translate(${this.currentTranslateX}px, ${this.currentTranslateY}px) scale(${this.zoom})`;
+        const transform = `translate(${this.currentTranslateX}px, ${this.currentTranslateY}px) scale(${this.zoom})`;
+        // The snow and the fireflies on the world (renderGardenCanvas) move with it.
+        for (const el of [world, viewport.querySelector<HTMLElement>('.garden-world-front')]) {
+            if (!el) continue;
+            el.setCssStyles({ transformOrigin: '0 0' });
+            el.style.transform = transform;
+        }
         this.followPeek();
     }
 
@@ -3048,10 +3055,17 @@ export class GardenView extends View {
         this._viewportObserver = null;
         const viewport = parent.createDiv("garden-canvas-viewport");
         const world = viewport.createDiv("garden-world");
+        // What falls and flies over all of the scene, the snow and the fireflies,
+        // is not in the world but on it: the same size, moved with it
+        // (applyWorldTransform). The snow is a canvas the browser keeps as a layer
+        // of its own, and one inside the zoomed world makes the browser keep the
+        // whole world as a layer too, at its full size: on a phone, more memory
+        // than a large garden zoomed out can have.
+        const front = viewport.createDiv("garden-world-front");
 
         const shown = this.shownPlants();
         const calculatedWidth = Math.max(3, shown.length) * PLANT_SPACING + WORLD_PADDING * 2;
-        world.style.width = `${calculatedWidth}px`;
+        world.style.width = front.style.width = `${calculatedWidth}px`;
 
         // The backdrops are measured before they are laid out: each is drawn at its
         // own size times PIXEL_SCALE, so the scene keeps its pixel grid.
@@ -3074,10 +3088,12 @@ export class GardenView extends View {
         const skyHeight = Math.max(maxAbove + 208, BASE_SKY);
         const groundHeight = Math.max(maxUnderground + 160, BASE_GROUND);
         this._dynamicGroundLineY = skyHeight;
-        world.style.height = `${skyHeight + groundHeight}px`;
+        world.style.height = front.style.height = `${skyHeight + groundHeight}px`;
         // Every layer's placement is written against these two (see styles.css).
-        world.style.setProperty('--sky', `${skyHeight}px`);
-        world.style.setProperty('--ground', `${groundHeight}px`);
+        for (const el of [world, front]) {
+            el.style.setProperty('--sky', `${skyHeight}px`);
+            el.style.setProperty('--ground', `${groundHeight}px`);
+        }
 
         const { skyColor, starOpacity } = this.getDayNightState();
 
@@ -3120,7 +3136,7 @@ export class GardenView extends View {
         // Lite mode (iPhones and iPads) keeps it: one looping image, and the snow is the season's to see.
         if (snowing() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             this._stopSnowfall?.();
-            this._stopSnowfall = startSnowfall(world.createEl('canvas', { cls: 'garden-snow-layer' }), PIXEL_SCALE);
+            this._stopSnowfall = startSnowfall(front.createEl('canvas', { cls: 'garden-snow-layer' }), PIXEL_SCALE);
         }
 
         const groundLayer = world.createDiv("garden-ground-layer");
@@ -3130,10 +3146,7 @@ export class GardenView extends View {
 
         // The worm's tunnels, and whatever anyone drew: the ground only.
         const trailLayer = world.createDiv("garden-worm-trail-layer");
-        const trailCanvas = trailLayer.createEl('canvas');
-        trailCanvas.width = calculatedWidth;
-        trailCanvas.height = groundHeight;
-        this.wormTrailCanvas = trailCanvas;
+        this._trails.set(viewport, new Trail(trailLayer, calculatedWidth, groundHeight));
 
         const wormLayer = world.createDiv("garden-worm-layer");
         const night = starOpacity > 0.1;
@@ -3180,7 +3193,8 @@ export class GardenView extends View {
 
         const plantsLayer = world.createDiv("garden-plants-layer");
 
-        const fireflyLayer = world.createDiv("garden-firefly-layer");
+        // Over the snow, as they always were.
+        const fireflyLayer = front.createDiv("garden-firefly-layer");
         fireflyLayer.style.setProperty('--firefly-color', night ? '#7eb357' : '#5e7e50');
         fireflyLayer.style.setProperty('--glow-opacity', String(starOpacity));
         this.createFireflies(fireflyLayer, skyHeight);

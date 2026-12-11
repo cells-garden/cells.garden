@@ -44,6 +44,18 @@
     overflow: hidden;
 }
 
+/* The snow and the fireflies, over everything in the world: in a box of the
+   world's size and camera laid on it (garden.ts, renderGardenCanvas), not in
+   the world itself, so the snow's canvas never turns the whole world into one
+   more layer for the browser to keep. */
+.garden-world-front {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
 
 /*
  * The scene, layer by layer. The view sets only what an image decides: its
@@ -170,7 +182,9 @@
     pointer-events: none;
 }
 
-/* The worm's tunnels are drawn on the ground, so this starts at the horizon. */
+/* The worm's tunnels are drawn on the ground, so this starts at the horizon.
+   They are drawn in tiles (trail.ts) that overlap at their edges: the layer,
+   not each tile, is see-through, so the overlaps are still one drawing. */
 .garden-worm-trail-layer {
     position: absolute;
     top: var(--sky);
@@ -178,14 +192,12 @@
     bottom: 0;
     left: 0;
     z-index: 3;
+    opacity: 0.12;
     pointer-events: none;
 }
 
 .garden-worm-trail-layer canvas {
     position: absolute;
-    top: 0;
-    left: 0;
-    opacity: 0.12;
 }
 
 .garden-worm-layer {
@@ -2683,3 +2695,26 @@
 :root[data-lite] .garden-firefly,
 :root[data-lite] .garden-worm-segment { will-change: auto; }
 :root[data-lite] .garden-peek-chip { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--background-primary); }
+
+/* A highlighted part pulses all the time, and a browser keeps a part whose
+   filter is animated as a layer of its own, and with it the whole zoomed world
+   (see .garden-world-front): on a phone, the memory a large garden cannot
+   spare. Light mode animates a number instead and brightens the part by it,
+   which paints with the rest of the garden: the same pulse, at the same pace. */
+@property --garden-pulse {
+    syntax: '<number>';
+    inherits: false;
+    initial-value: 0;
+}
+
+@keyframes garden-highlight-pulse-lite {
+    0%, 100% { --garden-pulse: 0; }
+    50% { --garden-pulse: 1; }
+}
+
+:root[data-lite] .garden-stem-container:not(.is-standby-plant) .garden-part-slow-pulse {
+    animation-name: garden-highlight-pulse-lite;
+    filter: brightness(calc(1.1 + 0.5 * var(--garden-pulse)));
+    /* Its filter changes every frame: a transition on it would be animating the filter again. */
+    transition: none;
+}

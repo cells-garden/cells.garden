@@ -537,6 +537,112 @@ async function snowScenario(browser, errors) {
     console.log('snow: falls in front of the plants and settles on them with ?snow, lies still with reduced motion, and not at all with ?snow=0');
 }
 
+/**
+ * A large garden on an iPhone (issue #28): 48 plants, tall stems, deep roots,
+ * highlighted cells pulsing, snow falling, panned across and pinched all the
+ * way out. Safari closes the tab once it holds more than an iPhone allows, and
+ * the garden is drawn zoomed: what it composites is drawn at its full size in
+ * the world's own pixels, times the screen's (3x, so 9 pixels for each), and
+ * zoomed out the world on screen is many screens of it. One composited layer
+ * inside the world makes Safari composite the world itself too, and with it
+ * the snow layer, the trail and every plant over them: for this garden zoomed
+ * out, some 660 MB a layer. Chrome draws its layers at the size on screen, so
+ * it cannot show that cost, but it can show what causes it. The budget:
+ *
+ * - nothing inside .garden-world is composited, in Chrome's own layer tree:
+ *   before the fix, 61 to 72 layers there (the snow, the trail canvas, the
+ *   pulsing parts, and the plants over them);
+ * - its canvases hold under 16 MB together, and none is over 16,777,216
+ *   pixels, the most Safari draws in one canvas: before, 74 MB, and a trail
+ *   canvas of 17,205,760 pixels that Safari would not have drawn at all.
+ */
+async function largeGardenScenario(browser, errors) {
+    const files = (dir) => readdirSync(join(PACK, dir)).filter((f) => f.endsWith('.png')).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    const roots = files('roots'), minerals = files('minerals'), seeds = files('seeds');
+    const projects = Array.from({ length: 48 }, (_, p) => {
+        const type = PLANT_TYPES[p % PLANT_TYPES.length];
+        const sprites = (zone) => (existsSync(join(PACK, type, zone)) ? files(`${type}/${zone}`).map((f) => `${type}/${zone}/${f}`) : []);
+        const stems = sprites('stem'), flowers = sprites('flowers');
+        const count = (lo, hi) => lo + ((p * 7919) % (hi - lo + 1));
+        // Every fourth plant has a highlighted cell in each zone: those parts pulse.
+        const cells = (zone, n, path) => Array.from({ length: n }, (_, i) => ({
+            id: `item_${p}_${zone}_${i}`, content: `${zone} ${p}.${i}`, isComplete: false,
+            ...(path(i) ? { imagePath: path(i) } : {}), ...(i === 3 && p % 4 === 0 ? { highlighted: true } : {}),
+        }));
+        return {
+            id: `proj_${p}`, name: `Plant ${p}`, seed: `Plant ${p}`, seedImagePath: `seeds/${seeds[p % seeds.length]}`,
+            standby: p % 9 === 8, hue: (p * 37) % 360, order: p, plantType: type,
+            stem: cells('stem', count(10, 34), (i) => stems[i % stems.length]),
+            flowers: cells('flowers', count(2, 8), (i) => flowers[i % flowers.length]),
+            roots: cells('roots', count(6, 20), (i) => `roots/${roots[(p + i) % roots.length]}`),
+            minerals: cells('minerals', count(6, 20), (i) => `minerals/${minerals[(p * 3 + i) % minerals.length]}`),
+        };
+    });
+    const ctx = await browser.newContext({ viewport: { width: 414, height: 896 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: IPHONE_UA });
+    await ctx.addInitScript((garden) => {
+        if (!localStorage.getItem('cells.garden/v1')) localStorage.setItem('cells.garden/v1', JSON.stringify(garden));
+    }, { version: 1, updatedAt: new Date().toISOString(), settings: {}, projects });
+    const page = await ctx.newPage();
+    watchErrors(page, 'large garden', errors);
+    await page.goto(`${BASE}?snow`, { waitUntil: 'networkidle' });
+    await gardenSettled(page);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.lite), 'true', 'an iPhone runs the garden light');
+    await page.waitForSelector('.garden-snow-layer');
+    await page.waitForSelector('.garden-part-slow-pulse');
+    await page.click('.garden-board-toggle');
+    await page.waitForFunction(() => document.documentElement.dataset.board === 'hidden');
+
+    // A finger across the garden, then two pinching it all the way out, then across again.
+    const cdp = await ctx.newCDPSession(page);
+    const box = await page.locator('.garden-canvas-viewport').boundingBox();
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const pan = async (dx) => {
+        await touch('touchStart', [{ x: cx, y: cy, id: 0 }]);
+        for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: cx + (dx * i) / 8, y: cy, id: 0 }]);
+        await touch('touchEnd', []);
+    };
+    for (let i = 0; i < 6; i++) await pan(-box.width * 0.8);
+    const spread = (d) => [{ x: cx - d, y: cy, id: 0 }, { x: cx + d, y: cy, id: 1 }];
+    for (let k = 0; k < 6; k++) {
+        await touch('touchStart', spread(160));
+        for (let d = 150; d >= 20; d -= 10) await touch('touchMove', spread(d));
+        await touch('touchEnd', []);
+    }
+    for (let i = 0; i < 4; i++) await pan(i % 2 ? 120 : -120);
+    await page.waitForTimeout(500);
+    const zoom = await page.evaluate(() => Number(/scale\(([\d.]+)\)/.exec(document.querySelector('.garden-world').style.transform)?.[1]));
+    assert(zoom < 0.1, `pinched all the way out: zoom ${zoom}`);
+
+    // Every composited layer, and whether it is inside the world.
+    let layers = null;
+    cdp.on('LayerTree.layerTreeDidChange', (e) => { if (e.layers) layers = e.layers; });
+    await cdp.send('DOM.getDocument', { depth: 0 });
+    await cdp.send('LayerTree.enable');
+    for (let i = 0; i < 50 && !layers; i++) await page.waitForTimeout(100);
+    assert(layers?.length, 'the layer tree is there to read');
+    const inWorld = [];
+    for (const layer of layers) {
+        if (!layer.backendNodeId) continue;
+        const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: layer.backendNodeId }).catch(() => ({}));
+        if (!object?.objectId) continue;
+        const { result } = await cdp.send('Runtime.callFunctionOn', {
+            objectId: object.objectId, returnByValue: true,
+            functionDeclaration: 'function () { const el = this.nodeType === 1 ? this : this.parentElement; return el?.closest(".garden-world") ? el.className || el.tagName : null; }',
+        });
+        if (result.value) inWorld.push(`${result.value} ${Math.round(layer.width)}x${Math.round(layer.height)}`);
+    }
+    await cdp.send('LayerTree.disable');
+    assert.deepEqual(inWorld, [], 'nothing inside the zoomed world is composited: on an iPhone that would composite the whole world');
+
+    const canvases = await page.evaluate(() => [...document.querySelectorAll('canvas')].map((c) => c.width * c.height));
+    const canvasMB = canvases.reduce((n, px) => n + px, 0) * 4 / 2 ** 20;
+    assert(canvasMB < 16, `the garden's canvases hold ${canvasMB.toFixed(1)} MB`);
+    assert(Math.max(...canvases) <= 16_777_216, `no canvas is bigger than Safari draws: ${Math.max(...canvases)} pixels`);
+    console.log(`large garden: 48 plants zoomed out to ${zoom.toFixed(2)} on an iPhone, nothing composited in the world, ${canvases.length} canvases in ${canvasMB.toFixed(1)} MB`);
+    await ctx.close();
+}
+
 async function routeScenario(browser, errors) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await ctx.newPage();
@@ -1342,6 +1448,34 @@ async function scenario(browser, errors) {
     await page.$eval('.garden-worm-hitbox', (el) => el.click());
     await page.waitForSelector('.drawing-toolbar');
     assert.deepEqual(await corner(), { toggle: false, toolbars: 1 }, 'drawing should hide the board toggle under its toolbar');
+    // A stroke across the edge between two of the trail's tiles (trail.ts, 254
+    // world pixels a side), in the middle of the ground on screen. Each tile
+    // gets its side of it, and the edge it shares with the other.
+    const stroke = await page.evaluate(() => {
+        const layer = document.querySelector('.garden-worm-trail-layer');
+        const r = layer.getBoundingClientRect(), v = document.querySelector('.garden-canvas-viewport').getBoundingClientRect();
+        const s = r.width / layer.offsetWidth;
+        const left = (Math.max(r.left, v.left) - r.left) / s, right = (Math.min(r.right, v.right) - r.left) / s;
+        const edge = Math.ceil((left + right) / 2 / 254) * 254;
+        const y = Math.round(((Math.max(r.top, v.top) + Math.min(r.bottom, v.bottom)) / 2 - r.top) / s);
+        const at = (x) => ({ x: r.left + x * s, y: r.top + y * s });
+        return { edge, y, from: at(edge - 12), to: at(edge + 12), onScreen: edge + 12 < right };
+    });
+    assert(stroke.onScreen, `a tile edge on screen to draw across: ${JSON.stringify(stroke)}`);
+    const trailAt = (spots) => page.evaluate((spots) => spots.map(([x, y]) => {
+        const tiles = [...document.querySelectorAll('.garden-worm-trail-layer canvas')].filter((c) => {
+            const l = parseFloat(c.style.left), t = parseFloat(c.style.top);
+            return x >= l && x < l + c.width && y >= t && y < t + c.height;
+        });
+        return tiles.filter((c) => c.getContext('2d').getImageData(x - parseFloat(c.style.left), y - parseFloat(c.style.top), 1, 1).data[3] === 255).length;
+    }), spots);
+    // Either side of the edge, and on it: one tile each side, both on the edge.
+    const spots = [[stroke.edge - 6, stroke.y], [stroke.edge, stroke.y], [stroke.edge + 6, stroke.y]];
+    await page.mouse.move(stroke.from.x, stroke.from.y);
+    await page.mouse.down();
+    await page.mouse.move(stroke.to.x, stroke.to.y, { steps: 6 });
+    await page.mouse.up();
+    assert.deepEqual(await trailAt(spots), [1, 2, 1], 'a stroke across two tiles of the trail is drawn on both, and on the edge they share');
     await page.evaluate(() => {
         const garden = JSON.parse(localStorage.getItem('cells.garden/v1'));
         garden.projects[0].seed = garden.projects[0].name = 'Drawn over';
@@ -1353,6 +1487,9 @@ async function scenario(browser, errors) {
     await page.waitForFunction(() => [...document.querySelectorAll('.seed-content')].some((el) => el.textContent === 'Drawn over'));
     await gardenSettled(page);
     assert.deepEqual(await corner(), { toggle: false, toolbars: 1 }, 'a redraw while drawing should keep the toolbar, and the toggle aside');
+    assert.deepEqual(await trailAt(spots), [1, 2, 1], 'what was drawn on the ground is still there when the garden is drawn again');
+    await page.click('.drawing-toolbar-btn:has-text("⌫")');
+    assert.deepEqual(await trailAt(spots), [0, 0, 0], 'clearing the drawing rubs it all out');
     await page.click('.drawing-toolbar-btn:has-text("✕")');
     assert.deepEqual(await corner(), { toggle: true, toolbars: 0 }, 'leaving drawing mode should bring the board toggle back');
 
@@ -2826,6 +2963,7 @@ try {
     await scenario(browser, errors);
     await changelogScenario(unmarkedContext, errors);
     await snowScenario(browser, errors);
+    await largeGardenScenario(browser, errors);
     if (supabaseUrl()) {
         // The full Chromium in headless mode: the lighter headless shell has no notifications to show a push with.
         const full = await chromium.launch({ channel: 'chromium' });

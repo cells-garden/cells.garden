@@ -86,7 +86,8 @@ html[data-context="popup"] .garden-pan-toggle {
     display: none;
 }
 
-html[data-context="popup"].popup-aimed .garden-world {
+html[data-context="popup"].popup-aimed .garden-world,
+html[data-context="popup"].popup-aimed .garden-world-front {
     transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -263,7 +264,8 @@ html[data-context="popup"].popup-aimed .garden-world {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    html[data-context="popup"].popup-aimed .garden-world {
+    html[data-context="popup"].popup-aimed .garden-world,
+    html[data-context="popup"].popup-aimed .garden-world-front {
         transition: none;
     }
 }

@@ -18,6 +18,7 @@ import { View } from './ui';
 import { mineralOpacity, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
 import { snowCap, snowing } from './weather';
+import { startSnowfall } from './snowfall';
 import { renderGardenItems } from './items';
 import { PanView } from './pan';
 import { HOLD_MS } from './touch';
@@ -40,7 +41,6 @@ import mountainsUrl from '../assets/mountains.png';
 import groundUrl from '../assets/ground_tile.png';
 import grassUrl from '../assets/grass.png';
 import starsPatternUrl from '../assets/stars_pattern.gif';
-import snowUrl from '../assets/snow.gif';
 import flower1Url from '../assets/pack/plant_1/flowers/flower1.png';
 import flower2Url from '../assets/pack/plant_1/flowers/flower2.png';
 
@@ -1724,6 +1724,8 @@ export class GardenView extends View {
     }
 
     private _viewportObserver: ResizeObserver | null = null;
+    /** Stops the falling snow (snowfall.ts); it also stops by itself when its canvas goes. */
+    private _stopSnowfall: (() => void) | null = null;
     private _lastViewportSize: { width: number; height: number } | null = null;
     private _viewportAnchorFrame = 0;
 
@@ -1866,6 +1868,8 @@ export class GardenView extends View {
 
         this.stopFireflies();
         this.stopShootingStars();
+        this._stopSnowfall?.();
+        this._stopSnowfall = null;
         this.stopAnt();
         this.stopWorm();
         this.stopPets();
@@ -3105,11 +3109,8 @@ export class GardenView extends View {
 
         // Lite mode (iPhones and iPads) keeps it: one looping image, and the snow is the season's to see.
         if (snowing() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            const snowLayer = world.createDiv("garden-snow-layer");
-            snowLayer.style.backgroundImage = `url(${snowUrl})`;
-            void loadImage(snowUrl).then((snowImg) => {
-                snowLayer.style.backgroundSize = `${snowImg.naturalWidth * PIXEL_SCALE}px ${snowImg.naturalHeight * PIXEL_SCALE}px`;
-            });
+            this._stopSnowfall?.();
+            this._stopSnowfall = startSnowfall(world.createEl('canvas', { cls: 'garden-snow-layer' }), PIXEL_SCALE);
         }
 
         const groundLayer = world.createDiv("garden-ground-layer");

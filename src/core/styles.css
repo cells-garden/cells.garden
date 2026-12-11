@@ -150,8 +150,8 @@
     right: 0;
     height: var(--sky);
     z-index: 9;
-    background-repeat: repeat;
-    mix-blend-mode: screen;
+    /* Its canvas holds one pixel per art pixel (snowfall.ts); the page scales it up like the sprites. */
+    width: 100%;
     image-rendering: pixelated;
     pointer-events: none;
 }

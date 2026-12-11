@@ -462,15 +462,27 @@ async function snowScenario(browser, errors) {
         return { ctx, page, snow: page.locator('.garden-snow-layer') };
     };
     const falling = await layer(`${BASE}?snow`);
-    await falling.page.waitForFunction(() => getComputedStyle(document.querySelector('.garden-snow-layer')).backgroundSize === '680px 840px');
     const style = await falling.snow.evaluate(el => {
         const css = getComputedStyle(el);
         const ground = document.querySelector('.garden-ground-layer').getBoundingClientRect();
-        return { image: css.backgroundImage, blend: css.mixBlendMode, z: css.zIndex, events: css.pointerEvents, bottom: el.getBoundingClientRect().bottom, horizon: ground.top };
+        return { tag: el.tagName, render: css.imageRendering, z: css.zIndex, events: css.pointerEvents, bottom: el.getBoundingClientRect().bottom, horizon: ground.top, scale: el.getBoundingClientRect().width / el.width };
     });
-    assert.match(style.image, /snow.*\.gif/, 'the snow is the animated frames from Figma');
-    assert.deepEqual([style.blend, style.z, style.events], ['screen', '9', 'none'], 'in front of the plants, its black left out, never in the way of a click');
+    assert.equal(style.tag, 'CANVAS', 'the snow is drawn flake by flake');
+    assert.deepEqual([style.render, style.z, style.events], ['pixelated', '9', 'none'], 'in front of the plants, on the pixel grid, never in the way of a click');
+    assert(Math.abs(style.scale - 4) < 0.1, `one canvas pixel per art pixel, ${style.scale}`);
     assert(Math.abs(style.bottom - style.horizon) < 1, 'it falls to the horizon, not into the ground');
+    const flakes = () => falling.snow.evaluate(el => {
+        const data = el.getContext('2d').getImageData(0, 0, el.width, el.height).data;
+        const lit = [];
+        for (let i = 3; i < data.length; i += 4) if (data[i]) lit.push(i);
+        return lit;
+    });
+    await falling.page.waitForTimeout(300);
+    const before = await flakes();
+    await falling.page.waitForTimeout(600);
+    const after = await flakes();
+    assert(before.length > 20, `flakes in the sky: ${before.length}`);
+    assert.notDeepEqual(before, after, 'and they fall');
     await falling.page.waitForSelector('.garden-part.has-snow-cap');
     const caps = await falling.page.evaluate(() => {
         const parts = [...document.querySelectorAll('.garden-plants-layer .garden-part')];

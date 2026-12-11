@@ -143,7 +143,10 @@ test('animated stars and ambiguous logos stay protected while Plume uses its rec
     assert.equal(stars.format, 'gif');
     assert.equal(stars.status, 'reference-only');
     const plume = coverage.assets.filter(a => a.path.includes('/plant_9/'));
-    assert.equal(plume.length, 5);
+    // Plume keeps its five reconciled sprites; the Figma import may add more of it.
+    for (const sprite of ['flowers/flower_1.png', 'flowers/flower_2.png', 'stem/Stem_1.png', 'stem/Stem_2.png', 'stem/Stem_3.png']) {
+        assert(plume.some(a => a.path === `src/assets/pack/plant_9/${sprite}`), `Plume lost ${sprite}`);
+    }
     assert(plume.every(a => a.sourceNodeId && a.exportNodeId && (a.status === 'source-verified'
         || (a.status === 'unverified' && a.figmaSha256 === null && a.figmaImageSha1 === null))));
     const logos = coverage.assets.filter(a => /CG_logo/.test(a.path));

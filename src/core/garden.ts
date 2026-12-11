@@ -17,7 +17,7 @@ import { ConfirmDeleteModal, CreateProjectModal, ShortcutsModal } from './modals
 import { View } from './ui';
 import { mineralOpacity, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
-import { snowing } from './weather';
+import { snowCap, snowing } from './weather';
 import { renderGardenItems } from './items';
 import { PanView } from './pan';
 import { HOLD_MS } from './touch';
@@ -165,6 +165,32 @@ function learnSprite(url: string, img: HTMLImageElement) {
     } catch {
         spritePixels.set(url, null);
     }
+}
+
+/** The snow settled on each sprite, as an image URL, by the sprite's URL (snowCapOf). Null where none settles. */
+const snowCaps = new Map<string, string | null>();
+
+/** The snow that settles on a sprite (weather.ts, snowCap), drawn once; null for a sprite not read or with nowhere for snow to lie. */
+function snowCapOf(url: string): string | null {
+    const cached = snowCaps.get(url);
+    if (cached !== undefined) return cached;
+    const sprite = spritePixels.get(url);
+    let capUrl: string | null = null;
+    const cap = sprite && snowCap(sprite.width, sprite.height, sprite.alpha, OPAQUE);
+    if (sprite && cap) {
+        const canvas = createEl('canvas');
+        canvas.width = sprite.width;
+        canvas.height = sprite.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+            const image = new ImageData(sprite.width, sprite.height);
+            image.data.set(cap);
+            ctx.putImageData(image, 0, 0);
+            capUrl = canvas.toDataURL();
+        }
+    }
+    snowCaps.set(url, capUrl);
+    return capUrl;
 }
 
 /** The pixels of the sprite a part shows, when they could be read. */
@@ -3403,6 +3429,8 @@ export class GardenView extends View {
         const tint = project.standby && /^#[0-9a-f]{6}$/i.test(settings.silhouetteColor) ? settings.silhouetteColor : null;
 
         let maxWidth = 0;
+        // On a snowy day snow lies on what grows above ground; a sleeping plant's silhouette stays bare.
+        const snowy = snowing() && !project.standby;
 
         /** Draw one cell's sprite at `top`, flipped on every other one of its kind. */
         const part = async (
@@ -3431,6 +3459,11 @@ export class GardenView extends View {
                 el.style.setProperty('mask-image', `url(${url})`);
             } else {
                 el.style.backgroundImage = url ? `url(${url})` : 'none';
+            }
+            const cap = snowy && url && (type === 'stem' || type === 'flower') ? snowCapOf(url) : null;
+            if (cap) {
+                el.addClass('has-snow-cap');
+                el.style.setProperty('--garden-snow-cap', `url(${cap})`);
             }
             el.style.width = `${width}px`;
             el.style.height = `${height}px`;

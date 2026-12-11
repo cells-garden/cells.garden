@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { seasonOf, snowing, snowsOn } from './weather';
+import { seasonOf, snowCap, snowing, snowsOn } from './weather';
 
 const day = (year: number, month: number, date: number) => new Date(year, month - 1, date, 12);
 
@@ -31,4 +31,38 @@ test('everyone sees the same weather on a day, and ?snow shows it any day', () =
     assert.equal(snowing(day(2026, 12, 1), '?snow=0'), false);
     assert.equal(snowing(day(2026, 12, 1), ''), true);
     assert.equal(snowing(day(2026, 7, 1), ''), false);
+});
+
+test('snow lies on the first drawn pixel of each column, two deep where it is flat', () => {
+    // A 7x5 sprite: a flat shelf on row 3, with a post on column 1 rising to row 1.
+    const sprite = [
+        '.......',
+        '.#.....',
+        '.#.....',
+        '#######',
+        '#######',
+    ];
+    const alpha = sprite.flatMap(row => [...row].map(c => (c === '#' ? 255 : 0)));
+    const cap = snowCap(7, 5, alpha);
+    assert(cap);
+    const at = (x: number, y: number) => {
+        const i = (y * 7 + x) * 4;
+        return cap[i + 3] ? (cap[i] === 255 ? 'S' : 's') : '.';
+    };
+    const drawn = Array.from({ length: 5 }, (_, y) => Array.from({ length: 7 }, (_, x) => at(x, y)).join(''));
+    assert.deepEqual(drawn, [
+        '.S.....',
+        '....S..',
+        'S.SSsSS',
+        '.......',
+        '.......',
+    ]);
+    // Never over the art itself.
+    for (let i = 0; i < alpha.length; i++) if (alpha[i] && cap[i * 4 + 3]) assert.fail(`snow over the art at ${i}`);
+});
+
+test('no snow on an empty sprite, nor where the art runs on past the top of its sprite', () => {
+    assert.equal(snowCap(3, 2, [0, 0, 0, 0, 0, 0]), null);
+    // A stem through the top row: it carries on into the part above.
+    assert.equal(snowCap(1, 2, [255, 255]), null);
 });

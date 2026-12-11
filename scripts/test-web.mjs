@@ -471,6 +471,20 @@ async function snowScenario(browser, errors) {
     assert.match(style.image, /snow.*\.gif/, 'the snow is the animated frames from Figma');
     assert.deepEqual([style.blend, style.z, style.events], ['screen', '9', 'none'], 'in front of the plants, its black left out, never in the way of a click');
     assert(Math.abs(style.bottom - style.horizon) < 1, 'it falls to the horizon, not into the ground');
+    await falling.page.waitForSelector('.garden-part.has-snow-cap');
+    const caps = await falling.page.evaluate(() => {
+        const parts = [...document.querySelectorAll('.garden-plants-layer .garden-part')];
+        const capped = parts.filter(p => p.classList.contains('has-snow-cap'));
+        const after = getComputedStyle(capped[0], '::after');
+        return {
+            kinds: [...new Set(capped.map(p => [...p.classList].find(c => /^garden-(stem|flower|seed|root|mineral)-part$/.test(c))))],
+            image: after.backgroundImage,
+            events: after.pointerEvents,
+        };
+    });
+    assert(caps.kinds.length && caps.kinds.every(k => k === 'garden-stem-part' || k === 'garden-flower-part'), `snow lies only on what grows above ground: ${caps.kinds}`);
+    assert.match(caps.image, /^url\("data:image\/png/, 'the snow on a part is drawn from its own pixels');
+    assert.equal(caps.events, 'none', 'the snow on a part is never in the way of a click');
     await shot(falling.page, '22-snow.png');
     await falling.ctx.close();
     for (const [url, options, why] of [
@@ -479,9 +493,13 @@ async function snowScenario(browser, errors) {
     ]) {
         const still = await layer(url, options);
         assert.equal(await still.snow.count(), 0, why);
+        await still.page.waitForSelector('.garden-plants-layer .garden-part');
+        const capped = await still.page.locator('.garden-part.has-snow-cap').count();
+        if (options.reducedMotion) assert(capped > 0, 'snow still lies on the plants without the falling');
+        else assert.equal(capped, 0, '?snow=0 leaves the plants bare');
         await still.ctx.close();
     }
-    console.log('snow: falls in front of the plants with ?snow, and not with ?snow=0 or reduced motion');
+    console.log('snow: falls in front of the plants and settles on them with ?snow, lies still with reduced motion, and not at all with ?snow=0');
 }
 
 async function routeScenario(browser, errors) {

@@ -28,3 +28,44 @@ export function snowing(date = new Date(), search = window.location.search): boo
     if (asked !== null) return asked !== '0';
     return snowsOn(date);
 }
+
+/** The snow on top of a surface, and the shaded snow under it where it lies deep. */
+const SNOW = [255, 255, 255] as const;
+const SNOW_SHADE = [218, 222, 228] as const;
+
+/**
+ * The snow that settles on a sprite, as RGBA pixels the size of the sprite, or
+ * null where none settles. Snow falls straight down, so it lies on the first
+ * drawn pixel of each column: on top of it, leaving the art and its outline as
+ * drawn. Art that reaches the sprite's top row carries on into the part above
+ * (a stem into the next stem), so none lies there. Where the surface runs flat
+ * for two pixels either side it lies two deep.
+ */
+export function snowCap(width: number, height: number, alpha: ArrayLike<number>, opaque = 32): Uint8ClampedArray | null {
+    const top = new Int32Array(width).fill(-1);
+    for (let x = 0; x < width; x++) {
+        for (let y = 0; y < height; y++) {
+            if (alpha[y * width + x] > opaque) { top[x] = y; break; }
+        }
+    }
+    const cap = new Uint8ClampedArray(width * height * 4);
+    let any = false;
+    const paint = (x: number, y: number, colour: readonly number[]) => {
+        const i = (y * width + x) * 4;
+        cap[i] = colour[0]; cap[i + 1] = colour[1]; cap[i + 2] = colour[2]; cap[i + 3] = 255;
+        any = true;
+    };
+    for (let x = 0; x < width; x++) {
+        const y = top[x];
+        if (y <= 0) continue;
+        let flat = true;
+        for (let dx = -2; dx <= 2 && flat; dx++) flat = top[x + dx] === y;
+        if (flat && y >= 2) {
+            paint(x, y - 2, SNOW);
+            paint(x, y - 1, SNOW_SHADE);
+        } else {
+            paint(x, y - 1, SNOW);
+        }
+    }
+    return any ? cap : null;
+}

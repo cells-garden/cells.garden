@@ -313,6 +313,20 @@
     background-position: bottom center;
 }
 
+/* On a snowy day, the snow settled on a part (garden.ts, snowCapOf): its own
+   pixels laid over the sprite, so it flips, sizes and brightens with it. */
+.garden-part.has-snow-cap::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: var(--garden-snow-cap);
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: bottom center;
+    image-rendering: pixelated;
+    pointer-events: none;
+}
+
 .garden-seed-part,
 .garden-root-part,
 .garden-mineral-part {

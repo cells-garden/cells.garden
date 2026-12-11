@@ -10,6 +10,8 @@
 // and hold, through a sync and a zoom), a mobile viewport with pan view and the
 // calm click flash. Then the PWA: the manifest and sw.js are served, the service
 // worker takes control of the page, and the garden still renders offline.
+// Items are drawn only in a build with the extras, so the seasonal pumpkin is
+// tried in one built beside dist/, in dist-extras/, on a port of its own.
 //
 // Console errors that are exactly network failures to Supabase/Google are
 // tolerated (a sandbox may block those hosts; the app copes). Any other
@@ -19,6 +21,7 @@
 import assert from 'node:assert/strict';
 import { execSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -348,8 +351,39 @@ function ensureBuild() {
     execSync('npm run build:web', { cwd: ROOT, stdio: 'inherit' });
 }
 
-async function startPreview() {
-    const child = spawn(process.execPath, [VITE, 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
+/**
+ * The web app as dev.cells.garden has it, with the items and pets that wait
+ * for Max's approval (src/core/extras.ts), built afresh into dist-extras/ on
+ * every run: it takes seconds, and is never stale.
+ */
+function buildExtras() {
+    const outDir = join(ROOT, 'dist-extras');
+    console.log('building the web app with the extras into dist-extras/');
+    execSync(`"${process.execPath}" "${VITE}" build --outDir "${outDir}" --emptyOutDir`, {
+        cwd: ROOT,
+        stdio: ['ignore', 'ignore', 'inherit'],
+        env: { ...process.env, CELLS_EXTRAS: '1' },
+    });
+    return outDir;
+}
+
+/** A port nothing listens on, for a second preview beside the one on PORT. */
+function freePort() {
+    return new Promise((resolve, reject) => {
+        const server = createServer();
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => {
+            const { port } = server.address();
+            server.close(() => resolve(port));
+        });
+    });
+}
+
+/** "vite preview" of dist/, or of another build's outDir, on `port`. */
+async function startPreview(port = PORT, outDir = null) {
+    const base = `http://127.0.0.1:${port}/`;
+    const args = [VITE, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort', ...(outDir ? ['--outDir', outDir] : [])];
+    const child = spawn(process.execPath, args, {
         cwd: ROOT,
         stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -366,7 +400,7 @@ async function startPreview() {
         // --strictPort guarantees another process cannot silently steal the port;
         // poll the actual loopback endpoint instead.
         try {
-            const res = await fetch(BASE);
+            const res = await fetch(base);
             if (res.ok) return child;
         } catch {
             // Not listening yet.
@@ -374,7 +408,7 @@ async function startPreview() {
         await new Promise((resolve) => setTimeout(resolve, 200));
     }
     child.kill('SIGKILL');
-    throw new Error(`vite preview did not answer on ${BASE} within 30 s:\n${output}`);
+    throw new Error(`vite preview did not answer on ${base} within 30 s:\n${output}`);
 }
 
 function stopPreview(child) {
@@ -535,6 +569,116 @@ async function snowScenario(browser, errors) {
         await still.ctx.close();
     }
     console.log('snow: falls in front of the plants and settles on them with ?snow, lies still with reduced motion, and not at all with ?snow=0');
+}
+
+/**
+ * The pumpkin comes with its season (src/core/seasons.ts), in a build with
+ * the extras at `extrasBase`: put out once on the first of October where the
+ * camera looks, put away with its place kept after November and back there
+ * next October, hidden from its own menu until the next season, and not put
+ * back after another client removed it. The snowman waits for its drawing.
+ * ?today picks the day, and the snow follows it. Without the extras nothing
+ * is drawn or put out, in season or not.
+ */
+async function seasonalItemsScenario(browser, errors, extrasBase) {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    watchErrors(page, 'seasonal items', errors);
+    const settings = () => page.evaluate(() => JSON.parse(localStorage.getItem('cells.garden/v1')).settings);
+    const pumpkin = page.locator('.garden-scene-item[data-kind="pumpkin"]');
+    // A day, and the garden drawn on it: whatever the day puts out is put out
+    // once the camera settles, two frames after the first drawing.
+    const on = async (date) => {
+        await page.goto(`${extrasBase}?today=${date}`, { waitUntil: 'networkidle' });
+        await page.locator('.seed-content').first().waitFor();
+        await gardenSettled(page);
+        await page.waitForTimeout(300);
+        await gardenSettled(page);
+    };
+
+    await on('2026-09-30');
+    assert.equal(await page.locator('.garden-items-layer').count(), 1, 'the extras build draws an items layer');
+    assert.equal(await pumpkin.count(), 0, 'no pumpkin on the last day of September');
+    let stored = await settings();
+    assert.deepEqual([stored.items, stored.itemSeasons], [[], undefined], 'nothing put out before the season');
+
+    await on('2026-10-01');
+    await pumpkin.waitFor();
+    stored = await settings();
+    assert.equal(stored.items.length, 1, `one pumpkin put out on the first of October: ${JSON.stringify(stored.items)}`);
+    assert.deepEqual([stored.items[0].id, stored.items[0].kind, stored.itemSeasons], ['pumpkin_2026-10-01', 'pumpkin', { pumpkin: '2026-10-01' }]);
+    const box = await pumpkin.boundingBox();
+    assert(box && box.x >= 0 && box.x + box.width <= 1280 && box.y >= 0 && box.y + box.height <= 800, `put out where the camera looks: ${JSON.stringify(box)}`);
+    assert.equal(await page.locator('.garden-snow-layer').count(), 0, 'and no snow falls in October');
+    await shot(page, '24-pumpkin-in-season.png');
+
+    // Dragged along the ground, it stays where it was left.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForFunction((x) => JSON.parse(localStorage.getItem('cells.garden/v1')).settings.items[0].x !== x, stored.items[0].x);
+    const left = (await settings()).items[0].x;
+
+    // Put away after November, its place kept; back there next October, not doubled.
+    await on('2026-12-01');
+    assert.equal(await pumpkin.count(), 0, 'no pumpkin on the first of December');
+    stored = await settings();
+    assert.deepEqual(stored.items.map((item) => [item.kind, item.x]), [['pumpkin', left]], 'its place is kept out of season');
+    await on('2027-10-01');
+    await pumpkin.waitFor();
+    stored = await settings();
+    assert.deepEqual(stored.items.map((item) => [item.id, item.x]), [['pumpkin_2026-10-01', left]], 'next October it stands where it was left');
+    assert.deepEqual(stored.itemSeasons, { pumpkin: '2027-10-01' });
+
+    // Hidden from its menu until the next season, not removed.
+    await pumpkin.click({ button: 'right' });
+    await page.waitForSelector('.garden-context-menu');
+    const menu = await page.$$eval('.garden-context-menu .garden-menu-label', (els) => els.map((e) => e.textContent));
+    assert.deepEqual(menu, ['Hide'], `a seasonal item is hidden, not removed: ${JSON.stringify(menu)}`);
+    await page.click(rowOf('Hide'));
+    await pumpkin.waitFor({ state: 'detached' });
+    stored = await settings();
+    assert.deepEqual(stored.items.map((item) => [item.x, item.hiddenFor]), [[left, '2027-10-01']], 'hidden for the season, its place kept');
+    await on('2027-11-30');
+    assert.equal(await pumpkin.count(), 0, 'a hide sticks for the season');
+    assert.equal((await settings()).items.length, 1, 'and nothing is put out in its place');
+    await on('2028-10-01');
+    await pumpkin.waitFor();
+    assert.deepEqual((await settings()).items.map((item) => [item.x, item.hiddenFor]), [[left, undefined]], 'back next season where it stood, no longer hidden');
+
+    // Removed by a client that offers Remove: not put back until the next season.
+    await page.evaluate(() => {
+        const garden = JSON.parse(localStorage.getItem('cells.garden/v1'));
+        garden.settings.items = [];
+        localStorage.setItem('cells.garden/v1', JSON.stringify(garden));
+    });
+    await on('2028-10-02');
+    assert.equal(await pumpkin.count(), 0, 'a removed pumpkin is not put back in the same season');
+    assert.deepEqual((await settings()).items, []);
+    await on('2029-10-01');
+    await pumpkin.waitFor();
+
+    // The snowman's season, but no drawing of one yet: nothing comes out.
+    await on('2029-12-11');
+    assert.equal(await page.locator('.garden-scene-item').count(), 0, 'no snowman without its drawing, and no pumpkin in December');
+    stored = await settings();
+    assert(stored.items.every((item) => item.kind !== 'snowman') && !('snowman' in stored.itemSeasons), `no snowman put out: ${JSON.stringify(stored)}`);
+    await ctx.close();
+
+    // Without the extras the pumpkin waits for Max's approval: not drawn, not put out.
+    const plain = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const plainPage = await plain.newPage();
+    watchErrors(plainPage, 'seasonal items without extras', errors);
+    await plainPage.goto(`${BASE}?today=2026-10-15`, { waitUntil: 'networkidle' });
+    await plainPage.locator('.seed-content').first().waitFor();
+    await gardenSettled(plainPage);
+    await plainPage.waitForTimeout(300);
+    assert.equal(await plainPage.locator('.garden-items-layer, .garden-scene-item').count(), 0, 'no items drawn without the extras');
+    const plainSettings = await plainPage.evaluate(() => JSON.parse(localStorage.getItem('cells.garden/v1')).settings);
+    assert.deepEqual([plainSettings.items, plainSettings.itemSeasons], [[], undefined], 'nothing put out without the extras');
+    await plain.close();
+    console.log('seasonal items: the pumpkin is put out on the first of October, put away after November, hidden until next season, and the snowman waits for its drawing');
 }
 
 async function routeScenario(browser, errors) {
@@ -2810,10 +2954,11 @@ async function accountScenario(browser, errors) {
 
 const errors = [];
 let preview = null;
+let extrasPreview = null;
 let browser = null;
 let exitCode = 0;
 
-process.on('SIGINT', () => { stopPreview(preview).then(() => process.exit(130)); });
+process.on('SIGINT', () => { Promise.all([stopPreview(preview), stopPreview(extrasPreview)]).then(() => process.exit(130)); });
 
 try {
     if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -2826,6 +2971,9 @@ try {
     await scenario(browser, errors);
     await changelogScenario(unmarkedContext, errors);
     await snowScenario(browser, errors);
+    const extrasPort = await freePort();
+    extrasPreview = await startPreview(extrasPort, buildExtras());
+    await seasonalItemsScenario(browser, errors, `http://127.0.0.1:${extrasPort}/`);
     if (supabaseUrl()) {
         // The full Chromium in headless mode: the lighter headless shell has no notifications to show a push with.
         const full = await chromium.launch({ channel: 'chromium' });
@@ -2846,5 +2994,6 @@ try {
 } finally {
     if (browser) await browser.close().catch(() => {});
     await stopPreview(preview);
+    await stopPreview(extrasPreview);
 }
 process.exit(exitCode);

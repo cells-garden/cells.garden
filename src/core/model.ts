@@ -67,8 +67,8 @@ export interface SkyNode {
     hour: number;
 }
 
-/** The kinds of item this client can draw. */
-export type ItemKind = 'gnome' | 'pumpkin';
+/** The kinds of item this client can draw. The snowman waits for its drawing (items.ts). */
+export type ItemKind = 'gnome' | 'pumpkin' | 'snowman';
 
 /**
  * Something standing in the garden, placed from the Items menu.
@@ -89,6 +89,12 @@ export interface GardenItem {
     id: string;
     kind: string;
     x: number;
+    /**
+     * A seasonal item (seasons.ts) hidden from the garden: the season it is
+     * hidden for, named by the season's first day ('2026-10-01'). Next season
+     * it stands where it stood again. Absent while it is shown.
+     */
+    hiddenFor?: string;
 }
 
 /**
@@ -132,6 +138,13 @@ export interface GardenSettings {
     petCrow: boolean;
     /** What stands in the garden, back to front. */
     items: GardenItem[];
+    /**
+     * The seasonal kinds this garden has had put out (seasons.ts), each with
+     * the season it was last put out for, named by its first day. A season
+     * puts one out once: one taken away meanwhile stays away until the next.
+     * Absent in a garden that has had none.
+     */
+    itemSeasons?: Record<string, string>;
     viewState?: ViewState;
 }
 
@@ -210,7 +223,17 @@ export function settingsFrom(stored: Partial<GardenSettings> | null | undefined)
         settings.skyNodes = defaultSettings().skyNodes;
     }
     settings.items = itemsFrom(settings.items);
+    const seasons = itemSeasonsFrom(settings.itemSeasons);
+    if (seasons) settings.itemSeasons = seasons;
+    else delete settings.itemSeasons;
     return settings;
+}
+
+/** The stored seasons put out: each kind with the season it names, or null for none or a broken record. */
+function itemSeasonsFrom(stored: unknown): Record<string, string> | null {
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+    const seasons = Object.entries(stored as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+    return seasons.length > 0 ? Object.fromEntries(seasons) : null;
 }
 
 export function emptyGarden(): Garden {

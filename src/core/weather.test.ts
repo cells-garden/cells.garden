@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { seasonOf, snowCap, snowing, snowsOn } from './weather';
+import { seasonOf, snowCap, snowing, snowsOn, today } from './weather';
 
 const day = (year: number, month: number, date: number) => new Date(year, month - 1, date, 12);
 
@@ -31,6 +31,17 @@ test('everyone sees the same weather on a day, and ?snow shows it any day', () =
     assert.equal(snowing(day(2026, 12, 1), '?snow=0'), false);
     assert.equal(snowing(day(2026, 12, 1), ''), true);
     assert.equal(snowing(day(2026, 7, 1), ''), false);
+});
+
+test('?today shows the garden as on another day, at noon of the viewer\'s own calendar', () => {
+    assert.deepEqual(today('?today=2026-10-31'), day(2026, 10, 31));
+    assert.deepEqual(today('?snow&today=2028-02-29'), day(2028, 2, 29));
+    const near = (date: Date) => Math.abs(date.getTime() - Date.now()) < 60_000;
+    for (const search of ['', '?today', '?today=2026-02-30', '?today=2026-13-01', '?today=0099-10-01', '?today=31.10.2026']) {
+        assert(near(today(search)), `${search} is the real today`);
+    }
+    assert.equal(snowing(today('?today=2026-12-01'), '?today=2026-12-01'), true);
+    assert.equal(snowing(today('?today=2026-07-01'), '?today=2026-07-01'), false);
 });
 
 test('snow lies on the first drawn pixel of each column, two deep where it is flat', () => {

@@ -17,9 +17,9 @@ import { ConfirmDeleteModal, CreateProjectModal, ShortcutsModal } from './modals
 import { View } from './ui';
 import { mineralOpacity, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
-import { snowCap, snowing } from './weather';
+import { snowCap, snowing, today } from './weather';
 import { startSnowfall } from './snowfall';
-import { renderGardenItems } from './items';
+import { putOutSeasonalItems, renderGardenItems } from './items';
 import { PanView } from './pan';
 import { HOLD_MS } from './touch';
 import { renderGardenPets, type GardenPets, type PetSpot } from './pets';
@@ -876,6 +876,15 @@ export class GardenView extends View {
         if (world) this._pets.get(world)?.stop();
     }
 
+    /**
+     * What the season brings (a pumpkin in October), put out where the camera
+     * looks: so only once the garden is on screen and the camera has settled.
+     * Items wait for Max's approval, so only a build with the extras has them.
+     */
+    private putOutSeasonalItems() {
+        if (EXTRAS) putOutSeasonalItems(this.app);
+    }
+
     // --- Drawing Mode State ---
     private isDrawingMode = false;
     private selectedToolEraser = false; // Tracks which toolbar button is active
@@ -1537,6 +1546,7 @@ export class GardenView extends View {
                             }
                         }
                         this.saveViewState();
+                        this.putOutSeasonalItems();
                     });
                 });
             } else {
@@ -1544,6 +1554,7 @@ export class GardenView extends View {
                 // when a taller plant changes the world's sky height.
                 this.restoreScrollPositions(scrollStates);
                 this.scheduleStableGroundAnchor(oldGroundRatio);
+                this.putOutSeasonalItems();
             }
             
 
@@ -3187,9 +3198,12 @@ export class GardenView extends View {
 
         // The sky drifts through the day; a minute's resolution is plenty. The
         // old world's clock goes with it, or every redraw would leave one
-        // running on a world nobody sees.
+        // running on a world nobody sees. A garden left open past midnight is
+        // drawn again for the new day: its snow and what the season brings.
+        const drawnOn = today().toDateString();
         this._skyUpdateInterval = stop(this._skyUpdateInterval);
         this._skyUpdateInterval = window.setInterval(() => {
+            if (today().toDateString() !== drawnOn) this.scheduleRender();
             const state = this.getDayNightState();
             skyColorLayer.style.backgroundColor = state.skyColor;
             starsLayer.style.opacity = String(state.starOpacity);

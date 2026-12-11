@@ -20,7 +20,7 @@ import { GardenQuestionModal, NewSpaceModal, RenameGardenModal, ShareGardenModal
 import { SharePlantModal } from './share-plant';
 import { FriendsModal } from './friends';
 import { EXTRAS } from './extras';
-import { ItemsModal, shownItems } from './items';
+import { ItemsModal, offeredItems, shownItems } from './items';
 import { PetsModal, activePetCount } from './pets';
 import { applyScene } from './scene';
 import { SettingsModal } from './settings';
@@ -481,8 +481,10 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             // The extension and Obsidian have no tutorial garden to go to, so
             // signed out there the tutorial plant can still be added here.
             ...(!uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
-            // Items wait for Max's approval, so only a build with the extras offers them.
-            ...(EXTRAS ? [{
+            // Items wait for Max's approval, so only a build with the extras offers
+            // them, and only while it has one to offer: a seasonal one only in its
+            // season (seasons.ts).
+            ...(EXTRAS && offeredItems().length > 0 ? [{
                 label: 'Items',
                 sub: itemCount ? itemCount + ' placed' : undefined,
                 onClick: () => new ItemsModal(app).open(),

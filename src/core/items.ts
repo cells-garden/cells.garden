@@ -3,6 +3,11 @@
  * menu. The pumpkin lights up at night. Drag an item along the ground with
  * a mouse or a finger. A right-click or a hold offers Remove.
  *
+ * Some come with the season (seasons.ts): the pumpkin in October and
+ * November. In season one stands in every garden by itself, and a
+ * right-click, a hold or its tile hides it until the next season instead of
+ * removing it; out of season it is neither drawn nor offered.
+ *
  * Items are garden settings (GardenItem in model.ts), so everyone who shares
  * the garden sees them where they were put. Only a build with the extras
  * (extras.ts) draws them or offers the menu.
@@ -11,8 +16,10 @@ import './shim';
 import type { GardenApp } from './app';
 import { openMenu } from './menu';
 import type { GardenItem, GardenSettings, ItemKind } from './model';
+import { inSeason, putOut, seasonFor, standsOn, withHidden } from './seasons';
 import { pictureTile } from './tiles';
 import { Modal } from './ui';
+import { today } from './weather';
 
 import gnomeUrl from '../assets/pets/gnome.png';
 import pumpkinOffUrl from '../assets/pack/pumpkin/pumpkin_1_off.png';
@@ -47,12 +54,27 @@ if (import.meta.env.MODE === 'design-review') {
     ITEM_TYPES.push({ kind: 'gnome', label: 'Garden gnome', sprite: gnomeUrl, preview: gnomeUrl });
 }
 
+// The snowman waits for its drawing. Until Max's snowman_1.png is in
+// src/assets/pack/snowman/, it has no type here, so it is never put out,
+// drawn or offered; once it is, it comes out with its season.
+const snowmanArt = import.meta.glob<string>('../assets/pack/snowman/snowman_1.png', { eager: true, import: 'default', query: '?url' });
+const snowmanUrl = Object.values(snowmanArt)[0];
+if (snowmanUrl) ITEM_TYPES.push({ kind: 'snowman', label: 'Snowman', sprite: snowmanUrl, preview: snowmanUrl });
+
 const typeOf = (kind: string) => ITEM_TYPES.find(type => type.kind === kind);
 
-/** The items this client draws: those of a kind it knows, one of each kind. */
-export function shownItems(settings: GardenSettings): GardenItem[] {
+/**
+ * The items this client draws on `date`: those of a kind it knows, in season
+ * and not hidden for it, one of each kind.
+ */
+export function shownItems(settings: GardenSettings, date = today()): GardenItem[] {
     const seen = new Set<string>();
-    return settings.items.filter(item => typeOf(item.kind) && !seen.has(item.kind) && seen.add(item.kind));
+    return settings.items.filter(item => typeOf(item.kind) && standsOn(item, date) && !seen.has(item.kind) && seen.add(item.kind));
+}
+
+/** The kinds the Items menu offers on `date`: all but those out of season. */
+export function offeredItems(date = today()): ItemType[] {
+    return ITEM_TYPES.filter(type => inSeason(type.kind, date));
 }
 
 /** What the item layer needs from the garden view. */
@@ -99,6 +121,32 @@ function moveItem(app: GardenApp, id: string, x: number) {
 function removeItem(app: GardenApp, id: string) {
     const kind = app.settings.items.find(item => item.id === id)?.kind;
     saveItems(app, app.settings.items.filter(item => item.kind !== kind));
+    app.view?.scheduleRender();
+}
+
+/** Hide a seasonal kind until the next season, or show it again where it stood. */
+function setHidden(app: GardenApp, kind: string, hidden: boolean) {
+    app.settings = withHidden(app.settings, kind, hidden, today());
+    void app.saveGardenData();
+    app.view?.scheduleRender();
+}
+
+/**
+ * Put out what the season brings and the garden does not have yet, on the
+ * ground in the middle of the camera's view like an item from the menu. The
+ * view calls this once a drawing is on screen and its camera has settled.
+ */
+export function putOutSeasonalItems(app: GardenApp) {
+    const date = today();
+    let settings = app.settings;
+    for (const type of ITEM_TYPES) {
+        if (!seasonFor(type.kind)) continue;
+        const spot = () => storedX(app.view?.itemSpot(shownItems(settings, date).map(item => item.x)) ?? 0);
+        settings = putOut(settings, type.kind, date, spot) ?? settings;
+    }
+    if (settings === app.settings) return;
+    app.settings = settings;
+    void app.saveGardenData();
     app.view?.scheduleRender();
 }
 
@@ -160,8 +208,11 @@ function drawItem(
     let press: { pointer: number; x: number; y: number; at: number; from: number; scale: number; touch: boolean } | null = null;
     let dragging = false;
 
+    // A seasonal item comes back by itself next season, so it is hidden, not removed.
     const openItemMenu = (at: { x: number; y: number } | HTMLElement) => openMenu(
-        [{ label: 'Remove', danger: true, onClick: () => removeItem(app, item.id) }],
+        [seasonFor(item.kind)
+            ? { label: 'Hide', onClick: () => setHidden(app, item.kind, true) }
+            : { label: 'Remove', danger: true, onClick: () => removeItem(app, item.id) }],
         at,
         el.ownerDocument,
     );
@@ -251,7 +302,11 @@ function drawItem(
     el.addEventListener('lostpointercapture', cancel);
 }
 
-/** Main menu -> Items: one tile per kind; a tap puts it in the garden, or takes it out again. */
+/**
+ * Main menu -> Items: one tile per kind in season; a tap puts it in the
+ * garden, or takes it out again. A seasonal one is hidden rather than taken
+ * out, and a tap on a hidden one shows it where it stood.
+ */
 export class ItemsModal extends Modal {
     constructor(private readonly app: GardenApp) {
         super();
@@ -264,16 +319,20 @@ export class ItemsModal extends Modal {
         contentEl.createEl('h2', { text: 'Items' });
 
         const grid = contentEl.createDiv('garden-tiles');
-        for (const type of ITEM_TYPES) {
-            const placed = this.app.settings.items.find(item => item.kind === type.kind);
+        const date = today();
+        const shown = shownItems(this.app.settings, date);
+        for (const type of offeredItems(date)) {
+            const placed = shown.find(item => item.kind === type.kind);
+            const hidden = !placed && !!seasonFor(type.kind) && this.app.settings.items.some(item => item.kind === type.kind);
             pictureTile(grid, {
                 kind: type.kind,
                 label: type.label,
                 preview: type.preview,
-                state: placed ? 'Placed' : 'Add',
+                state: placed ? 'Placed' : hidden ? 'Hidden' : 'Add',
                 pressed: !!placed,
                 onClick: () => {
-                    if (placed) removeItem(this.app, placed.id);
+                    if (seasonFor(type.kind) && (placed || hidden)) setHidden(this.app, type.kind, !!placed);
+                    else if (placed) removeItem(this.app, placed.id);
                     else placeItem(this.app, type.kind);
                     // Out of the way, so the garden shows what changed.
                     this.close();

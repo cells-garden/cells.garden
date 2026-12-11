@@ -23,7 +23,21 @@ export function snowsOn(date: Date): boolean {
     return dayRoll(date) < (december ? 0.5 : 0.25);
 }
 
-export function snowing(date = new Date(), search = window.location.search): boolean {
+/**
+ * Today, in the viewer's own calendar. ?today=2026-10-31 makes it another
+ * day, to see the garden as it is then: its snow and its seasonal items.
+ * What is done meanwhile is saved as if on that day.
+ */
+export function today(search = window.location.search): Date {
+    const asked = /^(\d{4})-(\d{2})-(\d{2})$/.exec(new URLSearchParams(search).get('today') ?? '');
+    if (!asked) return new Date();
+    const [year, month, date] = asked.slice(1).map(Number);
+    const day = new Date(year, month - 1, date, 12);
+    // Not a day of the calendar (2026-02-30): the real today.
+    return day.getFullYear() === year && day.getMonth() === month - 1 && day.getDate() === date ? day : new Date();
+}
+
+export function snowing(date = today(), search = window.location.search): boolean {
     const asked = new URLSearchParams(search).get('snow');
     if (asked !== null) return asked !== '0';
     return snowsOn(date);

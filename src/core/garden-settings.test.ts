@@ -164,7 +164,7 @@ test('a garden from before items has none, and no two gardens share the list', (
 test('stored items: malformed ones are dropped, the rest kept as they are', () => {
     const stored: unknown = [
         gnome('g1', 0.5),
-        { id: 'p1', kind: 'pumpkin', x: -0.75 },
+        { id: 'p1', kind: 'lantern', x: -0.75 },
         null,
         'gnome',
         [1, 2],
@@ -179,7 +179,7 @@ test('stored items: malformed ones are dropped, the rest kept as they are', () =
         { id: 'x4', kind: 'gnome', x: Number.POSITIVE_INFINITY },
         gnome('g1', 9),
     ];
-    assert.deepEqual(itemsFrom(stored), [gnome('g1', 0.5), { id: 'p1', kind: 'pumpkin', x: -0.75 }]);
+    assert.deepEqual(itemsFrom(stored), [gnome('g1', 0.5), { id: 'p1', kind: 'lantern', x: -0.75 }]);
     assert.deepEqual(settingsFrom({ items: stored } as never).items, itemsFrom(stored));
     assert.deepEqual(itemsFrom('not a list'), []);
     assert.deepEqual(itemsFrom({ g1: gnome('g1', 1) }), []);
@@ -193,7 +193,7 @@ test('an item of a kind this client does not know, and fields it does not know, 
 test('items placed on two devices at once are all kept', () => {
     const base = withItems([gnome('g1', 1)]);
     const local = withItems([gnome('g1', 1), gnome('L', 2)]);
-    const remote = withItems([gnome('g1', 1), { id: 'R', kind: 'pumpkin', x: 3 }]);
+    const remote = withItems([gnome('g1', 1), { id: 'R', kind: 'lantern', x: 3 }]);
     const merged = mergeGardens(base, local, remote, () => 'now').settings;
     assert.deepEqual(ids(merged), ['L', 'R', 'g1']);
 });
@@ -246,5 +246,4 @@ test('item and pet settings merge alongside the rest, pet switches this client d
     assert.deepEqual(merged.items, [gnome('g1', 1)]);
     // Old gardens' pet switches are still carried.
     assert.equal(merged.petGnome, false);
-    assert.equal(merged.petPumpkin, false);
 });

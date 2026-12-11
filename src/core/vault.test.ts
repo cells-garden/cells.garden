@@ -174,7 +174,7 @@ test('a settings file fills in anything a newer version added', () => {
 });
 
 test('the items standing in the garden travel with the settings, broken ones left behind', () => {
-    const items = [{ id: 'g1', kind: 'gnome', x: 1.5 }, { id: 'p1', kind: 'pumpkin', x: -0.25 }];
+    const items = [{ id: 'g1', kind: 'gnome', x: 1.5 }, { id: 'p1', kind: 'lantern', x: -0.25 }];
     const files = gardenToVaultFiles(garden([], { ...DEFAULT_SETTINGS, items }));
     assert.deepEqual(vaultFilesToGarden(files).settings?.items, items);
 

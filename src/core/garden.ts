@@ -3195,7 +3195,7 @@ export class GardenView extends View {
             starsLayer.style.opacity = String(state.starOpacity);
             fireflyLayer.style.setProperty('--glow-opacity', String(state.starOpacity));
             fireflyLayer.style.setProperty('--firefly-color', state.starOpacity > 0.1 ? '#7eb357' : '#5e7e50');
-            // Pumpkins light up when the fireflies do.
+            // Lit items light up when the fireflies do.
             itemsLayer?.toggleClass('is-night', state.starOpacity > 0.1);
         }, 60000);
 

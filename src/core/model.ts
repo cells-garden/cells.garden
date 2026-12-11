@@ -68,7 +68,7 @@ export interface SkyNode {
 }
 
 /** The kinds of item this client can draw. */
-export type ItemKind = 'gnome' | 'pumpkin';
+export type ItemKind = 'gnome';
 
 /**
  * Something standing in the garden, placed from the Items menu.
@@ -124,11 +124,10 @@ export interface GardenSettings {
     standbyHidesMinerals: boolean;
     /**
      * Pets are switched on per garden, one `pet<Name>` flag each; a pet's key
-     * is its entry in pets.ts. The gnome and the pumpkin are items now, so
-     * nothing reads their flags, but gardens in the wild still carry them.
+     * is its entry in pets.ts. The gnome is an item now, so nothing reads its
+     * flag, but gardens in the wild still carry it.
      */
     petGnome: boolean;
-    petPumpkin: boolean;
     petCrow: boolean;
     /** What stands in the garden, back to front. */
     items: GardenItem[];
@@ -170,7 +169,6 @@ export const DEFAULT_SETTINGS: GardenSettings = {
     silhouetteColor: '',
     standbyHidesMinerals: true,
     petGnome: false,
-    petPumpkin: false,
     petCrow: false,
     items: [],
 };

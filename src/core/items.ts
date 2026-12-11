@@ -1,6 +1,6 @@
 /**
  * The item layer: things that stand in the garden, put there from the Items
- * menu. The pumpkin lights up at night. Drag an item along the ground with
+ * menu. Lit items light up at night. Drag an item along the ground with
  * a mouse or a finger. A right-click or a hold offers Remove.
  *
  * Items are garden settings (GardenItem in model.ts), so everyone who shares
@@ -15,32 +15,20 @@ import { pictureTile } from './tiles';
 import { Modal } from './ui';
 
 import gnomeUrl from '../assets/pets/gnome.png';
-import pumpkinOffUrl from '../assets/pack/pumpkin/pumpkin_1_off.png';
-import pumpkinOn1Url from '../assets/pack/pumpkin/pumpkin_1_on_1.png';
-import pumpkinOn2Url from '../assets/pack/pumpkin/pumpkin_1_on_2.png';
-import pumpkinOn3Url from '../assets/pack/pumpkin/pumpkin_1_on_3.png';
 
 /** A kind of item: its name and its sprite. */
 export interface ItemType {
     kind: ItemKind;
     label: string;
     sprite: string;
-    /** At night the sprite gives way to these, shown in turn (a lit pumpkin). Each the sprite's size. */
+    /** At night the sprite gives way to these, shown in turn for lit items. Each the sprite's size. */
     lit?: string[];
     /** The picture on its tile in the Items menu. */
     preview: string;
 }
 
 /** Items available in this build. Saved items outside this list stay in the garden data. */
-export const ITEM_TYPES: ItemType[] = [
-    {
-        kind: 'pumpkin',
-        label: 'Pumpkin',
-        sprite: pumpkinOffUrl,
-        lit: [pumpkinOn1Url, pumpkinOn2Url, pumpkinOn3Url],
-        preview: pumpkinOn1Url,
-    },
-];
+export const ITEM_TYPES: ItemType[] = [];
 
 // The isolated artwork review renders the gnome so its artist can compare revisions.
 if (import.meta.env.MODE === 'design-review') {
@@ -143,7 +131,7 @@ function drawItem(
     if (type.lit) {
         el.dataset.lit = '';
         type.lit.forEach((frame, i) => { props['--item-lit-' + (i + 1)] = 'url("' + frame + '")'; });
-        // Two pumpkins side by side should not flicker in step.
+        // Two lit items side by side should not flicker in step.
         props['--item-flicker-delay'] = (-Math.random() * FLICKER_SECONDS).toFixed(2) + 's';
     }
     el.setCssProps(props);

@@ -2484,7 +2484,7 @@
     cursor: grabbing;
 }
 
-/* At night a lit item (the pumpkin) shows its lit frames in turn. */
+/* At night a lit item shows its lit frames in turn. */
 .garden-items-layer.is-night .garden-scene-item[data-lit] {
     background-image: var(--item-lit-1);
     animation: garden-item-flicker 1.2s steps(1, end) infinite;
@@ -2617,10 +2617,6 @@
 .garden-tile[data-kind='gnome'] .garden-tile-preview img {
     width: 36px;
     height: 48px;
-}
-.garden-tile[data-kind='pumpkin'] .garden-tile-preview img {
-    width: 58px;
-    height: 54px;
 }
 .garden-tile[data-kind='crow'] .garden-tile-preview img {
     width: 80px;

@@ -20,7 +20,7 @@ import { GardenQuestionModal, NewSpaceModal, RenameGardenModal, ShareGardenModal
 import { SharePlantModal } from './share-plant';
 import { FriendsModal } from './friends';
 import { EXTRAS } from './extras';
-import { ItemsModal, shownItems } from './items';
+import { ITEM_TYPES, ItemsModal, shownItems } from './items';
 import { PetsModal, activePetCount } from './pets';
 import { applyScene } from './scene';
 import { SettingsModal } from './settings';
@@ -482,7 +482,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             // signed out there the tutorial plant can still be added here.
             ...(!uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
             // Items wait for Max's approval, so only a build with the extras offers them.
-            ...(EXTRAS ? [{
+            ...(EXTRAS && ITEM_TYPES.length > 0 ? [{
                 label: 'Items',
                 sub: itemCount ? itemCount + ' placed' : undefined,
                 onClick: () => new ItemsModal(app).open(),

@@ -2654,7 +2654,7 @@ async function accountScenario(browser, errors) {
     await page.waitForSelector('.modal .garden-tile');
     const tiles = await page.$$eval('.modal .garden-tile', (els) => els.map((e) => [e.getAttribute('aria-label'), e.disabled]));
     console.log('pets without extras:', tiles);
-    assert.deepEqual(tiles, [['Pumpkin, unavailable', true], ['Crow, unavailable', true]],
+    assert.deepEqual(tiles, [['Crow, unavailable', true]],
         'the Pets menu shows what is coming, greyed out');
     await page.keyboard.press('Escape');
 

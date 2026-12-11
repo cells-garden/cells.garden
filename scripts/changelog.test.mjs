@@ -9,7 +9,7 @@ test('keeps real changes, newest first, without merges, noise or repeats', () =>
         commit('a', 'Read Figma plant variants in either property order\n\nBody text'),
         commit('b', "Merge branch 'main' of https://github.com/lukketsvane/cells.garden"),
         commit('c', 'Merge verified routes and original tutorial into main'),
-        commit('d', 'Release the pumpkin', { merge: true }),
+        commit('d', 'Release the lantern', { merge: true }),
         commit('e', 'df'),
         commit('f', 'Update live Figma artwork'),
         commit('g', 'Update live Figma artwork'),

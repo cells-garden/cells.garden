@@ -158,7 +158,7 @@ dimensions before accepting a single native PNG image fill.
 | Asset | Source component | Export frame | Native size |
 | --- | --- | --- | --- |
 | Void tile | `253:410` | `253:411` | 32 × 32 |
-| Grass | `263:410` | `263:411` | 540 × 10 |
+| Grass | `263:410` | `263:412` | 540 × 10 |
 | Gnome (unreleased) | `263:413` | `336:3782` | 13 × 22 |
 | Roots icon | `263:416` | `263:417` | 9 × 9 |
 | Stem icon | `263:419` | `263:420` | 9 × 9 |

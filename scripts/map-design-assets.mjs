@@ -122,7 +122,6 @@ export function findSource(asset, nodes, approvedAssets = coverage.assets) {
     const plant = /^pack\/(plant_\d+)\/(flowers|stem)\/(.+)\.png$/.exec(local);
     const ground = /^pack\/(minerals|roots|seeds)(\/seed_icons)?\/(.+)\.png$/.exec(local);
     const ant = /^ant_walk_(\d)\.png$/.exec(local);
-    const pumpkin = /^pack\/pumpkin\/pumpkin_1_(off|on_\d)\.png$/.exec(local);
     if (plant) {
         parentName = `Source/Plants/${PLANTS[plant[1]]}`;
         childName = `Part=${plant[2] === 'stem' ? 'Stem' : 'Flowers'}, Variant=${plant[3]}`;
@@ -132,9 +131,6 @@ export function findSource(asset, nodes, approvedAssets = coverage.assets) {
             : `${ground[1] === 'roots' ? 'Root' : 'Mineral'}=${ground[3]}`;
     } else if (ant) {
         parentName = 'Source/Creatures/Ant'; childName = `Frame=${ant[1]}`;
-    } else if (pumpkin) {
-        parentName = 'Source/Ground/Pumpkin';
-        childName = `State=${pumpkin[1] === 'off' ? 'Off' : 'On ' + pumpkin[1].slice(3)}`;
     } else if (ENVIRONMENT[local]) {
         return unique(sources.filter(node => node.name === `Source/Environment/${ENVIRONMENT[local]}`));
     }

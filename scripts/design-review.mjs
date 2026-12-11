@@ -54,7 +54,7 @@ function fixtureFor(asset, root) {
             imagePath: index === 0 && chosen.startsWith(`${folder}/`) ? chosen : available[index % available.length] }));
     };
     const items = asset.path === 'src/assets/pets/gnome.png' ? [{ id: 'review_gnome', kind: 'gnome', x: -0.5 }] : [];
-    return { version: 1, updatedAt: FIXED_TIME, settings: { fireflies: 0, mobileFireflies: 0, skyMode: 'static', skyNodes: [{ color: '#87ceeb', hour: 12 }], petCrow: false, petGnome: false, petPumpkin: false, items },
+    return { version: 1, updatedAt: FIXED_TIME, settings: { fireflies: 0, mobileFireflies: 0, skyMode: 'static', skyNodes: [{ color: '#87ceeb', hour: 12 }], petCrow: false, petGnome: false, items },
         projects: [{ id: 'review_plant', name: 'Asset review', seed: 'Asset review', seedImagePath: /^seeds\/seed\d+\.png$/.test(chosen) ? chosen : 'seeds/seed1.png',
             standby: false, hue: 0, order: 0, plantType: type, stem: cells('stem', `${type}/stem`, 8), flowers: cells('flowers', `${type}/flowers`, 4),
             roots: cells('roots', 'roots', 3), minerals: cells('minerals', 'minerals', 5) }] };

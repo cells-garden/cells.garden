@@ -662,6 +662,98 @@ async function legacyTutorialScenario(browser, errors, signedIn = false) {
     console.log(`Legacy tutorial: ${signedIn ? 'account' : 'local'} starter upgraded in place, tall artwork and reload verified`);
 }
 
+/**
+ * A cell wears its own plant's sprites, never another type's (cell-sprites.ts).
+ * Dragged on the board to a plant of another type, it takes one of that type's
+ * stems and keeps it through a reload; cut from one plant and pasted into the
+ * other, too. A cell an older client left on another type's sprite heals as
+ * the garden opens, and only its sprite changes.
+ */
+async function plantTypeScenario(browser, errors) {
+    const [from, to] = PLANT_TYPES;
+    const stems = (type) => readdirSync(join(PACK, type, 'stem'))
+        .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+        .map((file) => `${type}/stem/${file}`);
+    const cell = (id, content, imagePath, extra = {}) => ({ id, content, isComplete: false, imagePath, ...extra });
+    const plant = (id, seed, order, plantType, stem) => ({ id, name: seed, seed, standby: false, hue: 0, order, plantType, flowers: [], stem, roots: [], minerals: [] });
+    const chimera = cell('cell_chimera', 'Left by an older client', stems(from)[1], { highlighted: true });
+    const fixture = {
+        version: 1,
+        updatedAt: '2026-12-11T09:00:00.000Z',
+        settings: {},
+        projects: [
+            plant('proj_from', 'From', 0, from, [cell('cell_moving', 'Moves over', stems(from)[2]), cell('cell_cut', 'Cut and pasted', stems(from)[3])]),
+            plant('proj_to', 'To', 1, to, [cell('cell_home', 'Grew here', stems(to)[0]), chimera]),
+        ],
+    };
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctx.addInitScript((garden) => {
+        if (localStorage.getItem('cells.garden/v1') === null) localStorage.setItem('cells.garden/v1', JSON.stringify(garden));
+    }, fixture);
+    const page = await ctx.newPage();
+    watchErrors(page, 'plant type', errors);
+
+    const storedCell = (projectId, id) => page.evaluate(({ projectId, id }) => JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === projectId)?.stem.find((c) => c.id === id) ?? null, { projectId, id });
+    // The sprite a cell's part wears in the garden, as the path it was drawn from; null when it is not on that plant.
+    const drawn = (projectId, id) => page.evaluate(({ projectId, id }) => {
+        const part = document.querySelector(`.garden-plant-wrapper[data-project-id="${projectId}"] .garden-part[data-item-id="${id}"]`);
+        const garden = JSON.parse(localStorage.getItem('cells.garden/v1'));
+        const path = garden.projects.find((p) => p.id === projectId)?.stem.find((c) => c.id === id)?.imagePath;
+        if (!part || !path) return null;
+        return part.style.backgroundImage === `url("${window.garden.assetManager.getImageUrlSync(path)}")` ? path : `not ${path}: ${part.style.backgroundImage.slice(0, 60)}`;
+    }, { projectId, id });
+    const own = (path, type) => typeof path === 'string' && path.startsWith(`${type}/stem/`);
+
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!window.garden);
+    await gardenSettled(page);
+
+    // Healed as it opened, and kept: the same cell, only its sprite one of its own plant's.
+    const healed = await storedCell('proj_to', 'cell_chimera');
+    assert(own(healed?.imagePath, to), `a ${from} stem on a ${to} should heal into a ${to} stem: ${JSON.stringify(healed)}`);
+    assert.deepEqual({ ...healed, imagePath: chimera.imagePath }, chimera, 'healing changes nothing of the cell but its sprite');
+    assert.equal(await drawn('proj_to', 'cell_chimera'), healed.imagePath, 'the healed cell is drawn in its new sprite');
+    assert.equal((await storedCell('proj_to', 'cell_home')).imagePath, stems(to)[0], 'a cell that fits keeps its sprite');
+
+    // Max's case: a cell dragged on the board from one plant to the other.
+    const list = (projectId) => page.locator(`.kanban-list[data-project-id="${projectId}"][data-array="stem"]`).filter({ visible: true });
+    await list('proj_from').locator('.garden-item[data-id="cell_moving"]').dragTo(list('proj_to').locator('.garden-item[data-id="cell_home"]'));
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === 'proj_to').stem.some((c) => c.id === 'cell_moving'), null, { timeout: 5000 });
+    await gardenSettled(page);
+    const moved = await storedCell('proj_to', 'cell_moving');
+    assert(own(moved.imagePath, to), `a cell dragged to a ${to} should wear a ${to} stem: ${moved.imagePath}`);
+    assert.equal(await storedCell('proj_from', 'cell_moving'), null, 'the cell left the plant it came from');
+    assert.equal(await drawn('proj_to', 'cell_moving'), moved.imagePath, 'the garden draws the moved cell in its new plant\'s stem');
+    assert.equal(await drawn('proj_from', 'cell_moving'), null);
+    await shot(page, '24-cell-moved-to-another-plant-type.png');
+
+    // Cut from one plant and pasted into the other: a move made with the keyboard.
+    await list('proj_from').locator('.garden-item[data-id="cell_cut"]').click();
+    await page.keyboard.press('Control+X');
+    await page.waitForFunction(() => !JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === 'proj_from').stem.some((c) => c.id === 'cell_cut'), null, { timeout: 5000 });
+    await list('proj_to').locator('.garden-item[data-id="cell_home"]').click();
+    await page.keyboard.press('Control+V');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === 'proj_to').stem.some((c) => c.content === 'Cut and pasted'), null, { timeout: 5000 });
+    const pasted = await page.evaluate(() => JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === 'proj_to').stem.find((c) => c.content === 'Cut and pasted'));
+    assert(own(pasted.imagePath, to), `a cell cut from a ${from} and pasted into a ${to} should wear a ${to} stem: ${pasted.imagePath}`);
+
+    // And so it stays.
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!window.garden);
+    await gardenSettled(page);
+    assert.deepEqual(await storedCell('proj_to', 'cell_moving'), moved, 'the moved cell comes back as it was left');
+    assert.equal(await drawn('proj_to', 'cell_moving'), moved.imagePath, 'after a reload the moved cell still wears its new plant\'s stem');
+    assert.equal(await drawn('proj_to', 'cell_chimera'), healed.imagePath, 'the healed cell keeps its sprite through a reload');
+    assert.equal(await drawn('proj_to', pasted.id), pasted.imagePath);
+    await ctx.close();
+    console.log(`Plant type: a cell moved from a ${from} to a ${to} wears a ${to} stem (${moved.imagePath}), through a cut and paste, a reload and an old chimera healed`);
+}
+
 async function scenario(browser, errors) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
@@ -2822,6 +2914,7 @@ try {
     browser = await chromium.launch();
     const unmarkedContext = changelogSeenByDefault(browser);
     await legacyTutorialScenario(browser, errors);
+    await plantTypeScenario(browser, errors);
     await routeScenario(browser, errors);
     await scenario(browser, errors);
     await changelogScenario(unmarkedContext, errors);

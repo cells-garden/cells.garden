@@ -3442,6 +3442,9 @@ export class GardenView extends View {
      * from the one before it, so a taller sprite simply overlaps further.
      */
     private async renderPlantSprite(parent: HTMLElement, project: ProjectData) {
+        const assets = this.app.assetManager;
+        // Every cell in a sprite of this plant's own, however its data came here (cell-sprites.ts).
+        const cells = assets.fitPlant(project);
         const stemContainer = parent.createDiv("garden-stem-container");
         stemContainer.style.filter = spriteFilter(project.standby, project.hue ?? 0);
         stemContainer.toggleClass('is-standby-plant', !!project.standby);
@@ -3468,11 +3471,15 @@ export class GardenView extends View {
             this.attachPlantPartEvents(el);
             el.toggleClass('garden-part-slow-pulse', !!item.highlighted && !project.standby);
 
-            let url = item.imagePath ? this.app.assetManager.getImageUrlSync(item.imagePath) : null;
+            let url = item.imagePath ? assets.getImageUrlSync(item.imagePath) : null;
             if (!url && (type === 'stem' || type === 'flower')) {
-                // A plant from before the art pack: fall back to the bundled plant_1 sprites.
+                // No sprite the pack has (none yet, or art it does not know): one of the plant's
+                // own type, picked by the cell's id. plant_1, and a type the pack lacks, keep the
+                // bundled plant_1 sprites a plant from before the art pack always fell back to.
+                const own = project.plantType === 'plant_1' ? null : assets.ownSprite(item.id, type === 'stem' ? 'stem' : 'flowers', project.plantType);
                 const hash = simpleHash(item.id);
-                url = type === 'flower' ? (hash % 2 === 0 ? flower1Url : flower2Url) : stemParts[hash % stemParts.length];
+                url = (own && assets.getImageUrlSync(own))
+                    || (type === 'flower' ? (hash % 2 === 0 ? flower1Url : flower2Url) : stemParts[hash % stemParts.length]);
             }
 
             const { width, height } = await this.getImageDimensions(url);
@@ -3500,8 +3507,8 @@ export class GardenView extends View {
 
         // Above ground, nearest the horizon first: stems, then flowers on top.
         const above = [
-            ...[...project.stem].reverse().map(s => ({ type: 'stem' as const, item: s })),
-            ...[...project.flowers].reverse().map(f => ({ type: 'flower' as const, item: f })),
+            ...[...cells.stem].reverse().map(s => ({ type: 'stem' as const, item: s })),
+            ...[...cells.flowers].reverse().map(f => ({ type: 'flower' as const, item: f })),
         ];
         for (const [i, block] of above.entries()) {
             await part(block.type, block.item, (height) => -(i * FIXED_STACK_STEP + height), i % 2 !== 0);
@@ -3510,14 +3517,14 @@ export class GardenView extends View {
         await part('seed', { id: project.id, imagePath: project.seedImagePath }, () => 0, false);
 
         // Below ground, a root and a mineral share each step. Standby keeps the roots only, unless the garden says otherwise.
-        const depth = Math.max(project.roots.length, project.minerals.length);
+        const depth = Math.max(cells.roots.length, cells.minerals.length);
         const showMinerals = !project.standby || !settings.standbyHidesMinerals;
         for (let i = 0; i < depth; i++) {
             const y = (i + 1) * FIXED_STACK_STEP;
-            if (project.roots[i]) await part('root', project.roots[i], () => y, i % 2 !== 0);
-            if (project.minerals[i] && showMinerals) {
-                const el = await part('mineral', project.minerals[i], () => y, i % 2 !== 0);
-                const opacity = mineralOpacity(settings, i, project.minerals.length);
+            if (cells.roots[i]) await part('root', cells.roots[i], () => y, i % 2 !== 0);
+            if (cells.minerals[i] && showMinerals) {
+                const el = await part('mineral', cells.minerals[i], () => y, i % 2 !== 0);
+                const opacity = mineralOpacity(settings, i, cells.minerals.length);
                 if (opacity < 1) el.style.opacity = String(opacity);
             }
         }
@@ -3658,11 +3665,22 @@ export class GardenView extends View {
         return { ...item, id: `item_${Date.now()}_${n}` };
     }
 
-    /** Insert copies of items right after the last selected cell, or at the top of its zone. */
+    /**
+     * Insert copies of items right after the last selected cell, or at the top
+     * of its zone. A copy from another zone or another type of plant (a cut and
+     * a paste is a move) is given a sprite of where it lands, as a new cell is.
+     */
     private async insertItems(items: LayerItem[]) {
         const anchor = this.selectedLocations().pop();
         if (!anchor || items.length === 0) return;
-        const copies = items.map((item, n) => this.copyOf(item, n));
+        const assets = this.app.assetManager;
+        const copies = items.map((item, n) => {
+            const copy = this.copyOf(item, n);
+            if (!assets.spriteFits(copy.imagePath, anchor.arrayName, anchor.project.plantType)) {
+                copy.imagePath = assets.assignRandomImage(anchor.arrayName, anchor.project.plantType) || undefined;
+            }
+            return copy;
+        });
         anchor.project[anchor.arrayName].splice(anchor.index + 1, 0, ...copies);
         await this.app.saveGardenData();
         await this.reselect(copies.map(c => c.id));
@@ -5172,9 +5190,11 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         const movedItem = sourceArray.splice(itemIndex, 1)[0];
         if (!movedItem) return;
 
-        // If moved to a different category, reassign image to match new category
-        if (sourceArrayName !== targetArrayName) {
-            movedItem.imagePath = this.app.assetManager.assignRandomImage(targetArrayName, targetProject.plantType) || undefined;
+        // A cell takes the look of where it lands: a sprite of its new zone, of
+        // its new plant's type, picked as a new cell's is. No chimeras.
+        const assets = this.app.assetManager;
+        if (sourceArrayName !== targetArrayName || !assets.spriteFits(movedItem.imagePath, targetArrayName, targetProject.plantType)) {
+            movedItem.imagePath = assets.assignRandomImage(targetArrayName, targetProject.plantType) || undefined;
         }
 
         const targetArray = targetProject[targetArrayName];

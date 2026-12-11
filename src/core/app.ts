@@ -159,7 +159,7 @@ export class GardenApp {
 
     async mount(host: HTMLElement) {
         const stored = (await this.store.load()) ?? emptyGarden();
-        const garden = upgradeLegacyTutorial(stored);
+        const garden = this.assetManager.fitGarden(upgradeLegacyTutorial(stored));
         this.applyGarden(garden);
         if (garden !== stored) await this.saveGardenData();
 
@@ -214,7 +214,8 @@ export class GardenApp {
 
         this.store = next;
         this.mirror = options.mirror ?? null;
-        this.synced = remote ? snapshot(remote) : null;
+        // Every garden merged here is healed first (cell-sprites.ts), so a heal never reads as an edit.
+        this.synced = remote ? snapshot(this.assetManager.fitGarden(remote)) : null;
 
         if (options.reconcile === false) {
             this.applyGarden(remote ?? emptyGarden());
@@ -243,7 +244,7 @@ export class GardenApp {
                 chosen = mine ?? emptyGarden();
             }
 
-            const upgraded = upgradeLegacyTutorial(chosen);
+            const upgraded = this.assetManager.fitGarden(upgradeLegacyTutorial(chosen));
             if (upgraded !== chosen) pushToRemote = true;
             this.applyGarden(upgraded);
             if (pushToRemote) {
@@ -278,7 +279,9 @@ export class GardenApp {
         this._unsubscribe?.();
         // Another tab / device changed the garden: reload and re-render.
         // (Was the vault `modify` listener in Obsidian.)
-        this._unsubscribe = this.store.subscribe?.((incoming) => {
+        this._unsubscribe = this.store.subscribe?.((arrived) => {
+            // Healed before the merge, as the garden here was: a heal is not an edit made here.
+            const incoming = this.assetManager.fitGarden(arrived);
             // With nothing unsaved here this is just `incoming`; otherwise both sides' work is kept.
             const garden = this.synced ? mergeGardens(this.synced, this.toGarden(), incoming) : incoming;
             this.synced = snapshot(incoming);
@@ -289,7 +292,12 @@ export class GardenApp {
     }
 
     private applyGarden(garden: Garden) {
-        this.gardenData = garden.projects.filter(p => p && p.stem && p.flowers && p.roots && p.minerals);
+        // A cell another client moved to a plant of another type wears that type's
+        // sprite here (cell-sprites.ts); so does one a merge left on a plant that
+        // changed its type meanwhile.
+        this.gardenData = garden.projects
+            .filter(p => p && p.stem && p.flowers && p.roots && p.minerals)
+            .map(p => this.assetManager.fitPlant(p));
         // SORT BY ORDER: Ensure columns appear in the arrangement the user chose!
         this.gardenData.sort((a, b) => (a.order || 0) - (b.order || 0));
         this.arrange();
@@ -307,13 +315,13 @@ export class GardenApp {
         const index = this.gardenData.findIndex(p => p.id === id);
         if (index === -1) return;
         const current = this.gardenData[index];
-        this.gardenData[index] = { ...data, id: current.id, order: current.order, sharedPlantId: current.sharedPlantId };
+        this.gardenData[index] = this.assetManager.fitPlant({ ...data, id: current.id, order: current.order, sharedPlantId: current.sharedPlantId });
         this.view?.scheduleRender();
     }
 
     /** Add a plant at the right end of the row and save. */
     async addProject(project: ProjectData): Promise<void> {
-        this.gardenData.push({ ...project, order: this.gardenData.length });
+        this.gardenData.push(this.assetManager.fitPlant({ ...project, order: this.gardenData.length }));
         this.arrange();
         this.view?.scheduleRender();
         await this.saveGardenData();
@@ -357,8 +365,9 @@ export class GardenApp {
                 if (store !== this.store) return false; // switched gardens while saving
                 if (written) {
                     // The store merged in someone else's work. Keep anything edited here since.
-                    const current = mergeGardens(garden, this.toGarden(), written);
-                    this.synced = snapshot(written);
+                    const fitted = this.assetManager.fitGarden(written);
+                    const current = mergeGardens(garden, this.toGarden(), fitted);
+                    this.synced = snapshot(fitted);
                     this.applyGarden(current);
                     if (this.mirror) await this.mirror.save(current).catch(() => {});
                     this.view?.scheduleRender();

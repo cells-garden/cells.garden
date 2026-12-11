@@ -76,11 +76,20 @@ export class PlantSync {
         this.tracked.clear();
     }
 
+    /**
+     * A plant as it came, with every cell in a sprite of its own (cell-sprites.ts).
+     * Rows are healed before they are merged or kept as a base, as the garden's
+     * copy is, so a heal is never taken for an edit made here.
+     */
+    private fit(data: PlantData): PlantData {
+        return this.app.assetManager.fitPlant(data);
+    }
+
     /** Start following a plant that was just shared or joined, with its row as the base. */
     adopt(row: { id: string; owner_id: string; data: PlantData; rev: number }) {
         this.unreachable.delete(row.id);
         if (this.tracked.has(row.id)) return;
-        const t: Tracked = { rev: row.rev, base: snapshot(row.data), ownerId: row.owner_id, channel: null, queue: Promise.resolve() };
+        const t: Tracked = { rev: row.rev, base: snapshot(this.fit(row.data)), ownerId: row.owner_id, channel: null, queue: Promise.resolve() };
         this.tracked.set(row.id, t);
         remember(row.id, row.rev, t.base);
         this.listen(row.id, t);
@@ -138,7 +147,7 @@ export class PlantSync {
                 this.unreachable.add(plantId);
                 return;
             }
-            const remote = row.data;
+            const remote = this.fit(row.data);
             const t: Tracked = { rev: row.rev, base: snapshot(remote), ownerId: row.owner_id ?? '', channel: null, queue: Promise.resolve() };
             this.tracked.set(plantId, t);
             this.listen(plantId, t);
@@ -146,7 +155,7 @@ export class PlantSync {
 
             // Edits made on this device while away are merged over the last synced version.
             const prior = remembered(plantId);
-            const merged = mergePlant(prior ? prior.base : null, plantData(local), remote);
+            const merged = mergePlant(prior ? this.fit(prior.base) : null, plantData(local), remote);
             remember(plantId, row.rev, t.base);
             const patched = !sameData(merged, plantData(local));
             if (patched) await this.app.patchProject(local.id, merged);
@@ -188,6 +197,7 @@ export class PlantSync {
             remote = fetched.data;
             row = fetched;
         }
+        remote = this.fit(remote);
         const merged = mergePlant(t.base, plantData(local), remote);
         t.base = snapshot(remote);
         t.rev = row.rev;
@@ -252,8 +262,9 @@ export class PlantSync {
                 this.unreachable.add(plantId);
                 return;
             }
-            const merged = mergePlant(t.base, outgoing, row.data);
-            t.base = snapshot(row.data);
+            const remote = this.fit(row.data);
+            const merged = mergePlant(t.base, outgoing, remote);
+            t.base = snapshot(remote);
             t.rev = row.rev;
             await this.app.patchProject(local.id, merged);
             dirty = true;

@@ -64,8 +64,10 @@ function watchErrors(page, label, errors) {
     });
     page.on('console', (m) => {
         if (m.type() !== 'error') return;
-        if (isBlockedNetworkNoise(m.text(), m.location()?.url)) return;
-        errors.push(`${label} console: ${m.text()}`);
+        const url = m.location()?.url;
+        if (isBlockedNetworkNoise(m.text(), url)) return;
+        // "Failed to load resource" names no URL in its text; the console message carries it.
+        errors.push(`${label} console: ${m.text()}${url && /Failed to load resource/.test(m.text()) ? ` (${url})` : ''}`);
     });
 }
 
@@ -465,11 +467,13 @@ async function snowScenario(browser, errors) {
     const style = await falling.snow.evaluate(el => {
         const css = getComputedStyle(el);
         const ground = document.querySelector('.garden-ground-layer').getBoundingClientRect();
-        return { tag: el.tagName, render: css.imageRendering, z: css.zIndex, events: css.pointerEvents, bottom: el.getBoundingClientRect().bottom, horizon: ground.top, scale: el.getBoundingClientRect().width / el.width };
+        // Measured in the world's own CSS pixels (clientWidth), as the sprites are sized: the
+        // garden's pan and zoom transform scales the canvas with everything else on screen.
+        return { tag: el.tagName, render: css.imageRendering, z: css.zIndex, events: css.pointerEvents, bottom: el.getBoundingClientRect().bottom, horizon: ground.top, scale: [el.clientWidth / el.width, el.clientHeight / el.height] };
     });
     assert.equal(style.tag, 'CANVAS', 'the snow is drawn flake by flake');
     assert.deepEqual([style.render, style.z, style.events], ['pixelated', '9', 'none'], 'in front of the plants, on the pixel grid, never in the way of a click');
-    assert(Math.abs(style.scale - 4) < 0.1, `one canvas pixel per art pixel, ${style.scale}`);
+    assert(style.scale.every((s) => Math.abs(s - 4) < 0.1), `one canvas pixel per art pixel, ${style.scale}`);
     assert(Math.abs(style.bottom - style.horizon) < 1, 'it falls to the horizon, not into the ground');
     const flakes = () => falling.snow.evaluate(el => {
         const data = el.getContext('2d').getImageData(0, 0, el.width, el.height).data;
@@ -497,8 +501,12 @@ async function snowScenario(browser, errors) {
     assert(caps.kinds.length && caps.kinds.every(k => k === 'garden-stem-part' || k === 'garden-flower-part'), `snow lies only on what grows above ground: ${caps.kinds}`);
     assert.match(caps.image, /^url\("data:image\/png/, 'the snow on a part is drawn from its own pixels');
     assert.equal(caps.events, 'none', 'the snow on a part is never in the way of a click');
-    const grass = await falling.page.evaluate(() => getComputedStyle(document.querySelector('.garden-grass-layer')).backgroundImage);
-    assert.match(grass, /^url\("data:image\/png.*\), url\(.*grass.*\.png"\)$/, 'snow lies on the grass, over the blades');
+    const grassOf = (page) => page.evaluate(() => getComputedStyle(document.querySelector('.garden-grass-layer')).backgroundImage);
+    // Two layers: the snow drawn from the grass's pixels, then the grass itself. The
+    // build inlines the grass as a data URL like every sprite, so it is told by
+    // comparing it with the bare grass of ?snow=0 below, not by its file name.
+    const snowyGrass = (await grassOf(falling.page)).match(/url\("[^"]*"\)/g) ?? [];
+    assert(snowyGrass.length === 2 && /^url\("data:image\/png/.test(snowyGrass[0]), `snow lies on the grass, over the blades: ${snowyGrass.length} layers`);
     await shot(falling.page, '22-snow.png');
     await falling.ctx.close();
     // iPhones and iPads run the garden light (data-lite); the snow falls there too.
@@ -522,6 +530,7 @@ async function snowScenario(browser, errors) {
         else {
             assert.equal(capped, 0, '?snow=0 leaves the plants bare');
             assert.equal(await still.page.locator('.garden-grass-layer.has-snow').count(), 0, '?snow=0 leaves the grass bare');
+            assert(snowyGrass[1] === await grassOf(still.page), 'the snow lies over the same grass ?snow=0 shows bare');
         }
         await still.ctx.close();
     }
@@ -1400,6 +1409,11 @@ async function scenario(browser, errors) {
     assert(/javascript/.test(swType), `sw.js content-type: ${swType}`);
     const swSource = await swRes.text();
     assert(swSource.includes('index.html'), 'sw.js does not precache index.html');
+    // Every file the build emits is precached, whatever the date. An image too big
+    // to inline (assetsInlineLimit) is emitted as a file of its own, and the day the
+    // garden first asks for it (a seasonal one only in season) it fails offline.
+    const notPrecached = readdirSync(join(ROOT, 'dist', 'assets')).filter((file) => !swSource.includes(`"assets/${file}"`));
+    assert.deepEqual(notPrecached, [], `built assets missing from the sw.js precache (globPatterns in vite.config.ts): ${notPrecached.join(', ')}`);
     console.log('sw.js bytes:', swSource.length);
 
     // The built page links the manifest exactly once (injected by vite-plugin-pwa).
@@ -1432,7 +1446,7 @@ async function scenario(browser, errors) {
     // the precache (see globPatterns in vite.config.ts).
     const offlineMisses = [];
     page.on('requestfailed', (req) => {
-        if (req.url().startsWith(`http://localhost:${PORT}/`)) offlineMisses.push(`${req.url()} (${req.failure()?.errorText})`);
+        if (req.url().startsWith(BASE)) offlineMisses.push(`${req.url()} (${req.failure()?.errorText})`);
     });
     await ctx.setOffline(true);
     const offlineRes = await page.reload({ waitUntil: 'load' });

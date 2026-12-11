@@ -1375,12 +1375,22 @@ export class GardenView extends View {
         this._renderDebounce = stop(this._renderDebounce);
         const win = this.containerEl.ownerDocument.defaultView || window;
         this._renderDebounce = win.setTimeout(() => {
+            this._renderDebounce = null;
             // A sync from another tab or device must not throw away a cell being
             // written, or snatch an item from under the finger: wait until the
             // typing or the drag is done, then render.
             if (this.isTyping() || this._boardDragging || this._resizeCleanup || this._itemDrag?.isConnected) this.scheduleRender();
             else void this.onOpen();
         }, 80);
+    }
+
+    /**
+     * A render scheduled (scheduleRender) or under way (onOpen, building its
+     * stage): the board on screen is about to be swapped for a new one, which
+     * carries no selection.
+     */
+    private renderPending(): boolean {
+        return this._renderDebounce !== null || !!this.contentEl.querySelector(':scope > .garden-render-stage');
     }
 
     private isTyping(): boolean {
@@ -3360,12 +3370,15 @@ export class GardenView extends View {
      * board, selected, or with the board hidden, its part's chip, pinned. A
      * shared plant is found by its row, which has another id in each garden.
      * The garden may still be drawing, or the plant still merging in the change
-     * that made the cell: it waits a few seconds for the cell to be there.
+     * that made the cell: it waits a few seconds for the cell to be there, and
+     * for a render on its way (a cold start brings several), which would swap
+     * in a board without the selection.
      */
     async revealCell(target: CellTarget): Promise<boolean> {
         const deadline = Date.now() + 8000;
         const win = this.containerEl.ownerDocument.defaultView || window;
         for (;;) {
+            const late = Date.now() > deadline;
             const project = (target.plantId ? this.app.gardenData.find(p => p.sharedPlantId === target.plantId) : undefined)
                 ?? this.app.gardenData.find(p => p.id === target.projectId);
             const there = !!project && (['flowers', 'stem', 'roots', 'minerals'] as const).some(z => project[z].some(i => i.id === target.itemId));
@@ -3373,8 +3386,8 @@ export class GardenView extends View {
             if (project && there && isHidden(project, this.app.hiddenTags)) {
                 for (const tag of tagsOf(project)) this.app.setTagHidden(tag, false);
             }
-            if (project && there && this.showCell(target.itemId, project.id)) return true;
-            if (Date.now() > deadline) return false;
+            if (project && there && (late || !this.renderPending()) && this.showCell(target.itemId, project.id)) return true;
+            if (late) return false;
             await new Promise(resolve => win.setTimeout(resolve, 250));
         }
     }

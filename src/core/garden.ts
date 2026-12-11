@@ -3103,7 +3103,8 @@ export class GardenView extends View {
         bgLayer.style.backgroundImage = `url(${bgImageUrl})`;
         bgLayer.style.backgroundSize = `auto ${bgScaledH}px`;
 
-        if (snowing() && !this.containerEl.ownerDocument.documentElement.dataset.lite && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        // Lite mode (iPhones and iPads) keeps it: one looping image, and the snow is the season's to see.
+        if (snowing() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             const snowLayer = world.createDiv("garden-snow-layer");
             snowLayer.style.backgroundImage = `url(${snowUrl})`;
             void loadImage(snowUrl).then((snowImg) => {

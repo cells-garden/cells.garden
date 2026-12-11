@@ -489,6 +489,15 @@ async function snowScenario(browser, errors) {
     assert.match(grass, /^url\("data:image\/png.*\), url\(.*grass.*\.png"\)$/, 'snow lies on the grass, over the blades');
     await shot(falling.page, '22-snow.png');
     await falling.ctx.close();
+    // iPhones and iPads run the garden light (data-lite); the snow falls there too.
+    const lite = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+    const litePage = await lite.newPage();
+    watchErrors(litePage, 'snow lite', errors);
+    await litePage.goto(`${BASE}?snow`, { waitUntil: 'networkidle' });
+    await litePage.waitForSelector('.garden-snow-layer');
+    assert.equal(await litePage.evaluate(() => document.documentElement.dataset.lite), 'true', 'an iPhone runs the garden light');
+    assert.equal(await litePage.evaluate(() => getComputedStyle(document.querySelector('.garden-snow-layer')).display), 'block', 'the snow falls in lite mode');
+    await lite.close();
     for (const [url, options, why] of [
         [`${BASE}?snow=0`, {}, '?snow=0 turns it off'],
         [`${BASE}?snow`, { reducedMotion: 'reduce' }, 'not for those who asked for less motion'],

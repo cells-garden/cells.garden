@@ -137,7 +137,11 @@ export const ready = bootGarden(appHost, inExtension ? {
         });
     },
     onClient: (client) => { authClient = client; },
-} : desktop ? { redirectTo: 'https://cells.garden/', emailCodeOnly: true } : {});
+} : desktop ? {
+    redirectTo: 'https://cells.garden/desktop/return/',
+    desktopReturn: true,
+    openOAuth: url => { window.open(url, '_blank', 'noopener,noreferrer'); },
+} : {});
 
 if (inExtension) {
     chrome.runtime.onMessage.addListener((message) => {

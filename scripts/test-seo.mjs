@@ -13,17 +13,20 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const redirect = config.redirects.find(r => r.source === url.pathname);
     if (redirect) { res.writeHead(308, { Location: redirect.destination + url.search }); res.end(); return; }
-    const rewrite = config.rewrites.find(r => {
+    const matches = r => {
         if (!r.source.endsWith('/:path*')) return r.source === url.pathname;
         const prefix = r.source.slice(0, -'/:path*'.length);
         return url.pathname === prefix || url.pathname.startsWith(prefix + '/');
-    });
+    };
+    const rewrite = config.rewrites.find(matches);
     const pathname = rewrite?.destination ?? url.pathname;
     const path = resolve(root, '.' + decodeURIComponent(pathname), pathname.endsWith('/') ? 'index.html' : '');
     if (!path.startsWith(root + sep)) { res.writeHead(403); res.end(); return; }
     try {
         const body = await readFile(path);
-        const headers = Object.fromEntries(config.headers.find(h => h.source === '/(.*)').headers.map(h => [h.key, h.value]));
+        const headers = Object.fromEntries(config.headers
+            .filter(rule => rule.source === '/(.*)' || matches(rule))
+            .flatMap(rule => rule.headers.map(h => [h.key, h.value])));
         // Local HTTP is intentionally used by the service-worker test.
         headers['Content-Security-Policy'] = headers['Content-Security-Policy'].replace('; upgrade-insecure-requests', '');
         res.writeHead(200, { ...headers, 'Content-Type': types[extname(path)] || 'application/octet-stream' });
@@ -92,7 +95,7 @@ try {
         assert.equal(response.status, 308);
         assert.equal(response.headers.get('location'), redirect.destination + '?from=seo-check');
     }
-    for (const path of ['/privacy/oauth-return.html', '/privacy/oauth-extension-start.html', '/privacy-refresh.html']) {
+    for (const path of ['/privacy/oauth-return.html', '/privacy/oauth-extension-start.html', '/privacy-refresh.html', '/desktop/return/']) {
         await page.goto(base + path);
         assert.match(await page.locator('meta[name="robots"]').getAttribute('content'), /noindex/);
     }
@@ -104,6 +107,36 @@ try {
     assert.equal(await page.getByRole('link', { name: 'Read the guide' }).getAttribute('href'), '/guide/');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'mobile overflow on 404');
     await plain.close();
+    const callback = await browser.newPage({ viewport: { width: 320, height: 640 } });
+    const handoff = base + '/desktop/return/';
+    const code = 'aBCdEf12-3456-4AbC-8DEF-0123456789ab';
+    const requests = [];
+    callback.on('request', request => requests.push(request));
+    const result = await callback.goto(handoff + '?code=' + code);
+    assert.equal(result.status(), 200);
+    assert.match(result.headers()['cache-control'], /no-store/);
+    assert.equal(result.headers()['referrer-policy'], 'no-referrer');
+    assert.match(result.headers()['x-robots-tag'], /noindex/);
+    assert.equal(callback.url(), handoff);
+    assert.equal(await callback.locator('script:not([src])').count(), 0);
+    assert(await callback.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const field = callback.getByLabel('Sign-in code');
+    assert.equal(await field.inputValue(), code);
+    assert.equal(await field.isEditable(), false);
+    await field.click();
+    assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.selectionEnd]), [0, code.length]);
+    assert(requests.every(req => new URL(req.url()).origin === base && !req.headers().referer));
+    assert(requests.slice(1).every(req => !req.url().includes(code)));
+    for (const query of ['', '?code=bad', '?code=' + code + '%0A', '?code=' + code + '&code=' + code,
+        '?error=secret-error', '?code=' + code + '&error_description=secret-error', '?code=' + code + '#error=secret-error']) {
+        await callback.goto(handoff + query);
+        assert.equal(callback.url(), handoff);
+        assert(await callback.getByRole('alert').isVisible());
+        assert.equal(await callback.locator('#code').inputValue(), '');
+        assert.equal(await callback.locator('#code').isVisible(), false);
+        assert.doesNotMatch(await callback.locator('body').innerText(), /secret-error|aBCdEf12/);
+    }
+    await callback.close();
     const context = await browser.newContext();
     const app = await context.newPage();
     await app.goto(base + '/');

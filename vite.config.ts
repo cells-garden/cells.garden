@@ -106,6 +106,7 @@ export default defineConfig(({ command, mode }) => {
                     // emitted as a file (scripts/test-web.mjs fails offline if one is
                     // missing from the precache).
                     globPatterns: ['**/*.{html,js,css}'],
+                    globIgnores: ['desktop/return/**'],
                     // Only application routes get the shell. Public guides and
                     // unknown URLs must keep their own content or 404 response.
                     // Magic links on "/?code=..." still reach index.html.

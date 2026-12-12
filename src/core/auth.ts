@@ -22,8 +22,8 @@ import { openMenu, type MenuItem } from './menu';
 import { Modal, Setting } from './ui';
 
 export interface AuthOptions {
-    /** A local desktop origin receives codes directly and has no browser callback. */
-    emailCodeOnly?: boolean;
+    /** Complete the PKCE exchange on the device that opened the browser. */
+    desktopReturn?: boolean;
     /** Where email links land. Defaults to the current page. */
     redirectTo?: string;
     /** Optional Google-specific return URL. Falls back to redirectTo. */
@@ -96,18 +96,14 @@ class SignInModal extends Modal {
         contentEl.createEl('p', { text: 'Syncs to every device you sign in on.' });
 
         const status = contentEl.createDiv('auth-status');
-        if (this.options.emailCodeOnly) {
-            contentEl.createDiv({ cls: 'auth-or', text: 'Use an existing password or request an email code to sign in or create an account.' });
-        } else {
-            const google = contentEl.createEl('button', { type: 'button', cls: 'auth-google' });
-            setIcon(google.createSpan('auth-google-mark'), ICONS.google);
-            google.createSpan({ text: 'Continue with Google' });
-            google.addEventListener('click', () => void this.continueWithGoogle(status));
-            contentEl.createDiv({
-                cls: 'auth-or',
-                text: 'or sign in with an existing email + password. New account? Use Google or the emailed link so your address is verified.',
-            });
-        }
+        const google = contentEl.createEl('button', { type: 'button', cls: 'auth-google' });
+        setIcon(google.createSpan('auth-google-mark'), ICONS.google);
+        google.createSpan({ text: 'Continue with Google' });
+        google.addEventListener('click', () => void this.continueWithGoogle(status));
+        contentEl.createDiv({
+            cls: 'auth-or',
+            text: 'or sign in with an existing email + password. New account? Use Google or the emailed link so your address is verified.',
+        });
         contentEl.appendChild(status);
 
         let password = '';
@@ -125,9 +121,8 @@ class SignInModal extends Modal {
                 this.close();
                 return;
             }
-            const retry = this.options.emailCodeOnly ? 'Request an email code.' : 'Use Google or the emailed link.';
             status.setText(/invalid login credentials/i.test(error.message)
-                ? 'Wrong password, or this account has no password. ' + retry
+                ? 'Wrong password, or this account has no password. Use Google or the emailed link.'
                 : `Could not sign in: ${error.message}`);
         };
 
@@ -146,8 +141,12 @@ class SignInModal extends Modal {
             .addButton((btn) => btn.setButtonText('Sign in').setCta().onClick(() => void submit()));
 
         const alt = contentEl.createDiv('auth-alt');
-        alt.createEl('button', { type: 'button', cls: 'auth-link', text: this.options.emailCodeOnly ? 'Email me a code' : 'Email me a link instead' })
+        alt.createEl('button', { type: 'button', cls: 'auth-link', text: 'Email me a link instead' })
             .addEventListener('click', () => this.showLinkStep());
+        if (this.options.desktopReturn) {
+            alt.createEl('button', { type: 'button', cls: 'auth-link', text: 'Enter desktop code' })
+                .addEventListener('click', () => this.showCodeStep(''));
+        }
     }
 
     private async continueWithGoogle(status: HTMLElement) {
@@ -164,6 +163,7 @@ class SignInModal extends Modal {
             return;
         }
         (this.options.openOAuth ?? ((url: string) => window.location.assign(url)))(data.url);
+        if (this.options.desktopReturn) this.showCodeStep('');
     }
 
     /** The second way in, for anyone without a password, or who lost theirs. */
@@ -171,7 +171,7 @@ class SignInModal extends Modal {
         const { contentEl } = this;
         contentEl.empty();
         contentEl.createEl('h2', { text: 'Sign in by email' });
-        contentEl.createEl('p', { text: 'We send a link and a code. No password needed.' });
+        contentEl.createEl('p', { text: 'We send a sign-in link. No password needed.' });
 
         const status = contentEl.createDiv('auth-status');
 
@@ -194,30 +194,39 @@ class SignInModal extends Modal {
         this.emailField(() => void submit());
         new Setting(contentEl)
             .addButton((btn) => btn.setButtonText('Back').onClick(() => this.showPasswordStep()))
-            .addButton((btn) => btn.setButtonText(this.options.emailCodeOnly ? 'Send code' : 'Send link').setCta().onClick(() => void submit()));
+            .addButton((btn) => btn.setButtonText('Send link').setCta().onClick(() => void submit()));
     }
 
     private showCodeStep(email: string) {
         const { contentEl } = this;
         contentEl.empty();
-        contentEl.createEl('h2', { text: 'Check your email' });
-        contentEl.createEl('p', { text: this.options.emailCodeOnly
-            ? `Type the code we sent to ${email} here. The link opens the browser version.`
-            : `We sent a sign-in link to ${email}. Open it on this device, or type the code from the email below.` });
+        const desktop = this.options.desktopReturn;
+        contentEl.createEl('h2', { text: desktop ? 'Finish desktop sign-in' : 'Check your email' });
+        const link = email ? `Open the link we sent to ${email}. ` : '';
+        contentEl.createEl('p', { text: desktop
+            ? link + 'Copy the desktop code from cells.garden in your browser and paste it here.'
+            : `Open the link we sent to ${email} on this device. If the email includes a numeric code, you can also enter it here.` });
 
         let code = '';
         const status = contentEl.createDiv('auth-status');
 
+        let checking = false;
         const verify = async () => {
+            if (checking) return;
             const token = code.replace(/\s+/g, '');
-            if (!/^\d{6,10}$/.test(token)) {
-                status.setText('Enter all the digits from the code in your email.');
+            const exchange = desktop && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(token);
+            if (!exchange && (!email || !/^\d{6,10}$/.test(token))) {
+                status.setText(desktop ? 'Paste the full desktop code from your browser.' : 'Enter all the digits from the code in your email.');
                 return;
             }
+            checking = true;
             status.setText('Checking…');
-            const { error } = await this.client.auth.verifyOtp({ email, token, type: 'email' });
+            const { error } = exchange
+                ? await this.client.auth.exchangeCodeForSession(token)
+                : await this.client.auth.verifyOtp({ email, token, type: 'email' });
+            checking = false;
             if (error) {
-                status.setText(`That code did not work: ${error.message}`);
+                status.setText(exchange ? 'Start sign-in again on this device and use the latest desktop code.' : `That code did not work: ${error.message}`);
                 return;
             }
             this.close();
@@ -226,8 +235,8 @@ class SignInModal extends Modal {
         new Setting(contentEl)
             .setName('Code')
             .addText((text) => {
-                text.setPlaceholder('Email code');
-                text.inputEl.inputMode = 'numeric';
+                text.setPlaceholder(desktop ? 'Desktop code' : 'Email code');
+                if (!desktop) text.inputEl.inputMode = 'numeric';
                 text.inputEl.autocomplete = 'one-time-code';
                 text.onChange((v) => { code = v; });
                 onEnter(text.inputEl, () => void verify());

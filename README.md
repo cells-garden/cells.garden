@@ -29,7 +29,7 @@ Choose a plant shape, change its colours and make the garden your own. Click a p
 
 [Download the desktop app](https://cells.garden/desktop/), extract the archive and open cells.garden. Close the window to keep the garden in the tray. Click its icon by the clock to pick a plant, type a task and press **Enter**. Choose **Kanban** to work on that plant or use the arrow in the top corner for the full garden. Right-click the tray icon to quit.
 
-The window and popup share a local garden. Sign in with an email code or an existing password to sync it with other devices. Each plant keeps its own unfinished draft here.
+The window and popup share a local garden. Sign in with an existing password, Google or an email link to sync it with other devices. With Google or email, copy the one-time desktop code from your browser back into the app. Each plant keeps its own unfinished draft here.
 
 ## Start in Obsidian
 
@@ -82,7 +82,7 @@ Found a problem or have an idea? Choose **Report issue** in the garden menu to o
 
 Read [About cells.garden](https://cells.garden/about/) for credits and project information. [Support the project](https://buymeacoffee.com/cells.garden) is optional; all features remain free.
 
-**Version 0.3.0** for the web, desktop, Chrome extension, Obsidian plugin and Notion block.
+**Version 0.3.1** for the web, desktop, Chrome extension, Obsidian plugin and Notion block.
 
 Based on Max's **Garden Cells**, whose garden design, pixel art and original plugin made this project possible. The original is preserved on the [`original` branch](https://github.com/cells-garden/cells.garden/tree/original). Licensed under [Apache-2.0](LICENSE).
 

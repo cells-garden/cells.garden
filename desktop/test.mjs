@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { _electron as electron } from 'playwright';
 import { popupBounds } from './position.cjs';
 
@@ -56,23 +57,40 @@ try {
     assert.equal(await garden.evaluate(() => typeof window.require), 'undefined');
     assert.equal(await garden.evaluate(() => fetch('/../main.cjs').then(r => r.status)), 404);
     // Intercept the request before it leaves the app. No account or email is created.
-    let otp;
+    let otp, exchange;
     await garden.route('**/auth/v1/**', async route => {
         const request = route.request();
         const url = new URL(request.url());
         if (url.pathname === '/auth/v1/otp' && request.method() === 'POST') {
-            otp = { email: request.postDataJSON().email, redirect: url.searchParams.get('redirect_to') };
+            const { email, code_challenge } = request.postDataJSON();
+            otp = { email, redirect: url.searchParams.get('redirect_to'), challenge: code_challenge };
             await route.fulfill({ json: {} });
+        } else if (url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'pkce') {
+            const { auth_code, code_verifier } = request.postDataJSON();
+            exchange = { code: auth_code, challenge: createHash('sha256').update(code_verifier).digest('base64url') };
+            await route.fulfill({ status: 400, json: { msg: 'Expired test code' } });
         } else await route.abort();
     });
     await garden.locator('.auth-pill').click();
     await garden.locator('.garden-menu-label:text-is("Sign in")').click();
-    await garden.getByRole('button', { name: 'Email me a code' }).click();
+    await garden.getByRole('button', { name: 'Email me a link instead' }).click();
     await garden.getByPlaceholder('you@example.com').fill('garden-test@example.invalid');
-    await garden.getByRole('button', { name: 'Send code' }).click();
-    await garden.getByPlaceholder('Email code').waitFor();
-    assert.deepEqual(otp, { email: 'garden-test@example.invalid', redirect: 'https://cells.garden/' });
-    await garden.getByPlaceholder('Email code').press('Escape');
+    await garden.getByRole('button', { name: 'Send link' }).click();
+    const code = garden.getByPlaceholder('Desktop code');
+    await code.waitFor();
+    assert.equal(otp.email, 'garden-test@example.invalid');
+    assert.equal(otp.redirect, 'https://cells.garden/desktop/return/');
+    assert.match(otp.challenge, /^[\w-]{43}$/);
+    await code.fill('https://example.invalid');
+    await code.press('Enter');
+    await garden.getByText('Paste the full desktop code from your browser.').waitFor();
+    assert.equal(exchange, undefined);
+    const example = '55555555-5555-4444-8111-222222222222';
+    await code.fill(example);
+    await code.press('Enter');
+    await garden.getByText(/Start sign-in again on this device/).waitFor();
+    assert.deepEqual(exchange, { code: example, challenge: otp.challenge });
+    await code.press('Escape');
     await garden.locator('.modal').waitFor({ state: 'hidden' });
     const mainWindow = await instance.browserWindow(garden);
     await mainWindow.evaluate(win => win.close());

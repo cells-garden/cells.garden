@@ -54,6 +54,8 @@ jobs:
         run: npm run test:design:studio
       - name: Web/PWA smoke
         run: npm run test:web
+      - name: Offline recovery and view lifecycle
+        run: npm run test:lifecycle
       - name: Chrome extension smoke
         run: npm run test:ext
       - name: Obsidian plugin smoke

@@ -18,6 +18,11 @@ html[data-context="popup"] .auth-pill {
     max-width: 140px;
 }
 
+html[data-context="popup"] .garden-bell-toggle {
+    top: 5px;
+    right: 66px;
+}
+
 html[data-context="sidepanel"] .garden-board-toggle {
     top: 6px;
     right: 6px;
@@ -31,8 +36,11 @@ html[data-context="sidepanel"] .garden-pan-toggle {
     right: 34px;
 }
 
-html[data-context="sidepanel"] .garden-pan-toggle,
-html[data-context="sidepanel"] .garden-pan-exit {
+html[data-context="sidepanel"][data-bell] .garden-pan-toggle {
+    right: 68px;
+}
+
+html[data-context="sidepanel"] .garden-pan-toggle {
     width: 24px;
     height: 24px;
 }
@@ -56,6 +64,11 @@ html[data-context="popup"],
 html[data-context="popup"] body {
     width: 320px;
     height: 368px;
+}
+
+html[data-context="popup"].popup-writing,
+html[data-context="popup"].popup-writing body {
+    height: 400px;
 }
 
 html[data-context="popup"].popup-kanban-open,
@@ -91,11 +104,83 @@ html[data-context="popup"].popup-aimed .garden-world {
 }
 
 .popup-footer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     flex: 1 1 auto;
     min-height: 0;
     padding: 6px;
     border-top: 1px solid var(--background-modifier-border);
     background: var(--background-primary);
+}
+
+.popup-capture-row,
+.popup-destination:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.popup-capture-row {
+    height: 35px;
+    margin-right: 96px;
+}
+
+.popup-kanban-open .popup-capture-row {
+    margin-right: 0;
+}
+
+.popup-capture input,
+.popup-capture button,
+.popup-capture select {
+    height: 100%;
+    font: inherit;
+    font-size: 13px;
+    color: var(--text-normal);
+    background: var(--background-secondary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 6px;
+    padding: 0 8px;
+}
+
+.popup-capture input,
+.popup-capture input[hidden] + button,
+.popup-destination span {
+    flex: 1;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+
+.popup-capture button,
+.popup-capture select {
+    cursor: pointer;
+}
+
+.popup-capture button:disabled {
+    color: var(--text-faint);
+    cursor: default;
+}
+
+.popup-capture button:enabled:hover {
+    background: var(--background-modifier-hover);
+}
+
+.popup-capture input::placeholder,
+.popup-destination {
+    color: var(--text-muted);
+}
+
+.popup-destination {
+    height: 28px;
+    margin-top: 4px;
+    padding-left: 8px;
+    font-size: 12px;
+}
+
+.popup-destination span {
+    white-space: nowrap;
+    overflow: hidden;
 }
 
 .popup-row {
@@ -151,17 +236,27 @@ html[data-context="popup"].popup-aimed .garden-world {
 
 .popup-arrow:focus-visible,
 .popup-action:focus-visible,
+.popup-capture :focus-visible,
 .popup-kanban-summary:focus-visible {
     outline: 2px solid var(--interactive-accent);
     outline-offset: -2px;
 }
 
 .popup-kanban {
-    height: 100%;
+    flex: 1;
+    min-height: 0;
     border: 1px solid var(--background-modifier-border);
     border-radius: 6px;
     overflow: hidden;
     background: var(--background-secondary);
+}
+
+.popup-kanban:not([open]) {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 90px;
+    height: 35px;
 }
 
 .popup-kanban-summary {

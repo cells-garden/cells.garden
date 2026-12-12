@@ -16,9 +16,11 @@ import './plugin.css';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { GardenApp } from '../src/core/app';
 import { bootGarden } from '../src/core/boot';
-import { setLocalBackend } from '../src/core/local';
+import { local, setLocalBackend } from '../src/core/local';
 import { PLANT_FOLDER } from '../src/core/markdown';
-import { mergeGarden, vaultFilesToGarden, type VaultFile } from '../src/core/vault';
+import { LOCAL_KEY } from '../src/core/store';
+import { mergeGarden, SETTINGS_FILE, vaultFilesToGarden, type VaultFile } from '../src/core/vault';
+import { GardenWelcome, openPractice } from './tutorial';
 
 const VIEW_TYPE = 'cells-garden';
 /** Supabase is always allowed to return to the website; that page deep-links the code back here. */
@@ -31,11 +33,16 @@ function protocolValue(value: string | undefined, max: number): string | null {
     }
     return value;
 }
-/** The open garden's sign-in client, which holds the code verifier Google's answer is checked against. */
-let client: SupabaseClient | null = null;
+type Mode = 'garden' | 'practice' | 'closed';
 
 class GardenTabView extends ItemView {
     garden: GardenApp | null = null;
+    client: SupabaseClient | null = null;
+    sync: (() => Promise<void>) | null = null;
+    private lifetime: AbortController | null = null;
+    private mode: Mode = 'closed';
+    private changing = Promise.resolve();
+    private welcome: GardenWelcome | null = null;
 
     getViewType() {
         return VIEW_TYPE;
@@ -50,20 +57,66 @@ class GardenTabView extends ItemView {
     }
 
     async onOpen() {
-        const host = this.contentEl;
-        host.empty();
-        host.addClass('cells-garden-host');
-        this.garden = await bootGarden(host, {
-            redirectTo: RETURN_URL,
-            // Google's page opens in the system browser; it comes back through the protocol handler.
-            openOAuth: (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
-            onClient: (c) => { client = c; },
-        });
+        this.contentEl.addClass('cells-garden-tab');
+        await this.show('garden');
     }
 
     async onClose() {
-        await this.garden?.unmount();
-        this.garden = null;
+        await this.show('closed');
+    }
+
+    /** One active view, including when a command arrives during startup or sign-in. */
+    show(mode: Mode): Promise<void> {
+        const change = this.changing.then(async () => {
+            if (mode === this.mode) return;
+            this.welcome?.close();
+            this.welcome = null;
+            this.lifetime?.abort();
+            this.lifetime = null;
+            await this.garden?.unmount();
+            await this.garden?.finishSaves();
+            await this.client?.auth.dispose();
+            this.client = null;
+            this.sync = null;
+            this.garden = null;
+            this.contentEl.empty();
+            this.mode = 'closed';
+            if (mode === 'closed') return;
+
+            // A fresh host leaves the previous view's touch handlers behind.
+            const host = this.contentEl.createDiv('view-content cells-garden-host');
+            if (mode === 'practice') {
+                this.garden = await openPractice(host, () => void this.show('garden'));
+            } else {
+                const fresh = local.get(LOCAL_KEY) === null;
+                const practice = () => void this.show('practice');
+                const lifetime = this.lifetime = new AbortController();
+                this.garden = await bootGarden(host, {
+                    redirectTo: RETURN_URL,
+                    openOAuth: (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
+                    onClient: client => { this.client = client; },
+                    embedded: {
+                        signal: lifetime.signal,
+                        tutorial: practice,
+                        onSyncReady: sync => { this.sync = sync; },
+                    },
+                });
+                if (fresh) {
+                    this.welcome = new GardenWelcome(practice, this.sync);
+                    this.welcome.open();
+                }
+            }
+            this.mode = mode;
+        });
+        this.changing = change.catch(error => {
+            console.error('Could not open the garden', error);
+            new Notice('Could not open the garden. Use the sprout in the ribbon to try again.');
+        });
+        return this.changing;
+    }
+
+    dismissWelcome() {
+        this.welcome?.close();
     }
 }
 
@@ -74,7 +127,9 @@ interface CellsGardenPluginData {
 export default class CellsGardenPlugin extends Plugin {
     private pluginData: CellsGardenPluginData = {};
     private localValues: Record<string, string> = {};
-    private saveTail: Promise<void> = Promise.resolve();
+    private saving: Promise<void> | null = null;
+    private dirty = false;
+    private warned = false;
 
     async onload() {
         // On an iPhone or iPad the garden starts light (styles.css, data-lite): the
@@ -85,6 +140,8 @@ export default class CellsGardenPlugin extends Plugin {
         this.registerObsidianProtocolHandler('cells-garden', (params) => void this.finishSignIn(params));
         this.addRibbonIcon('sprout', 'Open cells.garden', () => void this.openGarden());
         this.addCommand({ id: 'open', name: 'Open garden', callback: () => void this.openGarden() });
+        this.addCommand({ id: 'tutorial', name: 'Open tutorial garden', callback: () => void this.openGarden('practice') });
+        this.addCommand({ id: 'sync', name: 'Sync garden', callback: () => void this.syncGarden() });
         this.addCommand({
             id: 'import-vault-garden',
             name: `Import this vault's garden (${PLANT_FOLDER}/)`,
@@ -103,7 +160,7 @@ export default class CellsGardenPlugin extends Plugin {
     /**
      * Keep all device state in Obsidian's plugin data file. The core expects a
      * synchronous key/value backend, so reads and writes hit an in-memory mirror
-     * and each mutation queues a Plugin.saveData snapshot.
+     * and a burst of edits shares one pending write.
      */
     private async usePluginStorage() {
         const loaded = await this.loadData() as CellsGardenPluginData | null;
@@ -116,30 +173,51 @@ export default class CellsGardenPlugin extends Plugin {
             }
         }
         this.localValues = values;
-
-        const persist = () => {
-            const snapshot: CellsGardenPluginData = {
-                ...this.pluginData,
-                local: { ...this.localValues },
-            };
-            this.pluginData = snapshot;
-            this.saveTail = this.saveTail
-                .catch(() => {})
-                .then(() => this.saveData(snapshot))
-                .catch((e) => { console.error('cells.garden: could not save plugin data', e); });
-        };
+        delete this.pluginData.local; // Retain unrelated settings without holding a second copy of the old garden.
 
         setLocalBackend({
             get: (key) => this.localValues[key] ?? null,
             set: (key, value) => {
+                if (this.localValues[key] === value) return;
                 this.localValues[key] = value;
-                persist();
+                this.persist();
             },
             remove: (key) => {
+                if (!(key in this.localValues)) return;
                 delete this.localValues[key];
-                persist();
+                this.persist();
             },
         });
+    }
+
+    /** Never queue an unbounded series of full vault snapshots behind a slow disk. */
+    private persist() {
+        this.dirty = true;
+        if (this.saving) return;
+        this.saving = Promise.resolve().then(async () => {
+            try {
+                while (this.dirty) {
+                    this.dirty = false;
+                    await this.saveData({ ...this.pluginData, local: { ...this.localValues } });
+                    this.warned = false;
+                }
+            } catch (error) {
+                this.dirty = true;
+                console.error('Could not save plugin data', error);
+                if (!this.warned) new Notice('Could not save this garden in your vault. Check storage and retry from the sync command.');
+                this.warned = true;
+            } finally {
+                this.saving = null;
+            }
+        });
+    }
+
+    private async syncGarden() {
+        if (this.dirty) this.persist();
+        const view = await this.openGarden();
+        view?.dismissWelcome();
+        if (view?.sync) await view.sync();
+        else new Notice('Account sync is unavailable in this build.');
     }
 
     /** The browser is back from Google with a code (or an error): trade it for a session. */
@@ -157,10 +235,10 @@ export default class CellsGardenPlugin extends Plugin {
         }
         if (!code) return;
 
-        // The callback can arrive after the garden tab was closed. Reopen it so
-        // the same Supabase client (and its stored PKCE verifier) is available.
-        if (!client) await this.openGarden();
-        const auth = client;
+        // The original tab may have closed. Only its replacement has live subscriptions.
+        const view = await this.openGarden();
+        view?.dismissWelcome();
+        const auth = view?.client;
         if (!auth) {
             new Notice('Could not finish sign-in. Open cells.garden and try again.');
             return;
@@ -169,14 +247,16 @@ export default class CellsGardenPlugin extends Plugin {
         new Notice(error ? `Could not sign in: ${error.message}` : 'Signed in.');
     }
 
-    private async openGarden(): Promise<GardenTabView | null> {
+    private async openGarden(mode: Mode = 'garden'): Promise<GardenTabView | null> {
         let leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
         if (!leaf) {
             leaf = this.app.workspace.getLeaf('tab');
             await leaf.setViewState({ type: VIEW_TYPE, active: true });
         }
         await this.app.workspace.revealLeaf(leaf);
-        return leaf.view instanceof GardenTabView ? leaf.view : null;
+        if (!(leaf.view instanceof GardenTabView)) return null;
+        await leaf.view.show(mode);
+        return leaf.view;
     }
 
     /** Fold the plants Max's plugin keeps as markdown files into the synced garden. */
@@ -185,14 +265,15 @@ export default class CellsGardenPlugin extends Plugin {
         const files: TFile[] = [];
         if (folder instanceof TFolder) {
             Vault.recurseChildren(folder, (file) => {
-                if (file instanceof TFile) files.push(file);
+                if (file instanceof TFile && (/\.md$/i.test(file.path) || file.path.endsWith('/' + SETTINGS_FILE))) files.push(file);
             });
         }
         if (files.length === 0) {
-            new Notice(`No ${PLANT_FOLDER}/ folder in this vault.`);
+            new Notice(`No garden files found in ${PLANT_FOLDER}/.`);
             return;
         }
         const view = await this.openGarden();
+        view?.dismissWelcome();
         const garden = view?.garden;
         if (!garden) {
             new Notice('Open the garden first.');

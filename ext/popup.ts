@@ -6,7 +6,11 @@
  */
 import { local } from '../src/core/local';
 import { setIcon } from '../src/core/icons';
-import { inExtension, ready } from './main';
+import type { ProjectData } from '../src/core/model';
+import { LOCAL_KEY } from '../src/core/store';
+import { isHidden } from '../src/core/tags';
+import { taskCapture } from './capture';
+import { inExtension, notice, ready } from './main';
 
 /** Which plant the popup showed last. Per device, like the camera. */
 const INDEX_KEY = 'cells.garden/popup/index';
@@ -17,10 +21,6 @@ function readIndex(): number {
     return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
 }
 
-function writeIndex(i: number) {
-    local.set(INDEX_KEY, String(i)); // Blocked storage: the popup starts at the first plant next time.
-}
-
 function readKanbanOpen(): boolean {
     return local.get(KANBAN_KEY) === '1';
 }
@@ -28,6 +28,7 @@ function readKanbanOpen(): boolean {
 void ready.then((app) => {
     const scene = document.querySelector<HTMLElement>('#app')!;
     const footer = document.body.createDiv('popup-footer');
+    const capture = taskCapture(footer, app, notice);
     const row = scene.createDiv('popup-row');
     const prev = row.createEl('button', { cls: 'popup-arrow', text: '‹', attr: { 'aria-label': 'Previous plant', title: 'Previous plant' } });
     const label = row.createDiv('popup-label');
@@ -47,7 +48,9 @@ void ready.then((app) => {
     setIcon(openPanel, `<svg ${svg}><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>`);
     setIcon(openGarden, `<svg ${svg}><path d="M14 3h7v7M21 3l-11 11M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5"/></svg>`);
 
-    let index = readIndex();
+    const selectionKey = () => 'cells.garden/popup/plant/' + app.store.key;
+    let selected: string | null = null;
+    let garden = '';
 
     const syncKanbanOpenClass = () => {
         document.documentElement.classList.toggle('popup-kanban-open', kanban.open);
@@ -55,9 +58,8 @@ void ready.then((app) => {
         local.set(KANBAN_KEY, kanban.open ? '1' : '0');
     };
 
-    const renderKanban = () => {
+    const renderKanban = (project?: ProjectData) => {
         kanbanBody.empty();
-        const project = app.gardenData[index];
         if (!project) {
             kanbanBody.createDiv({ cls: 'popup-kanban-empty', text: 'No plant selected' });
             return;
@@ -65,26 +67,38 @@ void ready.then((app) => {
         app.view?.createProjectColumn(kanbanBody, project);
     };
 
-    const show = (i: number) => {
-        const count = app.gardenData.length;
+    const show = (step = 0) => {
+        const plants = app.gardenData.filter(p => !isHidden(p, app.hiddenTags));
+        const count = plants.length;
+        if (garden !== app.store.key) {
+            garden = app.store.key;
+            selected = local.get(selectionKey());
+        }
         if (count === 0) {
             label.setText('No plants yet');
             row.setAttribute('aria-label', 'No plants yet');
             prev.disabled = next.disabled = true;
+            capture();
             renderKanban();
             return;
         }
 
-        index = ((i % count) + count) % count;
-        writeIndex(index);
+        // A plant can move between two renders. Keep its identity rather than its old slot.
+        const previous = selected ? plants.findIndex(p => p.id === selected)
+            : garden === LOCAL_KEY ? readIndex() : 0;
+        const index = (Math.max(0, previous) + step + count) % count;
         prev.disabled = next.disabled = count < 2;
 
-        const project = app.gardenData[index];
+        const project = plants[index];
+        selected = project.id;
+        local.set(selectionKey(), selected);
+        if (garden === LOCAL_KEY) local.set(INDEX_KEY, String(index));
         label.setText(project.seed || project.name || 'Untitled plant');
         row.setAttribute('aria-label', `Plant ${index + 1} of ${count}`);
-        renderKanban();
+        capture(project);
+        renderKanban(project);
 
-        app.view?.focusProject(index);
+        app.view?.focusProject(app.gardenData.indexOf(project));
         // The first aim jumps; every later one glides (ext.css keys the transition on this class).
         if (!document.documentElement.classList.contains('popup-aimed')) {
             void document.body.offsetWidth;
@@ -102,27 +116,30 @@ void ready.then((app) => {
     });
     kanban.addEventListener('toggle', syncKanbanOpenClass);
 
-    prev.onclick = () => show(index - 1);
-    next.onclick = () => show(index + 1);
+    prev.onclick = () => show(-1);
+    next.onclick = () => show(1);
     document.addEventListener('keydown', (e) => {
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .modal, .garden-context-menu')) return;
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
-        if (e.key === 'ArrowLeft') show(index - 1);
-        if (e.key === 'ArrowRight') show(index + 1);
+        show(e.key === 'ArrowLeft' ? -1 : 1);
     });
 
     if (inExtension) {
         // Resolve the window before the click, so sidePanel.open keeps the user gesture.
-        let windowId: number | undefined;
-        void chrome.windows.getCurrent().then((win) => { windowId = win.id; });
+        openPanel.disabled = true;
+        void chrome.windows.getCurrent().then(({ id }) => {
+            if (id === undefined || !chrome.sidePanel?.open) return;
+            openPanel.disabled = false;
+            openPanel.onclick = () => {
+                void chrome.sidePanel.open({ windowId: id }).then(() => window.close())
+                    .catch(() => notice('Could not open the side panel. Try again.'));
+            };
+        }).catch(() => notice('The side panel is unavailable.'));
         openGarden.onclick = () => {
-            void chrome.tabs.create({ url: chrome.runtime.getURL('newtab.html') });
-            window.close();
-        };
-        openPanel.onclick = () => {
-            if (windowId !== undefined) void chrome.sidePanel.open({ windowId }).then(() => window.close());
+            void chrome.tabs.create({ url: chrome.runtime.getURL('newtab.html') }).then(() => window.close())
+                .catch(() => notice('Could not open a new tab. Try again.'));
         };
     } else {
         // Opened from disk while debugging: no chrome.* APIs.
@@ -131,7 +148,7 @@ void ready.then((app) => {
 
     // The view re-renders on every data change (a new plant, a sync). Aim and
     // rebuild the compact card again each time.
-    if (app.view) app.view.onRendered = () => show(index);
+    if (app.view) app.view.onRendered = () => show();
     // First aim: after the view's own centring, which runs in a double rAF.
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => show(index)));
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => show()));
 });

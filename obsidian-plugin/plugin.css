@@ -4,10 +4,16 @@
  * tab instead of the window. The kanban layout itself comes from
  * src/core/styles.css, so the Obsidian build stays identical to the web app.
  */
+.view-content.cells-garden-tab,
 .view-content.cells-garden-host {
     position: relative;
     padding: 0;
     overflow: hidden;
+}
+
+.cells-garden-tab > .cells-garden-host {
+    height: 100%;
+    width: 100%;
 }
 
 .cells-garden-host .view,

@@ -56,8 +56,14 @@ class SignInModal extends Modal {
     /** Shared by every step, so switching between them never retypes it. */
     private email = '';
 
-    constructor(private readonly client: SupabaseClient, private readonly options: AuthOptions) {
+    constructor(private readonly client: SupabaseClient, private readonly options: AuthOptions, private readonly onClosed: () => void) {
         super();
+    }
+
+    close() {
+        if (!this.containerEl.isConnected) return;
+        super.close();
+        this.onClosed();
     }
 
     onOpen() {
@@ -228,6 +234,7 @@ class SignInModal extends Modal {
 
 export class AuthPill {
     el: HTMLElement;
+    private dialog: SignInModal | null = null;
     private session: Session | null = null;
     private label: string | null = null;
     private buildMenu: (() => MenuItem[] | Promise<MenuItem[]>) | null = null;
@@ -242,13 +249,21 @@ export class AuthPill {
     }
 
     setSession(session: Session | null) {
+        if (session) this.closeSignIn();
         this.session = session;
         this.render();
     }
 
     /** Open the sign-in modal, with an optional line explaining why. */
     signIn(note?: string) {
-        new SignInModal(this.client, { ...this.options, note }).open();
+        if (this.dialog) return;
+        this.dialog = new SignInModal(this.client, { ...this.options, note }, () => { this.dialog = null; });
+        this.dialog.open();
+    }
+
+    /** A sign-in completed outside the tab, or the host is closing. */
+    closeSignIn() {
+        this.dialog?.close();
     }
 
     /** Rows shown above Sign out. Built each time the menu opens. */

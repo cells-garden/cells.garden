@@ -94,6 +94,21 @@ export class GardenApp {
     private _unsubscribe: (() => void) | null = null;
     private _persistQueue: Promise<void> = Promise.resolve();
     private _retryOnline: (() => void) | null = null;
+    private closed = false;
+    private pending = false;
+    private queued: Promise<boolean> | null = null;
+
+    /** Includes edits queued behind a slow write and edits kept offline after a failed one. */
+    get hasPendingSave() { return this.pending; }
+
+    /** The offline copy of a pending edit, only when it actually reached device storage. */
+    get pendingMirror(): Garden | null {
+        if (!this.pending || !this.mirror) return null;
+        const garden = readJson<Garden>(this.mirror.key);
+        return garden && readJson<string>(this.mirror.key + '/pending') === garden.updatedAt ? garden : null;
+    }
+
+    finishSaves(): Promise<void> { return this._persistQueue; }
 
     constructor(public store: GardenStore) {}
 
@@ -159,18 +174,22 @@ export class GardenApp {
 
     async mount(host: HTMLElement) {
         const stored = (await this.store.load()) ?? emptyGarden();
+        if (this.closed) return;
         const garden = upgradeLegacyTutorial(stored);
         this.applyGarden(garden);
         if (garden !== stored) await this.saveGardenData();
+        if (this.closed) return;
 
         this.view = new GardenView(host, this);
         await this.view.onOpen();
+        if (this.closed) return;
 
         this.subscribeStore();
         window.addEventListener('pagehide', this.flush);
     }
 
     async unmount() {
+        this.closed = true;
         this.finishNoteEdit();
         window.removeEventListener('pagehide', this.flush);
         this.clearRetry();
@@ -196,6 +215,7 @@ export class GardenApp {
     }
 
     private async switchStore(next: GardenStore, options: UseStoreOptions) {
+        if (this.closed) return;
         this._unsubscribe?.();
         this._unsubscribe = null;
 
@@ -206,6 +226,7 @@ export class GardenApp {
         try {
             remote = await next.load();
         } catch (e) {
+            if (this.closed) return;
             // Keep the current store working (and listening) and try again when the network returns.
             this.subscribeStore();
             this.onSyncState?.('error');
@@ -213,22 +234,50 @@ export class GardenApp {
             throw e;
         }
 
-        this.store = next;
-        this.mirror = options.mirror ?? null;
-        this.synced = remote ? snapshot(remote) : null;
+        if (this.closed) return;
+        const mirror = options.mirror ?? null;
+        const adopt = () => {
+            this.clearRetry();
+            // A second batch can still be waiting behind a slow network write.
+            // Preserve it under the previous account before changing the view.
+            // Never send that batch using the new account's session.
+            if (this.queued && this.mirror) {
+                const last = snapshot(this.toGarden());
+                writeJson(this.mirror.key + '/pending', last.updatedAt);
+                void this.mirror.save(last).catch(() => {});
+            }
+            this.store = next;
+            this.mirror = mirror;
+            this.synced = remote ? snapshot(remote) : null;
+            this.pending = false;
+            this.queued = null;
+        };
 
         if (options.reconcile === false) {
+            adopt();
             this.applyGarden(remote ?? emptyGarden());
             this.onSyncState?.(this.mirror ? 'synced' : 'local');
         } else {
-            const mine = this.mirror ? await this.mirror.load().catch(() => null) : null;
+            const mine = mirror ? await mirror.load().catch(() => null) : null;
+            if (this.closed) return;
             let chosen: Garden;
             let pushToRemote = false;
 
-            if (remote && mine && mine.updatedAt > remote.updatedAt) {
+            // A second device may have edited the cloud copy even later than
+            // this device's last offline edit. A time comparison alone loses it.
+            const dirty = mirror && mine && readJson<string>(mirror.key + '/pending') === mine.updatedAt;
+            if (remote && mine && (dirty || mine.updatedAt > remote.updatedAt)) {
                 // This device edited the garden offline. Combine it with what others
                 // saved meanwhile, when the store can; otherwise it is the newest copy.
-                chosen = next.mergeOffline ? await next.mergeOffline(mine) : mine;
+                try {
+                    chosen = next.mergeOffline ? await next.mergeOffline(mine) : mine;
+                } catch (error) {
+                    if (this.closed) return;
+                    this.subscribeStore();
+                    this.onSyncState?.('error');
+                    if (!(error instanceof GardenGoneError)) this.retryWhenOnline(next, options);
+                    throw error;
+                }
                 pushToRemote = true;
             } else if (remote) {
                 chosen = remote;
@@ -244,22 +293,27 @@ export class GardenApp {
                 chosen = mine ?? emptyGarden();
             }
 
+            if (this.closed) return;
+            adopt();
             const upgraded = upgradeLegacyTutorial(chosen);
             if (upgraded !== chosen) pushToRemote = true;
             this.applyGarden(upgraded);
             if (pushToRemote) {
                 await this.saveGardenData();
             } else {
-                if (this.mirror) await this.mirror.save(chosen).catch(() => {});
+                if (mirror) await mirror.save(chosen).catch(() => {});
+                if (this.closed) return;
                 this.onSyncState?.(this.mirror ? 'synced' : 'local');
             }
         }
 
+        if (this.closed) return;
         this.subscribeStore();
         this.view?.scheduleRender();
     }
 
     private retryWhenOnline(next: GardenStore, options: UseStoreOptions) {
+        this.clearRetry();
         const retry = () => {
             this._retryOnline = null;
             this.useStore(next, options).catch(() => {});
@@ -276,6 +330,7 @@ export class GardenApp {
     }
 
     private subscribeStore() {
+        if (this.closed) return;
         this._unsubscribe?.();
         // Another tab / device changed the garden: reload and re-render.
         // (Was the vault `modify` listener in Obsidian.)
@@ -284,7 +339,10 @@ export class GardenApp {
             const garden = this.synced ? mergeGardens(this.synced, this.toGarden(), incoming) : incoming;
             this.synced = snapshot(incoming);
             this.applyGarden(garden);
-            if (this.mirror) void this.mirror.save(garden).catch(() => {});
+            if (this.mirror) {
+                if (this.pending) writeJson(this.mirror.key + '/pending', garden.updatedAt);
+                void this.mirror.save(garden).catch(() => {});
+            }
             this.view?.scheduleRender();
         }) ?? null;
     }
@@ -296,6 +354,7 @@ export class GardenApp {
         this.arrange();
         this.settings = settingsFrom(garden.settings);
         this.updatedAt = garden.updatedAt;
+        if (this.closed) return;
         this.onGardenApplied?.();
         for (const watch of this.settingsWatchers) watch();
     }
@@ -346,13 +405,23 @@ export class GardenApp {
      */
     saveGardenData(): Promise<boolean> {
         this.updatedAt = new Date().toISOString();
+        this.pending = true;
+        // A queued save already reads the latest state. Share that write until
+        // it starts, then allow one more batch while the request is in flight.
+        if (this.queued) return this.queued;
+        const store = this.store;
+        const mirror = this.mirror;
         const run = async (): Promise<boolean> => {
+            if (store !== this.store) return false;
+            this.queued = null;
             // Read the garden when this save runs, not when it was queued: a merge that
             // landed in between is then part of what gets written.
             const garden = snapshot(this.toGarden());
-            const store = this.store;
-            if (this.mirror) await this.mirror.save(garden).catch(() => {});
-            this.onSyncState?.(this.mirror ? 'syncing' : 'local');
+            if (mirror) {
+                writeJson(mirror.key + '/pending', garden.updatedAt);
+                await mirror.save(garden).catch(() => {});
+            }
+            if (store === this.store && !this.closed) this.onSyncState?.(mirror ? 'syncing' : 'local');
             try {
                 const written = await store.save(garden);
                 if (store !== this.store) return false; // switched gardens while saving
@@ -362,14 +431,22 @@ export class GardenApp {
                     this.synced = snapshot(written);
                     this.applyGarden(current);
                     if (this.mirror) await this.mirror.save(current).catch(() => {});
-                    this.view?.scheduleRender();
+                    if (store !== this.store) return false;
+                    if (!this.closed) this.view?.scheduleRender();
                 } else {
                     this.synced = garden;
                 }
-                this.onSyncState?.(this.mirror ? 'synced' : 'local');
-                this.onPersisted?.();
+                if (!this.queued) {
+                    this.pending = false;
+                    if (mirror && readJson(mirror.key + '/pending') === garden.updatedAt) {
+                        writeJson(mirror.key + '/pending', null);
+                    }
+                    if (!this.closed) this.onSyncState?.(mirror ? 'synced' : 'local');
+                }
+                if (!this.closed) this.onPersisted?.();
                 return true;
             } catch (e) {
+                if (store !== this.store || this.closed) return false;
                 if (e instanceof GardenGoneError) {
                     this.onSyncState?.('error');
                     this.onGone?.();
@@ -377,10 +454,19 @@ export class GardenApp {
                 }
                 console.error('Garden Cells: save failed', e);
                 this.onSyncState?.('error');
+                if (mirror && !this._retryOnline) {
+                    const retry = () => {
+                        this._retryOnline = null;
+                        if (!this.closed && store === this.store && this.pending) void this.saveGardenData();
+                    };
+                    this._retryOnline = retry;
+                    window.addEventListener('online', retry, { once: true });
+                }
                 return false;
             }
         };
         const saved = this._persistQueue.then(run, run);
+        this.queued = saved;
         this._persistQueue = saved.then(() => {});
         return saved;
     }

@@ -123,6 +123,12 @@ function notify(host: HTMLElement, text: string) {
 export interface BootOptions extends AuthOptions {
     /** Only the web shell owns the address bar; embedded hosts keep their own URLs. */
     routes?: boolean;
+    /** A desktop host can close its view independently of the rest of the window. */
+    embedded?: {
+        signal: AbortSignal;
+        tutorial: () => void;
+        onSyncReady: (sync: () => Promise<void>) => void;
+    };
 }
 
 export async function bootGarden(host: HTMLElement, options: BootOptions = {}): Promise<GardenApp> {
@@ -132,9 +138,11 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     // Extension pages never receive a link, so only the web app looks.
     const inExtension = !!(window as { chrome?: { runtime?: { id?: string } } }).chrome?.runtime?.id;
     const routes = options.routes === true;
-    if (!inExtension) stashInviteFromUrl(routes);
+    const embedded = options.embedded;
+    const ownsHash = !inExtension && !embedded;
+    if (ownsHash) stashInviteFromUrl(routes);
     /** A notification's cell to open once someone is signed in and their garden is on screen. */
-    let pendingCell: CellTarget | null = inExtension ? null : takeCellFromUrl();
+    let pendingCell: CellTarget | null = ownsHash ? takeCellFromUrl() : null;
 
     // Always start local so the garden shows instantly, signed in or not.
     const anonymous = new LocalStore(LOCAL_KEY, tutorialGarden);
@@ -172,7 +180,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
 
     options.onClient?.(supabase);
     const pill = new AuthPill(supabase, host, options);
-    app.onSyncState = (state) => pill.setSyncState(state);
+    let offline: LocalStore | null = null;
+    app.onSyncState = state => pill.setSyncState(state === 'local' && app.store === offline ? 'error' : state);
     app.accounts = true;
 
     let currentUser: string | null = null;
@@ -360,7 +369,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     };
     // A tapped notification while the app is open (web-push.ts), and a cell's link followed in it.
     listenForOpenedCells((target) => void openCell(target));
-    if (!inExtension) {
+    if (ownsHash) {
         window.addEventListener('hashchange', () => {
             const target = takeCellFromUrl();
             if (target) void openCell(target);
@@ -454,6 +463,47 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         }
     };
 
+    // The host's command palette stays usable even if opening a remote garden
+    // failed. Retry that initial connection or refresh the current row in place.
+    let reconnect: (() => Promise<void>) | null = null;
+    let syncing: Promise<void> | null = null;
+    const syncNow = async () => {
+        const uid = currentUser;
+        if (!uid) {
+            pill.signIn('Use your cells.garden account to sync your garden across devices.');
+            return;
+        }
+        if (syncing) return syncing;
+        pill.setSyncState('syncing');
+        syncing = (async () => {
+            await app.finishSaves();
+            if (uid !== currentUser) return;
+            if (app.hasPendingSave && !await app.saveGardenData()) throw new Error('Pending changes could not be saved.');
+            if (uid !== currentUser) return;
+            if (reconnect) await reconnect();
+            else if (app.store instanceof SupabaseStore) await app.store.refresh();
+            else throw new Error('The account is still connecting.');
+            await app.finishSaves();
+            if (uid !== currentUser) return;
+            if (app.hasPendingSave) throw new Error('The latest changes are still pending.');
+            pill.setSyncState('synced');
+            notify(host, 'Garden synced.');
+        })().catch((error: unknown) => {
+            if (uid !== currentUser) return;
+            if (error instanceof GardenGoneError && shared) {
+                app.onGone?.();
+                return;
+            }
+            pill.setSyncState('error');
+            notify(host, 'Could not sync. Check your connection and choose Sync now to retry.');
+        }).finally(() => { syncing = null; });
+        return syncing;
+    };
+    embedded?.onSyncReady(syncNow);
+    if (embedded) window.addEventListener('online', () => {
+        if (offline && app.store === offline && reconnect) void syncNow();
+    }, { signal: embedded.signal });
+
     pill.setMenu(async (): Promise<MenuItem[]> => {
         const uid = currentUser;
         const petCount = activePetCount(app.settings);
@@ -476,9 +526,9 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         }
         const common: MenuItem[] = [
             ...(uid && routes ? [{ label: 'My profile', onClick: () => location.assign(userPath(uid)) }] : []),
-            // The extension and Obsidian have no tutorial garden to go to, so
-            // signed out there the tutorial plant can still be added here.
-            ...(!uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
+            ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
+            ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
+                : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
             // Items wait for Max's approval, so only a build with the extras offers them.
             ...(EXTRAS && ITEM_TYPES.length > 0 ? [{
                 label: 'Items',
@@ -506,13 +556,18 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             { label: 'Export or import', onClick: () => openGardenFiles(app) },
             helpItem(openAbout),
         ];
-        if (!uid || !(await sharingAvailable(supabase))) return common;
-        const [gardens, spaces, own, offers] = await Promise.all([
+        if (!uid || (embedded && (reconnect || !navigator.onLine)) || !(await sharingAvailable(supabase))) return common;
+        const sharing = await Promise.all([
             listSharedGardens(supabase, uid),
             listOwnSpaces(supabase, uid),
             ownGardenId(supabase, uid).catch(() => null),
             listPlantOffers(supabase).catch(() => []),
-        ]);
+        ]).catch((error: unknown) => {
+            if (!embedded) throw error;
+            return null; // Keep Sync now and the tutorial available during an outage.
+        });
+        if (!sharing) return common;
+        const [gardens, spaces, own, offers] = sharing;
         if (own && currentUser === uid) ownId = own.id;
 
         /** A garden was renamed: when it is the one on screen, the pill (and the remembered garden) say so. */
@@ -644,7 +699,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     });
 
     let askedToSignIn = false;
-    supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (embedded?.signal.aborted) return;
         pill.setSession(session);
         const uid = session?.user.id ?? null;
         // An invite is waiting and nobody is signed in: ask once, on the first answer.
@@ -664,8 +720,11 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         }
         if (uid === currentUser) return; // token refresh, same user
         currentUser = uid;
+        reconnect = null;
+        offline = null;
         // Supabase asks that other client calls run outside this callback.
         window.setTimeout(() => {
+            if (currentUser !== uid || embedded?.signal.aborted) return;
             plants?.stop();
             plants = null;
             center?.stop();
@@ -685,13 +744,34 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 const inbox = new NotificationCenter(supabase, uid, (n) => notify(host, n.title));
                 center = inbox;
                 inbox.watch(showUnread);
-                void (async () => {
+                const connect = async () => {
                     const joined = await joinPending(uid);
                     const addressed = await gardenAtAddress(uid);
+                    if (currentUser !== uid || plants !== sync) return;
                     const remembered = joined ?? (addressed !== undefined ? addressed : readJson<OpenGarden>(activeKey(uid)));
-                    await openGarden(uid, remembered && remembered.id ? remembered : null, 'replace');
+                    const target = remembered?.id ? remembered : null;
+                    try {
+                        await openGarden(uid, target, 'replace');
+                    } catch (error) {
+                        // Only the signed-in user's own mirror is eligible. A cached
+                        // shared garden cannot establish that the account still has access.
+                        if (!embedded || target || currentUser !== uid || plants !== sync) throw error;
+                        const cached = offline ?? new LocalStore(`${LOCAL_KEY}/user/${uid}`, undefined, true);
+                        if (!await cached.load() || currentUser !== uid || plants !== sync) throw error;
+                        offline = cached;
+                        await app.useStore(cached, { reconcile: false });
+                        if (currentUser !== uid || plants !== sync) return;
+                        pill.setLabel('Offline garden');
+                        pill.setSyncState('error');
+                        notify(host, 'Showing your saved garden. Changes will sync when you reconnect.');
+                        throw error;
+                    }
+                    if (currentUser !== uid || plants !== sync) return;
+                    offline = null;
                     sync.start();
                     await joinPendingPlant(uid, sync);
+                    if (currentUser !== uid || plants !== sync) return;
+                    reconnect = null;
                     getProfile(supabase, uid).then((p) => pill.setAvatar(p.avatar)).catch(() => {});
                     void directory.refresh();
                     void inbox.start();
@@ -704,7 +784,22 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                     const offers = await listPlantOffers(supabase).catch(() => []);
                     if (offers.length === 1) notify(host, `${offers[0].fromName} sent you ${offers[0].seed}. Open Friends to plant it.`);
                     else if (offers.length > 1) notify(host, `${offers.length} plants are waiting for you in Friends.`);
-                })().catch(fail);
+                };
+                const initial = connect().catch((error: unknown) => {
+                    if (currentUser !== uid || plants !== sync || offline) return;
+                    if (!embedded) fail(error);
+                    else {
+                        pill.setSyncState('error');
+                        notify(host, 'Could not open the online garden. Choose Sync now to retry.');
+                    }
+                });
+                if (embedded) {
+                    reconnect = connect;
+                    syncing = initial;
+                }
+                void initial.finally(() => {
+                    if (syncing === initial) syncing = null;
+                });
             } else {
                 shared = null;
                 pill.setLabel(null);
@@ -715,6 +810,19 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             }
         }, 0);
     });
+
+    embedded?.signal.addEventListener('abort', () => {
+        currentUser = null;
+        subscription.unsubscribe();
+        plants?.stop();
+        plants = null;
+        center?.stop();
+        center = null;
+        bell.show(null);
+        pill.closeSignIn();
+        app.onSyncState = null;
+        app.onGone = null;
+    }, { once: true });
 
     return app;
 }

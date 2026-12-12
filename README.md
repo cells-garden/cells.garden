@@ -27,14 +27,16 @@ Choose a plant shape, change its colours and make the garden your own. Click a p
 
 1. Open **Settings → Community plugins → Browse**, search for **cells.garden**, then install and enable it.
 2. Select the sprout in the ribbon, or run **cells.garden: Open garden** from the command palette.
-3. Explore the editable **Tutorial plant**, or add a plant, name its seed and use **+** in a layer to add your first cell.
+3. Choose **Practice** to try a separate reading-list garden. Select **Back to my garden** when you are ready to start your own project.
 4. Convert a finished task from Minerals to Stem, and add a Flower to celebrate a result.
 
-Works on Obsidian desktop and mobile. An account is optional: you can begin immediately and keep your garden on your device.
+Work locally in the vault or run **Sync garden** from the command palette to sign in or refresh. See the [Obsidian guide](docs/obsidian.md) for offline work and installation from a build.
 
 ## The same garden, wherever you work
 
 Open [cells.garden](https://cells.garden) in your browser, add it to your phone's Home Screen, or use the Chrome extension on a new tab, in the side panel or from its toolbar popup. Sign in with the same account to sync your garden across these places and Obsidian.
+
+In Chrome, use **Alt+Shift+G** to open the toolbar. Select a plant, type a task, choose a layer and press **Enter**. Each plant keeps its own unfinished draft on this device. See the [extension guide](ext/README.md) for installation and shortcuts.
 
 Share a whole garden or an individual plant. Assign a cell to someone who shares it; their tiny avatar stays beside the task, and the assignment appears in their notification inbox. Right-click a cell, or press and hold on touch, to find **Assign**.
 
@@ -60,7 +62,7 @@ Found a problem or have an idea? Choose **Report issue** in the garden menu to o
 
 Read [About cells.garden](https://cells.garden/about/) for credits and project information. [Support the project](https://buymeacoffee.com/cells.garden) is optional; all features remain free.
 
-**Beta milestone: 0.2.0** for the web, Chrome extension and Obsidian plugin. The later alpha milestone is 1.0.0.
+**Development build 0.2.1** for the web, Chrome extension and Obsidian plugin.
 
 Based on Max's **Garden Cells**, whose garden design, pixel art and original plugin made this project possible. The original is preserved on the [`original` branch](https://github.com/lukketsvane/cells.garden/tree/original). Licensed under [Apache-2.0](LICENSE).
 

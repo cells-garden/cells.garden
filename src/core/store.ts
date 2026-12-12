@@ -88,10 +88,12 @@ export function claimAnonymousGarden(userId: string): void {
 export class LocalStore implements GardenStore {
     readonly key: string;
     private readonly initialize?: () => Garden;
+    private readonly offline: boolean;
 
-    constructor(key: string = LOCAL_KEY, initialize?: () => Garden) {
+    constructor(key: string = LOCAL_KEY, initialize?: () => Garden, offline = false) {
         this.key = key;
         this.initialize = initialize;
+        this.offline = offline;
     }
 
     async load(): Promise<Garden | null> {
@@ -100,16 +102,16 @@ export class LocalStore implements GardenStore {
             // Only a genuinely absent garden gets a starter. A saved empty or
             // damaged value must not be replaced by a first-run write.
             const garden = this.initialize();
-            await this.save(garden);
+            // Still open a usable session if private browsing blocks storage.
+            await this.save(garden).catch(() => {});
             return garden;
         }
         return raw ? parseGarden(raw) : null;
     }
 
     async save(garden: Garden): Promise<void> {
-        if (!local.set(this.key, JSON.stringify(garden))) {
-            console.error('Garden Cells: could not save the garden on this device');
-        }
+        if (!local.set(this.key, JSON.stringify(garden))) throw new Error('Could not save this garden on this device.');
+        if (this.offline) writeJson(this.key + '/pending', garden.updatedAt);
     }
 
     subscribe(listener: (garden: Garden) => void): () => void {

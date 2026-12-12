@@ -89,6 +89,8 @@ assert(existsSync(join(DIST, 'background.js')), 'dist-ext/background.js is missi
 assert(manifest.chrome_url_overrides?.newtab === 'newtab.html', 'chrome_url_overrides.newtab must be newtab.html');
 assert(manifest.side_panel?.default_path === 'sidepanel.html', 'side_panel.default_path must be sidepanel.html');
 assert(manifest.action?.default_popup === 'popup.html', 'action.default_popup must be popup.html');
+assert.equal(manifest.commands?._execute_action?.suggested_key?.default, 'Alt+Shift+G', 'keyboard access uses the regular toolbar action');
+assert(!('content_scripts' in manifest), 'task capture must not inject code into visited pages');
 assert(manifest.minimum_chrome_version === '116', 'minimum_chrome_version must be 116 (chrome.sidePanel.open)');
 for (const size of [16, 32, 48, 128]) {
     assert(existsSync(join(DIST, manifest.icons?.[size] ?? '')), `icons.${size} must point at a file in dist-ext/`);
@@ -151,23 +153,30 @@ try {
         args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
     });
 
-    // The extension id is per profile; the service worker URL carries it.
-    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 15000 });
-    const extId = new URL(worker.url()).host;
-    assert(worker.url() === `chrome-extension://${extId}/background.js`, `unexpected service worker url ${worker.url()}`);
+    // Playwright can miss the worker startup event. Open the actual override
+    // and check the active registration in Chrome instead.
+    const extension = await context.newPage();
+    await extension.goto('chrome://newtab/');
+    const extId = await extension.evaluate(() => chrome.runtime?.id);
+    assert(extId, 'the New Tab override must load the extension');
+    // Stay on the extension origin without an open app consuming the test OAuth return.
+    await extension.goto(`chrome-extension://${extId}/icons/icon-16.png`);
+    await extension.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration('/'))?.active);
+    const workerUrl = await extension.evaluate(async () => (await navigator.serviceWorker.ready).active.scriptURL);
+    assert.equal(workerUrl, `chrome-extension://${extId}/background.js`);
     console.log(`test-ext: extension loaded as ${extId}`);
 
     // The toolbar icon shows the popup; the side panel must not claim the click.
     // Playwright's headless Chromium can omit the sidePanel namespace entirely,
     // so assert the behavior when that browser API is available. The sidepanel
     // page itself is still exercised below in every run.
-    const hasSidePanelBehaviorApi = await worker.evaluate(
+    const hasSidePanelBehaviorApi = await extension.evaluate(
         () => typeof chrome.sidePanel?.getPanelBehavior === 'function',
     );
     if (hasSidePanelBehaviorApi) {
         let behavior = null;
         for (let i = 0; i < 20 && behavior === null; i++) {
-            behavior = await worker.evaluate(() => chrome.sidePanel.getPanelBehavior());
+            behavior = await extension.evaluate(() => chrome.sidePanel.getPanelBehavior());
             if (behavior === null) await new Promise((r) => setTimeout(r, 100));
         }
         assert(behavior && behavior.openPanelOnActionClick !== true, `the side panel must not open on the action click: ${JSON.stringify(behavior)}`);
@@ -209,10 +218,10 @@ try {
     await bridge.goto(`https://cells.garden/privacy/oauth-return.html?target=extension&extension_id=${extId}&code=test-oauth-code`);
     await bridge.waitForFunction(() => document.body.textContent?.includes('Return to cells.garden'));
     assert(new URL(bridge.url()).search === '', `OAuth callback left secrets in the URL: ${bridge.url()}`);
-    const bridged = await worker.evaluate(async () => (await chrome.storage.local.get('cells.garden/oauth-return'))['cells.garden/oauth-return']);
+    const bridged = await extension.evaluate(async () => (await chrome.storage.local.get('cells.garden/oauth-return'))['cells.garden/oauth-return']);
     assert(bridged?.value?.code === 'test-oauth-code' && typeof bridged?.receivedAt === 'number',
         `website OAuth return did not reach the extension worker safely: ${JSON.stringify(bridged)}`);
-    await worker.evaluate(async () => chrome.storage.local.remove('cells.garden/oauth-return'));
+    await extension.evaluate(async () => chrome.storage.local.remove('cells.garden/oauth-return'));
 
     // Regression: Supabase can fall back to its Site URL (/) even when the
     // extension requested /privacy/oauth-return.html. The start bridge leaves
@@ -220,7 +229,7 @@ try {
     // extension before the web app can consume it.
     if (hasSupabase) {
         const nonce = '0123456789abcdef0123456789abcdef';
-        await worker.evaluate(async ({ nonce }) => {
+        await extension.evaluate(async ({ nonce }) => {
             await chrome.storage.local.set({
                 'cells.garden/oauth-intent': { nonce, createdAt: Date.now() },
             });
@@ -258,15 +267,15 @@ try {
             document.body.textContent?.includes('Sign-in returned to the extension')
         );
 
-        const fallback = await worker.evaluate(async () =>
+        const fallback = await extension.evaluate(async () =>
             (await chrome.storage.local.get('cells.garden/oauth-return'))['cells.garden/oauth-return']
         );
         assert(fallback?.value?.code === 'root-fallback-code', `root fallback code was not bridged: ${JSON.stringify(fallback)}`);
         assert(fallback?.value?.nonce === nonce, `root fallback nonce was not preserved: ${JSON.stringify(fallback)}`);
-        assert((await worker.evaluate(async () =>
+        assert((await extension.evaluate(async () =>
             (await chrome.storage.local.get('cells.garden/oauth-intent'))['cells.garden/oauth-intent']
         )) === undefined, 'accepted OAuth intent must be consumed');
-        await worker.evaluate(async () => chrome.storage.local.remove('cells.garden/oauth-return'));
+        await extension.evaluate(async () => chrome.storage.local.remove('cells.garden/oauth-return'));
 
         const replay = await bridge.evaluate(({ id, nonce }) => new Promise((resolve) => {
             chrome.runtime.sendMessage(id, {
@@ -284,6 +293,7 @@ try {
     }), extId);
     assert(rejected?.ok === false, `non-callback cells.garden page reached OAuth bridge: ${JSON.stringify(rejected)}`);
     await bridge.close();
+    await extension.close();
 
     // --- New Tab: plant, add a stem cell, reload, still there. ---
     const newtab = await context.newPage();
@@ -448,6 +458,8 @@ try {
     watch(popup, 'popup');
     await popup.goto(`chrome-extension://${extId}/popup.html`);
     await popup.waitForSelector('.garden-canvas-viewport');
+    const commands = await popup.evaluate(() => chrome.commands.getAll());
+    assert(commands.some(command => command.name === '_execute_action'), 'Chrome registered the popup shortcut');
     assert(await popup.getAttribute('html', 'data-context') === 'popup', 'popup.html must set data-context="popup"');
     await popup.waitForFunction((seed) => document.querySelector('.popup-label')?.textContent === seed, SEED);
     assert((await popup.$('.popup-name')) === null, 'the popup must not show a separate Plant x/x/name line');
@@ -525,6 +537,118 @@ try {
     await popup.reload();
     await popup.waitForSelector('.popup-kanban');
     assert(!(await popup.$eval('.popup-kanban', el => el.open)), 'the board should remember its collapsed state');
+
+    // Toolbar entry leaves the visited page alone. A draft belongs to this plant
+    // even after a popup closes or another extension page rearranges the board.
+    const task = popup.getByRole('textbox', { name: 'New task' });
+    const layer = popup.getByRole('combobox', { name: 'Task layer' });
+    const add = popup.getByRole('button', { name: 'Add', exact: true });
+    const capture = 'Water <herbs> & collect seeds';
+    const result = 'First harvest';
+    await popup.waitForFunction(seed => document.querySelector('.popup-label')?.textContent === seed, SEED_2);
+    assert(await task.evaluate(el => el === document.activeElement), 'ready to type when the popup opens');
+    await task.fill('    ');
+    assert(await add.isDisabled(), 'whitespace is not a task');
+    await task.fill(capture);
+    await task.press('ArrowLeft');
+    assert.equal(await popup.textContent('.popup-label'), SEED_2);
+    assert.equal(await layer.inputValue(), 'minerals', 'quick tasks start as minerals');
+    await popup.setViewportSize({ width: 320, height: 400 });
+    const captureLayout = await popup.evaluate(() => ({
+        width: document.documentElement.scrollWidth,
+        height: document.documentElement.scrollHeight,
+        bottom: document.querySelector('.popup-destination').getBoundingClientRect().bottom,
+    }));
+    assert(captureLayout.width <= 320 && captureLayout.height <= 400 && captureLayout.bottom <= 400,
+        `task entry exceeds the popup: ${JSON.stringify(captureLayout)}`);
+    await screenshot(popup, 'popup-task');
+    await popup.getByRole('button', { name: 'Previous plant' }).click();
+    assert.equal(await task.inputValue(), '', 'another plant has its own draft');
+    await task.fill(result);
+    await layer.selectOption('flowers');
+    await popup.reload();
+    await popup.waitForFunction(seed => document.querySelector('.popup-label')?.textContent === seed, SEED);
+    assert.equal(await task.inputValue(), result);
+    assert.equal(await layer.inputValue(), 'flowers');
+    assert(!await popup.evaluate(text => localStorage.getItem('cells.garden/v1').includes(text), result), 'drafts stay out of the synced garden');
+    await add.click();
+    await popup.waitForFunction(() => document.querySelector('.popup-capture input')?.value === '');
+    await popup.getByRole('button', { name: 'Next plant' }).click();
+    assert.equal(await task.inputValue(), capture, 'switching back restores the original task');
+    assert.equal(await layer.inputValue(), 'minerals');
+    await newtab.waitForFunction(text => window.garden.gardenData[0].flowers[0].content === text, result);
+    await newtab.evaluate(async () => {
+        const app = window.garden;
+        app.gardenData.reverse().forEach((p, index) => { p.order = index; });
+        await app.saveGardenData();
+    });
+    await popup.waitForFunction(() => document.querySelector('.popup-row')?.getAttribute('aria-label') === 'Plant 1 of 2');
+    assert.equal(await popup.textContent('.popup-label'), SEED_2, 'a sync cannot redirect a task to the old slot');
+    assert.equal(await task.inputValue(), capture, 'a reorder preserves the draft');
+    await task.press('Enter');
+    await popup.waitForFunction(() => document.querySelector('.popup-capture input')?.value === '');
+    for (const page of [newtab, panel]) {
+        await page.waitForFunction(text => [...document.querySelectorAll('.minerals-zone .garden-item')].some(el => el.textContent === text), capture);
+        const saved = await page.evaluate(() => window.garden.gardenData);
+        assert.equal(saved[0].seed, SEED_2);
+        assert.equal(saved[0].minerals.length, 1);
+        assert.equal(saved[0].minerals[0].isComplete, false);
+        assert(saved[0].minerals[0].imagePath.startsWith('minerals/'));
+        assert.equal(saved[1].flowers[0].content, result);
+        assert.equal(saved[1].flowers[0].isComplete, true);
+        assert(saved[1].flowers[0].imagePath.includes('/flowers/'));
+    }
+    await popup.reload();
+    await popup.waitForFunction(seed => document.querySelector('.popup-label')?.textContent === seed, SEED_2);
+    assert.equal(await task.inputValue(), '', 'a submitted task never returns as a pending draft');
+
+    // An empty garden can start right in the popup without navigating away.
+    await newtab.evaluate(async () => {
+        window.garden.gardenData = [];
+        await window.garden.saveGardenData();
+    });
+    await popup.getByRole('button', { name: 'Plant a seed', exact: true }).click();
+    await popup.fill('.modal textarea', 'Rain garden');
+    await popup.keyboard.press('Enter');
+    await popup.waitForFunction(() => document.querySelector('.popup-label')?.textContent === 'Rain garden');
+    await task.fill('Collect water');
+    await task.press('Enter');
+    await panel.waitForFunction(() => window.garden.gardenData[0]?.minerals[0]?.content === 'Collect water');
+
+    // A failed remote write leaves a durable task for the online retry. No account needed.
+    await popup.evaluate(async () => {
+        const app = window.garden;
+        const garden = structuredClone(app.toGarden());
+        garden.projects[0].seed = 'Offline garden';
+        const mirror = new app.store.constructor('cells.garden/test-mirror');
+        await app.useStore({
+            key: 'test-remote',
+            attempts: [],
+            load: async () => garden,
+            async save(data) {
+                this.attempts.push(data);
+                if (this.attempts.length === 1) throw new TypeError('Failed to fetch');
+            },
+        }, { mirror });
+    });
+    await popup.waitForFunction(() => document.querySelector('.popup-label')?.textContent === 'Offline garden');
+    await task.fill('Collect seeds offline');
+    await task.press('Enter');
+    await popup.waitForFunction(() => document.querySelector('.garden-notice')?.textContent === 'Saved on this device. Waiting to sync.');
+    assert.equal(await task.inputValue(), '', 'a queued task should no longer be a draft');
+    const retried = await popup.evaluate(async () => {
+        const app = window.garden;
+        const queued = app.pendingMirror?.projects[0].minerals[0];
+        window.dispatchEvent(new Event('online'));
+        await app.finishSaves();
+        return { queued, pending: app.hasPendingSave, attempts: app.store.attempts.map(g => g.projects[0].minerals) };
+    });
+    assert.equal(retried.queued?.content, 'Collect seeds offline');
+    assert.equal(retried.pending, false);
+    assert.equal(retried.attempts.length, 2, 'one failed write and one retry');
+    for (const items of retried.attempts) {
+        assert.deepEqual(items.filter(item => item.content === 'Collect seeds offline'), [retried.queued]);
+    }
 
     // --- Sign-in pill: present exactly when the build has Supabase config. ---
     for (const [page, label, width] of [[newtab, 'newtab', 1280], [panel, 'sidepanel', 360]]) {

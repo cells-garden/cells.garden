@@ -19,6 +19,7 @@ on:
       - 'vite.obsidian.config.ts'
       - 'vercel.json'
       - 'manifest.json'
+      - 'versions.json'
       - '.env'
       - '.github/workflows/obsidian-plugin.yml'
 
@@ -125,3 +126,15 @@ jobs:
           fi
           gh release create "$version" obsidian-plugin/main.js obsidian-plugin/manifest.json obsidian-plugin/styles.css \
             --target "$(git rev-parse HEAD)" --title "$version" --notes "cells.garden for Obsidian, version $version."
+      # Authenticated release lookups also find drafts. Check the same public
+      # URLs the installer uses, including on runs that skipped publication.
+      - name: Verify public Obsidian downloads
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          for file in main.js manifest.json styles.css; do
+            curl --fail --location --silent --show-error --retry 4 --retry-all-errors \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$version/$file" \
+              --output "$RUNNER_TEMP/$file"
+            test -s "$RUNNER_TEMP/$file"
+          done
+          node -e "require('node:assert/strict').deepEqual(require(process.env.RUNNER_TEMP + '/manifest.json'), require('./manifest.json'))"

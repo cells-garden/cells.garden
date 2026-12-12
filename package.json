@@ -1,6 +1,6 @@
 {
   "name": "cells.garden",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Your tasks grow into a pixel-art garden: a board on every new tab, in the side panel and the toolbar, synced across devices.",
   "license": "Apache-2.0",
@@ -29,6 +29,7 @@
     "test:design:preview": "node scripts/test-design-preview.mjs",
     "test:unit": "node --import ./scripts/ts-resolve.mjs --test \"src/**/*.test.ts\" scripts/changelog.test.mjs",
     "test:web": "node scripts/test-web.mjs",
+    "test:lifecycle": "node scripts/test-lifecycle.mjs",
     "test:seo": "node scripts/test-seo.mjs",
     "test:ext": "node scripts/test-ext.mjs",
     "typecheck:ext": "tsc --noEmit -p tsconfig.ext.json",

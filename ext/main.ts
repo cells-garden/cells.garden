@@ -71,7 +71,7 @@ async function openExtensionOAuth(authorizeUrl: string): Promise<void> {
     await chrome.tabs.create({ url: oauthStartUrl(authorizeUrl, intent) });
 }
 
-function notice(text: string) {
+export function notice(text: string) {
     appHost.querySelector('.garden-notice')?.remove();
     const el = appHost.createDiv({ cls: 'garden-notice', text, attr: { role: 'status' } });
     window.setTimeout(() => el.remove(), 5000);

@@ -4,9 +4,18 @@ The same garden as the web app, packaged as a Manifest V3 extension with three s
 
 - **New Tab** (`newtab.html`): the garden replaces Chrome's new tab page, so it is the start page.
 - **Side Panel** (`sidepanel.html`): the garden in a strip along the window while you work.
-- **Popup** (`popup.html`): click the toolbar icon for one plant at a time in a 320x320 garden scene. The Kanban strip opens its editable board below (368px tall collapsed, 600px expanded). Small corner icons open the side panel or the full garden in a new tab. Left and right arrows cycle through plants; the selection and board state are remembered. Arrow keys stay inside text fields while editing.
+- **Popup** (`popup.html`) shows one plant at a time in a 320×320 garden scene. The toolbar lets you add a task or open the plant's editable Kanban board. Small corner icons open the side panel or the full garden in a new tab.
 
 All three share the extension's origin, so they share the same `localStorage` garden, and the same Supabase session once you sign in.
+
+## Add a task from the toolbar
+
+1. Click the toolbar icon or press **Alt+Shift+G**. Assign another shortcut at `chrome://extensions/shortcuts` if that combination is taken.
+2. Use the garden arrows to pick a plant. If the garden is empty, choose **Plant a seed** first. The popup remembers which plant you selected even after someone rearranges the board.
+3. Type your task. Check the plant name below the field and choose a layer if needed. New tasks start in **Minerals**. The other options are **Roots**, **Stem** and **Flowers**.
+4. Press **Enter** or choose **Add**. The same task appears on the board, in the side panel and in open New Tabs. Signed-in gardens use the usual sync and sharing settings.
+
+Closing the popup or switching plants before submitting keeps a local draft for that plant and garden. Erase the field to discard it. Drafts stay on this device. The popup only uses text you type or paste into the field. Arrow keys move the caret while editing and cycle through visible plants outside text fields.
 
 ## Build
 
@@ -41,6 +50,7 @@ ext/
   popup.html       <html data-context="popup">, mounts #app; popup.ts adds the plant controls
   main.ts          shared entry: imports the core CSS, calls bootGarden() with the magic-link landing page
   popup.ts         popup entry: main.ts plus prev/next, plant label, Garden and Side panel buttons
+  capture.ts       toolbar task entry and local drafts for each plant
   ext.css          extension-only tweaks (compact pill, popup layout)
   background.ts    module service worker: keeps the side panel off the toolbar click, which the popup owns
   manifest.ts      buildManifest(env) -> manifest.json, emitted at build time

@@ -4,20 +4,20 @@ Canonical submission notes for the cells.garden Chrome extension.
 
 - Item ID: `cighiofbnmdgppphnofkgfoneldalbbf`
 - Publisher: `iverfinne`
-- Current replacement release: `0.2.0`
+- Current replacement release: `0.2.1`
 - Privacy policy: `https://cells.garden/privacy.html`
 - Homepage: `https://cells.garden/about/`
 - Support: `https://github.com/lukketsvane/cells.garden/issues`
 
 ## Beta update submission
 
-Upload 0.2.0 to the existing item after the release checks pass:
+Upload 0.2.1 to the existing item after the release checks pass.
 
 1. Open the item in the Chrome Web Store Developer Dashboard.
 2. Check the current package and review state. Only cancel a pending review if it must be replaced; do not cancel a published release.
-3. On **Package**, upload the 0.2.0 ZIP. `manifest.json` must be at the ZIP root.
+3. On **Package**, upload the 0.2.1 ZIP. `manifest.json` must be at the ZIP root.
 4. Re-check Store listing and Privacy practices against the copy below.
-5. Submit the 0.2.0 revision for review.
+5. Submit the 0.2.1 revision for review.
 
 Do not create a second store item. A built ZIP is not a published store update: confirm the review and publication state in the dashboard.
 
@@ -37,7 +37,9 @@ Each plant is a project. Its cells become stems, flowers, roots and minerals as 
 
 - New Tab: the full garden and project board.
 - Side Panel: keep the garden open beside the page you are working on.
-- Toolbar popup: focus on one plant at a time and jump to the full garden or side panel.
+- Toolbar popup: add a task to the plant in front of you or jump to the full garden or side panel.
+
+Press Alt+Shift+G or click the toolbar icon, type your task and press Enter. Choose a layer to save a note, motivation, completed task or result. Each plant keeps its own unfinished draft on your device if you close the popup early.
 
 An account is optional. Without signing in, the garden stays on the device. Sign in only if you want the same garden on other devices or want to share gardens and plants with other people.
 
@@ -93,10 +95,11 @@ The extension's use of user data is limited to its disclosed single purpose and 
 - Optional account sync uses Supabase over HTTPS/WSS.
 - Google sign-in uses a nonce-gated cells.garden web return bridge and `externally_connectable` restricted to `https://cells.garden/*`.
 - The extension works locally without an account.
+- Test toolbar entry by typing a task, choosing **Minerals** and pressing **Enter**. Open a New Tab to see the saved task. The shortcut opens the same popup. Drafts use local app storage and are never synced before submission.
 
 ## About and optional support
 
-Version 0.2.0 is the beta milestone. The shared garden menu includes **About** with credits, privacy and optional support links. The extension homepage is `https://cells.garden/about/`.
+The shared garden menu includes **About** with credits, privacy and optional support links. The extension homepage is `https://cells.garden/about/`.
 
 Support: `https://buymeacoffee.com/cells.garden` (optional; no paid features).
 Email: `cells.garden@proton.me`.

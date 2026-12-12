@@ -242,6 +242,14 @@ export class SupabaseStore implements GardenStore {
      * devices never wait on each other.
      */
     subscribe(listener: (garden: Garden) => void): () => void {
+        // The app has now reconciled the mirror. Remember the initial common
+        // base even if the first online visit had no edits, then free the two
+        // snapshots used only during that reconciliation.
+        if (this.loaded) {
+            if (this.remembered?.rev !== this.rev) this.rememberBase();
+            this.loaded = null;
+            this.remembered = null;
+        }
         this.listener = listener;
         let retry: number | null = null;
         let delay = 1000;
@@ -312,14 +320,25 @@ export class SupabaseStore implements GardenStore {
         const now = Date.now();
         if (!force && now - this.lastCatchUp < 1500) return;
         this.lastCatchUp = now;
+        await this.refresh().catch(() => {}); // A later focus or reconnect can try again.
+    }
+
+    /** An explicit refresh reports failures to the caller without replacing the open store. */
+    async refresh(): Promise<void> {
         let query = this.client.from('gardens').select('id, data, updated_at, rev');
         if (this.rowId) query = query.eq('id', this.rowId);
         else if (this.gardenId) query = query.eq('id', this.gardenId);
         else query = query.eq('user_id', this.userId);
         const { data, error } = await query.limit(1);
-        if (error) return;
+        if (error) throw error;
         const row = ((data ?? []) as GardenRow[])[0];
-        if (row) await this.deliver(row);
+        if (!this.listener) return;
+        if (!row) {
+            if (this.rowId) throw new GardenGoneError();
+            return;
+        }
+        if (this.saving) this.buffered = row;
+        else await this.deliver(row);
     }
 
     private flushBuffered() {

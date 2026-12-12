@@ -5,7 +5,7 @@
 // Notice, the workspace and the vault). It checks that the plugin
 // loads, the Open garden command puts the garden in a tab with the sign-in pill, the vault
 // import command brings a Garden-Cells/ plant in, the garden keeps its device
-// storage in the vault's storage (copying the old shared keys once), a plant's
+// storage in the vault, practice is isolated, sync uses a simulated account, a plant's
 // menu changes its hue, pan view lifts the garden out of its tab and back, and
 // Obsidian closing the tab tears the garden down without errors. Run with
 // "npm run test:obsidian".
@@ -68,11 +68,16 @@ images:
 const STUB = `
 window.__notices = [];
 window.__commands = [];
+window.__writes = 0;
+window.open = (url) => { window.__external = url; };
 const views = {};
 class Plugin {
     constructor(app, manifest) { this.app = app; this.manifest = manifest; }
     async loadData() { return structuredClone(window.__pluginData ?? {}); }
-    async saveData(data) { window.__pluginData = structuredClone(data); }
+    async saveData(data) {
+        window.__writes++;
+        window.__pluginData = structuredClone(data);
+    }
     registerView(type, factory) { views[type] = factory; }
     addRibbonIcon() { return document.createElement('div'); }
     addCommand(cmd) { window.__commands.push(cmd); }
@@ -103,7 +108,7 @@ class Vault {
 }
 const obsidian = { Plugin, ItemView, Notice, TFile, TFolder, Vault, Platform: { isIosApp: false } };
 const folders = {
-    'Garden-Cells': new TFolder('Garden-Cells', [new TFile('Garden-Cells/From the vault.md')]),
+    'Garden-Cells': new TFolder('Garden-Cells', [new TFile('Garden-Cells/From the vault.md'), new TFile('Garden-Cells/video.mp4')]),
     Notes: new TFolder('Notes', [new TFile('Notes/unrelated.md')]),
 };
 const leaves = [];
@@ -136,7 +141,10 @@ window.__app = {
     },
     vault: {
         getAbstractFileByPath: (path) => folders[path] ?? null,
-        readBinary: async () => new TextEncoder().encode(window.__plantMd).buffer,
+        readBinary: async (file) => {
+            if (!file.path.endsWith('.md')) throw new Error('Unrelated file read');
+            return new TextEncoder().encode(window.__plantMd).buffer;
+        },
     },
 };
 window.require = (name) => {
@@ -146,10 +154,46 @@ window.require = (name) => {
 `;
 
 const errors = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND'] });
 let failure = null;
 try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    const command = id => page.evaluate(id => window.__commands.find(c => c.id === id).callback(), id);
+    const closeGarden = () => page.evaluate(async () => window.__app.workspace.detachLeavesOfType('cells-garden'));
+    // Neither account data nor the browser sign-in leaves this test.
+    const user = { id: '00000000-0000-4000-8000-000000000001', email: 'reader@example.test', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} };
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const access_token = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: user.id, role: user.role, exp })}.mock`;
+    let remote, exchanges = 0, pulls = 0, saves = 0;
+    let offline = false;
+    await page.routeWebSocket(/^wss?:\/\//, () => {});
+    await page.route('**/*', async route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS' };
+        const send = (json, status = 200) => route.fulfill({ json, headers, status });
+        if (req.method() === 'OPTIONS') return send({});
+        if (url.pathname === '/auth/v1/token') {
+            exchanges++;
+            assert.equal(req.postDataJSON().auth_code, 'sample-code');
+            assert(req.postDataJSON().code_verifier, 'PKCE verifier survives tab closure');
+            return send({ access_token, refresh_token: 'mock', token_type: 'bearer', expires_in: 3600, expires_at: exp, user });
+        }
+        if (url.pathname === '/auth/v1/user') return send(user);
+        if (url.pathname === '/rest/v1/gardens') {
+            if (req.method() === 'PATCH') {
+                saves++;
+                assert.equal(url.searchParams.get('rev'), 'eq.' + remote.rev);
+                Object.assign(remote, req.postDataJSON(), { rev: remote.rev + 1 });
+                return send([{ rev: remote.rev }]);
+            }
+            if (url.searchParams.get('select')?.includes('data')) pulls++;
+            if (offline) return send({ message: 'Unavailable' }, 400);
+            return send([remote]);
+        }
+        return send([]);
+    });
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     page.on('console', (m) => {
         if (m.type() !== 'error') return;
@@ -196,7 +240,7 @@ try {
     await page.evaluate(() => { window.__notices.length = 0; });
     const pluginScene = await page.evaluate(() => window.__pluginData?.local?.['cells.garden/scene']);
     assert(pluginScene === 'mountains', `the scene should come from Plugin.loadData: ${pluginScene}`);
-    assert(commands.includes('open') && commands.includes('import-vault-garden'), 'expected the open and import commands');
+    for (const id of ['open', 'import-vault-garden', 'tutorial', 'sync']) assert(commands.includes(id), 'Missing command ' + id);
     const protocolAction = await page.evaluate(() => window.__protocol?.action ?? null);
     assert(protocolAction === 'cells-garden', `Obsidian protocol handler must register cells-garden, got ${protocolAction}`);
 
@@ -226,6 +270,26 @@ try {
             `the Obsidian garden horizon is misplaced: ${shell.groundRatio}`);
     }
 
+    const welcome = page.getByRole('dialog', { name: 'Welcome to cells.garden' });
+    await welcome.getByRole('button', { name: 'Practice' }).click();
+    const practice = page.locator('.seed-content:text-is("Plan a reading list")');
+    await practice.waitFor();
+    assert.equal(await page.locator('.garden-item').count(), 10);
+    assert.equal(await page.locator('.garden-canvas-viewport').count(), 1);
+    assert.equal(await page.evaluate(() => JSON.parse(window.__pluginData.local['cells.garden/v1']).projects[0].seed), 'Tutorial plant');
+    await page.getByRole('button', { name: 'Back to my garden' }).click();
+    await page.locator('.auth-pill-label:text-is("Sign in")').waitFor({ timeout: 5000 });
+    assert.equal(await welcome.count(), 0, 'returning from practice skips onboarding');
+    // A rapid series of synchronous mutations shares a single plugin-data snapshot.
+    const writes = await page.evaluate(async () => {
+        const before = window.__writes;
+        const button = document.querySelector('.garden-board-toggle');
+        for (let i = 0; i < 32; i++) button.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return window.__writes - before;
+    });
+    assert.equal(writes, 1, 'coalesce repeated writes in one turn');
+    console.log('test-obsidian: 32 board changes saved in', writes, 'write');
     await checkAndRecycleTutorial(page, { reload: false });
     const afterTutorial = await page.evaluate(() => JSON.parse(window.__pluginData.local['cells.garden/v1']));
     assert.equal(afterTutorial.projects.length, 0, 'recycling the tutorial saves through Plugin.saveData');
@@ -288,12 +352,91 @@ try {
     assert(pan.back && pan.layerGone, 'leaving pan view should put the garden back where it was');
     assert(Math.abs(pan.canvas[0] - pan.canvas[1]) <= 1, `the garden pane changed size after pan view: ${pan.canvas}`);
 
+    // The browser can return after the user closed the view. Reopen it with
+    // the stored verifier and only one live set of listeners.
+    const localGarden = await page.evaluate(() => window.__pluginData.local['cells.garden/v1']);
+    const cloud = JSON.parse(localGarden);
+    cloud.projects[0].seed = 'Cloud garden';
+    remote = { id: '00000000-0000-4000-8000-000000000002', user_id: user.id, name: 'My garden', data: cloud, updated_at: cloud.updatedAt, rev: 1 };
+    await command('sync');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    await page.waitForFunction(() => window.__external?.includes('provider=google'));
+    await closeGarden();
+    assert.equal(await page.locator('.modal-container').count(), 0);
+    await page.evaluate(() => window.__protocol.handler({ code: 'sample-code' }));
+    await page.locator('.seed-content:text-is("Cloud garden")').waitFor({ timeout: 6000 });
+    assert.equal(exchanges, 1);
+    assert.equal(await page.locator('.auth-pill').count(), 1);
+    assert.equal(await page.evaluate(() => window.__pluginData.local['cells.garden/v1']), localGarden, 'sync keeps the local garden separate');
+    assert.equal(saves, 0, 'opening an existing account never overwrites it');
+    const base = await page.evaluate(id => JSON.parse(window.__pluginData.local['cells.garden/v1/base/user/' + id]), user.id);
+    assert.equal(base.rev, remote.rev, 'a read-only first visit establishes an offline merge base');
+    assert.equal(base.garden.projects[0].seed, 'Cloud garden');
+
+    offline = true;
+    await command('sync');
+    await page.locator('.auth-pill[data-sync="error"]').waitFor({ timeout: 5000 });
+    offline = false;
+    remote.data.projects[0].seed = 'Edited elsewhere';
+    remote.rev++;
+    await command('sync');
+    await page.locator('.seed-content:text-is("Edited elsewhere")').waitFor({ timeout: 5000 });
+    await page.locator('.seed-content').click({ button: 'right' });
+    await page.click(hueRow);
+    await page.fill('.garden-menu-hue-field', '50');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.auth-pill')?.dataset.sync === 'synced');
+    assert.equal(saves, 1);
+    assert.equal(remote.data.projects[0].hue, 50, 'local edits reach the remote garden');
+    await command('tutorial');
+    await practice.waitFor();
+    assert.equal(await page.locator('.garden-bell-toggle').count(), 0);
+    await command('open');
+    await page.locator('.seed-content:text-is("Edited elsewhere")').waitFor({ timeout: 5000 });
+    assert.equal(saves, 1, 'practice cannot publish its sample plant to the account');
+    console.log('test-obsidian: sign-in, sync retry, pull, upload and practice isolation passed');
+
+    // Close with an active session, reopen while the server is unavailable,
+    // then merge an offline edit with a newer change from another device.
+    await closeGarden();
+    offline = true;
+    await command('open');
+    await page.locator('.auth-pill-label:text-is("Offline garden")').waitFor({ timeout: 5000 });
+    await page.locator('.seed-content:text-is("Edited elsewhere")').waitFor({ timeout: 5000 });
+    await page.locator('.auth-pill').click();
+    await page.locator('.garden-menu-label:text-is("Sync now")').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.seed-content').click({ button: 'right' });
+    await page.click(hueRow);
+    await page.fill('.garden-menu-hue-field', '77');
+    await page.keyboard.press('Enter');
+    const pending = 'cells.garden/v1/user/' + user.id + '/pending';
+    await page.waitForFunction(key => !!window.__pluginData.local[key], pending, { timeout: 4000 });
+    assert.equal(saves, 1, 'offline edits are local until reconnection');
+    await closeGarden();
+    await command('open');
+    await page.locator('.auth-pill-label:text-is("Offline garden")').waitFor({ timeout: 5000 });
+    remote.data.updatedAt = new Date(Date.now() + 1000).toISOString();
+    remote.data.projects[0].seed = 'Read on the train';
+    remote.rev++;
+    offline = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.locator('.seed-content:text-is("Read on the train")').waitFor({ timeout: 6000 });
+    await page.waitForFunction(key => !window.__pluginData.local[key], pending, { timeout: 4000 });
+    assert.equal(remote.data.projects[0].hue, 77);
+    assert.equal(remote.data.projects[0].seed, 'Read on the train');
+    assert.equal(saves, 2, 'one merged save after reconnect');
+    console.log('test-obsidian: offline edits survived reopening and merged after reconnect');
+
     // Obsidian closes the tab (the plugin must not detach it itself on unload).
     assert(await page.evaluate(() => typeof window.__plugin.onunload !== 'function' || !/detachLeaves/.test(String(window.__plugin.onunload))), 'onunload must not detach leaves');
-    await page.evaluate(async () => { await window.__app.workspace.detachLeavesOfType('cells-garden'); });
+    await closeGarden();
     assert((await page.$('.cells-garden-host')) === null, 'closing the tab should remove the garden');
     assert.deepEqual(await page.evaluate(() => window.__storageTouches), [], 'plugin and dependencies must never probe browser storage');
+    const before = pulls;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.waitForTimeout(300);
+    assert.equal(pulls, before, 'closed tabs release their sync listeners');
 } catch (e) {
     failure = e;
 } finally {

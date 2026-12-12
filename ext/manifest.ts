@@ -52,6 +52,9 @@ export function buildManifest(env: ManifestEnv): chrome.runtime.ManifestV3 {
             default_icon: { ...ICONS },
             default_popup: 'popup.html',
         },
+        commands: {
+            _execute_action: { suggested_key: { default: 'Alt+Shift+G' } },
+        },
         chrome_url_overrides: { newtab: 'newtab.html' },
         side_panel: { default_path: 'sidepanel.html' },
         background: { service_worker: 'background.js', type: 'module' },

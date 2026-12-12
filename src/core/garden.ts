@@ -1357,9 +1357,11 @@ export class GardenView extends View {
     }
 
 
-    constructor(host: HTMLElement, app: GardenApp) {
+    /** A host that owns its own task list can use just the canvas and open its native rows. */
+    constructor(host: HTMLElement, app: GardenApp, private readonly openCell?: (id: string) => void) {
         super(host);
         this.app = app;
+        if (app.store.key.endsWith('/tutorial')) this._viewStateKey += '/tutorial';
         this.notes = new PinnedNotes(app, {
             jump: ({ project, item }) => {
                 if (this.panView.active) this.panView.exit();
@@ -1381,9 +1383,61 @@ export class GardenView extends View {
     private _renderDebounce: number | null = null;
     private _boardDragging = false;
     private _resizeCleanup: (() => void) | null = null;
+    private closed = false;
+    private sceneRunning = false;
+    private inView = true;
+    private visibilityObserver?: IntersectionObserver;
+    private updateSky?: () => void;
+
+    // A hidden Obsidian leaf still shares the active window's animation clock.
+    // Watch the content itself so moving it into pan view keeps it live.
+    private watchVisibility() {
+        if (this.visibilityObserver || typeof IntersectionObserver === 'undefined') return;
+        this.visibilityObserver = new IntersectionObserver(entries => {
+            // Entering pan view can report removal and reattachment together.
+            this.inView = entries[entries.length - 1].isIntersecting;
+            this.updateActivity();
+        });
+        this.visibilityObserver.observe(this.contentEl);
+        this.contentEl.ownerDocument.addEventListener('visibilitychange', this.updateActivity);
+    }
+
+    private updateActivity = () => {
+        if (this.closed || !this.inView || this.contentEl.ownerDocument.hidden) {
+            this.pauseScene();
+            return;
+        }
+        if (this.sceneRunning || !this.world || this.contentEl.querySelector(':scope > .garden-render-stage')) return;
+        this.sceneRunning = true;
+        this.startAnt();
+        this.startWorm();
+        this.startFireflies();
+        this.startShootingStars();
+        this.startPets();
+        const snow = this.world.querySelector<HTMLCanvasElement>('.garden-snow-layer');
+        if (snow) this._stopSnowfall = startSnowfall(snow, PIXEL_SCALE);
+        if (this.updateSky) {
+            this.updateSky();
+            this._skyUpdateInterval = window.setInterval(this.updateSky, 60000);
+        }
+    };
+
+    private pauseScene() {
+        if (!this.sceneRunning) return;
+        this.sceneRunning = false;
+        this.stopAnt();
+        this.stopWorm();
+        this.stopFireflies();
+        this.stopShootingStars();
+        this.stopPets();
+        this._stopSnowfall?.();
+        this._stopSnowfall = null;
+        this._skyUpdateInterval = stop(this._skyUpdateInterval);
+    }
 
     /** onOpen, debounced, so a run of fast edits draws the garden once. */
     scheduleRender() {
+        if (this.closed) return;
         this._renderDebounce = stop(this._renderDebounce);
         const win = this.containerEl.ownerDocument.defaultView || window;
         this._renderDebounce = win.setTimeout(() => {
@@ -1412,16 +1466,13 @@ export class GardenView extends View {
     }
 
     async onOpen() {
+        if (this.closed) return;
         if (this._boardDragging || this._resizeCleanup) { this.scheduleRender(); return; }
-        this.installShortcuts();
+        if (!this.openCell) this.installShortcuts();
         const thisGeneration = ++this._renderGeneration;
         try {
             // Stop animations BEFORE destroying the DOM to prevent stale intervals
-            this.stopAnt();
-            this.stopWorm();
-            this.stopFireflies();
-            this.stopShootingStars();
-            this.stopPets();
+            this.pauseScene();
 
             // Only load from hard drive on the very first render (app startup)
             const persistedState = !this._hasLoadedInitialState ? this.loadViewState() : null;
@@ -1445,13 +1496,10 @@ export class GardenView extends View {
 
 
             // Save canvas/camera anchors before DOM is destroyed.
-            let savedCanvasImage: string | null = null;
+            const oldTrail = this.wormTrailCanvas;
             const oldGroundLineY = this._dynamicGroundLineY;
             const oldViewport = this.viewport;
             const oldGroundRatio = oldViewport ? this.groundScreenRatio(oldViewport) : null;
-            if (this.wormTrailCanvas) {
-                try { savedCanvasImage = this.wormTrailCanvas.toDataURL(); } catch { /* unreadable canvas: the trail starts over */ }
-            }
 
             const container = this.contentEl;
             if (!container) return;
@@ -1489,21 +1537,13 @@ export class GardenView extends View {
             while (stage.firstChild) container.appendChild(stage.firstChild);
             stage.remove();
             this.settleCamera(false);
-            this.drawPins();
+            if (!this.openCell) this.drawPins();
             this.restorePeek();
             if (this.isDrawingMode) this.attachDrawingMode();
-            // Canvas is now ground-only; offset by old ground line to align content
-            if (savedCanvasImage && this.wormTrailCanvas) {
-                const img = new Image();
-                img.onload = () => {
-                    const ctx = this.wormTrailCanvas?.getContext('2d');
-                    if (ctx) {
-                        // Offset by how much the ground line shifted between renders
-                        const yOffset = this._dynamicGroundLineY - oldGroundLineY;
-                        ctx.drawImage(img, 0, yOffset);
-                    }
-                };
-                img.src = savedCanvasImage;
+            // Copy directly between canvases. Encoding the whole underground
+            // area as PNG on each edit was blocking the host's UI thread.
+            if (oldTrail?.width && oldTrail.height && this.wormTrailCanvas) {
+                this.wormTrailCanvas.getContext('2d')?.drawImage(oldTrail, 0, this._dynamicGroundLineY - oldGroundLineY);
             }
 
             // --- VIEW RESTORATION ---
@@ -1560,11 +1600,8 @@ export class GardenView extends View {
             }
             
 
-            this.startAnt();
-            this.startWorm();
-            this.startFireflies();
-            this.startShootingStars();
-            this.startPets();
+            this.watchVisibility();
+            this.updateActivity();
             this.onRendered?.();
             
 
@@ -1872,6 +1909,10 @@ export class GardenView extends View {
     }
 
     async onClose() {
+        this.closed = true;
+        ++this._renderGeneration;
+        this.visibilityObserver?.disconnect();
+        this.contentEl.ownerDocument.removeEventListener('visibilitychange', this.updateActivity);
         this._resizeCleanup?.();
         // The garden goes back into its host before anything is saved or torn down.
         this.panView.exit();
@@ -1889,15 +1930,8 @@ export class GardenView extends View {
         this.unwatchSeedPointer();
         this.saveViewStateNow();
 
-        this.stopFireflies();
-        this.stopShootingStars();
-        this._stopSnowfall?.();
-        this._stopSnowfall = null;
-        this.stopAnt();
-        this.stopWorm();
-        this.stopPets();
+        this.pauseScene();
         this._renderDebounce = stop(this._renderDebounce);
-        this._skyUpdateInterval = stop(this._skyUpdateInterval);
 
         for (const [type, fn] of [
             ['mousemove', this.handleKanbanMouseMove],
@@ -2433,7 +2467,8 @@ export class GardenView extends View {
         const ids = this.partIds(part);
         if (!ids) return;
         if (part.matches('.garden-stem-part, .garden-flower-part')) this.scareFireflies(ids.projectId);
-        this.focusKanbanCell(ids.itemId, ids.projectId);
+        if (this.openCell) this.openCell(ids.itemId);
+        else this.focusKanbanCell(ids.itemId, ids.projectId);
     }
 
     /** Ring `part` and put its cell beside it: pinned, or for as long as the pointer stays. */
@@ -2943,11 +2978,13 @@ export class GardenView extends View {
     async renderGarden(container: HTMLElement) {
 
         container.empty();
+        if (this.openCell) return this.renderGardenCanvas(container);
         const splitContainer = container.createDiv("garden-split-container");
 
         const canvasParent = splitContainer.createDiv("garden-canvas-area");
         canvasParent.setCssProps({ '--garden-canvas-flex': `0 0 ${this._splitRatio * 100}%` });
         await this.renderGardenCanvas(canvasParent);
+        if (this.closed) return;
 
         const resizer = splitContainer.createDiv("garden-resizer");
         const bottomHalf = splitContainer.createDiv("garden-bottom-half");
@@ -3166,8 +3203,7 @@ export class GardenView extends View {
 
         // Lite mode (iPhones and iPads) keeps it: one looping image, and the snow is the season's to see.
         if (snowing() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            this._stopSnowfall?.();
-            this._stopSnowfall = startSnowfall(world.createEl('canvas', { cls: 'garden-snow-layer' }), PIXEL_SCALE);
+            world.createEl('canvas', { cls: 'garden-snow-layer' });
         }
 
         const groundLayer = world.createDiv("garden-ground-layer");
@@ -3235,8 +3271,7 @@ export class GardenView extends View {
         // The sky drifts through the day; a minute's resolution is plenty. The
         // old world's clock goes with it, or every redraw would leave one
         // running on a world nobody sees.
-        this._skyUpdateInterval = stop(this._skyUpdateInterval);
-        this._skyUpdateInterval = window.setInterval(() => {
+        this.updateSky = () => {
             const state = this.getDayNightState();
             skyColorLayer.style.backgroundColor = state.skyColor;
             starsLayer.style.opacity = String(state.starOpacity);
@@ -3244,7 +3279,7 @@ export class GardenView extends View {
             fireflyLayer.style.setProperty('--firefly-color', state.starOpacity > 0.1 ? '#7eb357' : '#5e7e50');
             // Lit items light up when the fireflies do.
             itemsLayer?.toggleClass('is-night', state.starOpacity > 0.1);
-        }, 60000);
+        };
 
         // --- The ant walks the horizon ---
         const antEl = plantsLayer.createDiv("garden-ant");
@@ -3260,6 +3295,7 @@ export class GardenView extends View {
         // A plant stands in the middle of its slot, its top-left on the horizon:
         // renderPlantSprite grows the sprite up and down from there, a part at a
         // time, after the garden is swapped in. A pinned chip waits for it.
+        if (this.closed) return;
         const drawn = shown.map((project, i) => {
             const wrapper = plantsLayer.createDiv("garden-plant-wrapper");
             wrapper.dataset.projectId = project.id;
@@ -3305,7 +3341,7 @@ export class GardenView extends View {
         viewport.addEventListener('mousedown', this.handleMouseDown);
         viewport.addEventListener('wheel', this.handleWheel, { passive: false });
         viewport.addEventListener('mousemove', this.handleGardenMouseMove);
-        viewport.addEventListener('contextmenu', this.handleGardenContextMenu);
+        if (!this.openCell) viewport.addEventListener('contextmenu', this.handleGardenContextMenu);
         viewport.addEventListener('mouseleave', this.handleGardenMouseLeave);
         viewport.addEventListener('click', (e) => {
             const down = this._mouseDownAt;

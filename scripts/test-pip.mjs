@@ -107,6 +107,7 @@ try {
         await log.getByText('<b>Ready.</b>', { exact: true }).waitFor();
         assert.equal(await log.locator('b').count(), 0);
         await field.fill('/');
+        assert.equal(await log.isVisible(), false);
         await click('Clear chat');
         assert.equal(await log.textContent(), '');
         const sent = requests.length;
@@ -118,7 +119,9 @@ try {
         assert.deepEqual(await tasks(), ['Draw a fox', 'Sketch the cover', 'Draw Pip in flight']);
         await send('list tasks');
         await log.getByText(/#2 Sketch the cover/).waitFor();
-        await send('prioritize Sketch the cover');
+        await send('prioritize #1');
+        await dialog.getByText('Already first.').waitFor();
+        await send('Prioritize task number two.');
         assert.deepEqual(await tasks(), ['Draw a fox', 'Sketch the cover', 'Draw Pip in flight']);
         await suggestion.click();
         await dialog.getByText('Task moved to the top.', { exact: true }).waitFor();
@@ -143,6 +146,7 @@ try {
         await dialog.getByText('Added the task.', { exact: true }).waitFor();
         assert.deepEqual(await tasks(), ['Ink the cover', 'Draw a fox', 'Sketch the cover', 'Draw Pip in flight']);
         await send('highlight unknown task');
+        assert.match(await log.textContent(), /Try “highlight #1”.[^]*#1 Ink the cover/);
         assert.equal(await suggestion.count(), 0);
         assert.equal(requests.length, sent);
         let release;

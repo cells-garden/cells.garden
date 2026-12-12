@@ -31,7 +31,7 @@ import { PetsModal } from './pets';
 import { applyScene } from './scene';
 import { SettingsModal, type SettingsAccount } from './settings';
 import { gardenPath, parseRoute, userPath } from './routes';
-import { tutorialGarden, tutorialPlant } from './tutorial';
+import { practiceGarden, tutorialGarden, tutorialPlant } from './tutorial';
 import {
     inviteTokenFromHash,
     joinGarden,
@@ -151,7 +151,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     let pendingCell: CellTarget | null = ownsHash ? takeCellFromUrl() : null;
 
     // Always start local so the garden shows instantly, signed in or not.
-    const anonymous = new LocalStore(LOCAL_KEY, tutorialGarden);
+    const starter = EXTRAS && routes ? practiceGarden : tutorialGarden;
+    const anonymous = new LocalStore(LOCAL_KEY, starter);
     const app = new GardenApp(anonymous);
     const appearanceInSettings = EXTRAS && routes ? options.openAppearance : undefined;
     const settingsItem = (account: SettingsAccount | null): MenuItem => ({
@@ -217,6 +218,12 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     app.accounts = true;
 
     let currentUser: string | null = null;
+    if (EXTRAS && routes) app.requirePlantSignIn = () => {
+        if (currentUser && app.account?.userId === currentUser && app.store !== anonymous) return false;
+        if (currentUser) notify(host, 'Opening your garden…');
+        else pill.signIn('Sign in to plant a seed.');
+        return true;
+    };
     /** The shared garden on screen, or null for the user's own. */
     let shared: OpenGarden | null = null;
     /** Keeps collaborative plants in step while someone is signed in. */
@@ -302,7 +309,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         const seed = app.store === anonymous && (!claimedBy || claimedBy === uid) ? app.toGarden() : null;
         await app.useStore(new SupabaseStore(supabase, uid), {
             mirror: new LocalStore(`${LOCAL_KEY}/user/${uid}`),
-            seed: seed ?? tutorialGarden(),
+            seed: seed ?? starter(),
             onSeedUsed: () => { if (seed) claimAnonymousGarden(uid); },
         });
         shared = null;

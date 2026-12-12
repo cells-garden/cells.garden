@@ -50,7 +50,6 @@ export function landPip(img: HTMLImageElement) {
 export function reflectionMenu(app: GardenApp): MenuItem[] {
     if (!EXTRAS) return [];
     return [
-        { label: 'Review', onClick: () => openReview(app) },
         {
             label: 'Logbook', onClick: () => openLogbook(app),
             actionsLabel: 'More logbook options',
@@ -69,7 +68,6 @@ export function projectMenu(app: GardenApp, project: ProjectData): MenuItem[] {
         label: 'Project tools', onClick: () => openProjectTools(app, project),
         actionsLabel: 'More project options',
         actions: [
-            { label: 'Review', onClick: () => openReview(app, project) },
             { label: 'Private notes', onClick: () => openNotes(app, project) },
             { label: 'Press flower', onClick: () => pressFlower(app, project) },
             { label: 'Project history', sub: app.isResting(project) ? 'Resting' : undefined,
@@ -94,25 +92,16 @@ export function ideaMenu(app: GardenApp, project: ProjectData, item: LayerItem, 
     ];
 }
 
-export function openReview(app: GardenApp, project?: ProjectData) {
-    if (!EXTRAS || !privateReady(app)) return;
-    const queue = app.gardenData.filter(p => !app.isArchived(p) && p.id !== project?.id);
-    if (project && !app.isArchived(project)) queue.unshift(project);
-    const dialog = new Review(app);
-    dialog.open();
-    dialog.next(queue.map(p => p.id));
-}
-
 export function openProjectHistory(app: GardenApp, project: ProjectData) {
     if (!EXTRAS || !privateReady(app)) return;
-    const dialog = new Review(app);
+    const dialog = new ProjectHistory(app);
     dialog.open();
     dialog.history(project.id);
 }
 
 export function openArchive(app: GardenApp) {
     if (!EXTRAS || !privateReady(app)) return;
-    const dialog = new Review(app);
+    const dialog = new ProjectHistory(app);
     dialog.open();
     dialog.archive();
 }
@@ -140,61 +129,15 @@ function related(app: GardenApp, p: ProjectData) {
         || tags.some(tag => hasTag(other, tag))));
 }
 
-class Review extends PrivateModal {
-    private stopLanding?: () => void;
-    private pip?: HTMLImageElement;
-    private count = 0;
+class ProjectHistory extends PrivateModal {
     private status!: HTMLElement;
 
     constructor(private readonly app: GardenApp) {
         super(app);
-        this.modalEl.addClass('garden-review');
-        this.modalEl.addEventListener('keydown', event => {
-            if (!reflectionKey(event, this.containerEl) || event.metaKey || event.ctrlKey || event.shiftKey) return;
-            const choices = Array.from(this.contentEl.querySelectorAll<HTMLButtonElement>('.review-choices button'));
-            if (!choices.length || !(event.target instanceof HTMLElement)
-                || !event.target.closest('.review-head, .review-choices')) return;
-            if (/^[1-4]$/.test(event.key)) {
-                event.preventDefault();
-                choices[Number(event.key) - 1]?.click();
-                return;
-            }
-            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-            event.preventDefault();
-            const backwards = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
-            const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
-            const stride = vertical && choices[2].offsetTop !== choices[0].offsetTop ? 2 : 1;
-            const index = choices.findIndex(button => button === event.target);
-            const first = backwards ? choices.length - 1 : 0;
-            const next = index + (backwards ? -stride : stride);
-            choices[index < 0 ? first : (next + choices.length) % choices.length].focus();
-        });
+        this.modalEl.addClass('garden-history');
     }
 
-    close() {
-        this.stopLanding?.();
-        super.close();
-    }
-
-    /** Perch once when entering Review. Keep Pip in place as the gardener makes a decision. */
-    private perch(show: boolean) {
-        if (show === !!this.pip) return;
-        this.stopLanding?.();
-        this.containerEl.toggleClass('review-perch', show);
-        if (!show) {
-            this.pip?.remove();
-            this.pip = undefined;
-            return;
-        }
-        const img = this.modalEl.createEl('img', {
-            cls: 'review-pip', attr: { alt: 'Pip the crow', draggable: 'false', width: '208', height: '168' },
-        });
-        this.pip = img;
-        this.stopLanding = landPip(img);
-    }
-
-    private head(title: string, subtitle: string, withPip = false) {
-        this.perch(withPip);
+    private head(title: string, subtitle: string) {
         const el = this.contentEl;
         el.empty();
         this.modalEl.setAttribute('aria-label', title);
@@ -221,64 +164,6 @@ class Review extends PrivateModal {
         if (note) section(el, 'When I return', note);
     }
 
-    next(queue: string[]) {
-        const app = this.app;
-        if (!this.count) this.count = queue.length;
-        const remaining = queue.filter(id => app.gardenData.some(p => p.id === id && !app.isArchived(p)));
-        const p = app.gardenData.find(p => p.id === remaining[0]);
-        if (!p) {
-            const el = this.head(this.count ? 'Review complete' : 'No active projects', '', true);
-            const row = el.createDiv('review-actions');
-            action(row, 'Project archive', () => this.archive());
-            action(row, 'Back to garden', () => this.close(), true);
-            return;
-        }
-        const next = () => this.next(remaining.slice(1));
-        const progress = this.count > 1 ? 'Review · ' + (this.count - remaining.length + 1) + ' / ' + this.count : '';
-        const el = this.head(nameOf(p), progress, true);
-        const line = app.decision(p)?.note || keptLine(app, p) || p.roots.find(r => r.content)?.content || p.description;
-        if (line) el.createEl('blockquote', { text: line });
-        el.createEl('h3', { text: app.isResting(p) ? 'Ready to return?' : 'Keep working on this?' });
-        const choices = el.createDiv('review-choices');
-        action(choices, 'Keep', () => {
-            const page = this.head(nameOf(p), 'Choose a focus', true);
-            const tasks = page.createDiv('review-list');
-            const focus = (item?: LayerItem) => {
-                const live = app.gardenData.find(project => project.id === p.id);
-                if (!live || (item && !live.minerals.some(m => m.id === item.id))) return this.next(remaining);
-                if (!this.saved(restoreProject(app, live))) return;
-                this.close();
-                app.setFocus(live, item);
-            };
-            for (const task of p.minerals) action(tasks, task.content, () => focus(task));
-            const row = page.createDiv('review-actions');
-            action(row, 'Back', () => this.next(remaining));
-            action(row, 'Focus on project', () => focus(), !p.minerals.length);
-        });
-        action(choices, 'Rest', () => {
-            const page = this.head(nameOf(p), 'Rest · Private to this device', true);
-            const note = page.createEl('textarea', { attr: { placeholder: 'Where would you start again?', 'aria-label': 'Return note', rows: '4' } });
-            note.value = app.decision(p)?.note ?? '';
-            note.focus();
-            const row = page.createDiv('review-actions');
-            action(row, 'Back', () => this.next(remaining));
-            action(row, 'Rest project', () => { if (this.saved(app.decide(p, 'rest', note.value.trim()))) next(); }, true);
-        });
-        action(choices, 'Compost', () => {
-            const page = this.head(nameOf(p), 'Compost', true);
-            page.createEl('p', { text: 'Archive on this device? You can restore the plant, tasks and notes anytime.' });
-            const row = page.createDiv('review-actions');
-            action(row, 'Back', () => this.next(remaining));
-            action(row, 'Press flower', () => pressFlower(app, p));
-            action(row, 'Archive project', () => { if (this.saved(app.decide(p, 'compost'))) next(); }, true);
-        });
-        action(choices, 'Skip', next);
-        choices.querySelectorAll('button').forEach((button, index) => {
-            button.setAttribute('aria-keyshortcuts', String(index + 1));
-            button.title = button.textContent + ' (' + (index + 1) + ')';
-        });
-    }
-
     archive() {
         const app = this.app;
         const el = this.head('Project archive', 'Private to this device');
@@ -295,7 +180,6 @@ class Review extends PrivateModal {
         if (!list.childElementCount) el.createEl('p', { text: 'No resting or composted projects.' });
         const row = el.createDiv('review-actions');
         action(row, 'Logbook', () => openLogbook(app));
-        action(row, 'Review with Pip', () => { this.close(); openReview(app); });
     }
 
     history(id: string) {
@@ -314,6 +198,14 @@ class Review extends PrivateModal {
         const more = el.createEl('details');
         more.createEl('summary', { text: 'More options' });
         const tools = more.createDiv('review-list');
+        if (!archived) {
+            if (!resting) action(tools, 'Rest project', () => {
+                if (this.saved(app.decide(p, 'rest'))) this.history(id);
+            });
+            action(tools, 'Archive project', () => {
+                if (this.saved(app.decide(p, 'compost', app.decision(p)?.note))) this.history(id);
+            });
+        }
         action(tools, 'Private notes', () => openNotes(app, p));
         action(tools, 'Logbook', () => openLogbook(app, p));
         action(tools, 'Harvest basket', () => openHarvest(app, p));

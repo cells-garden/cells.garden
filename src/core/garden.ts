@@ -24,7 +24,7 @@ import { openLogbook, pressFlower } from './logbook';
 import { openIdea, openProjectTools } from './project-tools';
 import { mineralOpacity, nightShade, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
-import { ideaMenu, openArchive, openProjectHistory, openReview, projectMenu } from './reflections';
+import { ideaMenu, openArchive, openProjectHistory, projectMenu } from './reflections';
 import { drawLinks, drawShelter } from './reflection-scene';
 import restUrl from '../assets/reflections/rest.png';
 import { seasonalWeather, snowCap, weatherAt } from './weather';
@@ -589,6 +589,7 @@ export class GardenView extends View {
             const currentDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
             if (this._peek) this.hidePeek();
 
+            if (document.documentElement.classList.contains('ios-garden')) return;
             if (this.initialPinchDistance > 0) {
                 let newZoom = this.initialPinchZoom * (currentDist / this.initialPinchDistance);
                 newZoom = Math.max(this.minZoomFor(world, viewport), Math.min(this.zoomMax, newZoom));
@@ -4257,7 +4258,6 @@ export class GardenView extends View {
         const actions: QuickAction[] = [
             { label: 'Ask Pip', key: 'P', run: () => openPip(app, this.shownPlants().find(p => p.id === current?.id)) },
             { label: 'Logbook', key: 'L', run: () => openLogbook(app) },
-            { label: 'Review', key: 'Shift R', run: () => openReview(app, this.shownPlants().find(p => p.id === current?.id)) },
             { label: 'Shortcuts & gestures', key: '?', run: () => new ShortcutsModal().open() },
         ];
         if (current) {
@@ -6013,7 +6013,10 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
     }
 
      async createNewProject(position: 'left' | 'right' = 'right') {
+        if (this.app.requirePlantSignIn?.()) return;
+        const store = this.app.store;
         new CreateProjectModal(async (seed) => {
+            if (store !== this.app.store || this.app.requirePlantSignIn?.()) return;
             if (this.app.focusId) this.app.setFocus();
             const seedImagePath = this.app.assetManager.assignRandomImage('seeds'); 
 

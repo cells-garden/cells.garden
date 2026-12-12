@@ -31,7 +31,15 @@ html.native-page-zoom, .native-page-zoom body { touch-action: auto; }
 
 /* Keep focus and dragging from scrolling the shell. The board and dialogs
    scroll independently inside the existing safe-area and Home Screen bounds. */
-.ios-garden body, .ios-garden #app { overflow: clip; }
+html.ios-garden, .ios-garden body, .ios-garden #app {
+    overflow: clip;
+    overscroll-behavior: none;
+    touch-action: none;
+}
+.ios-garden body { position: fixed; inset: 0; }
+.ios-garden :is(.modal, .pip-results, .kanban-scroll-container, .modal-content) {
+    overscroll-behavior: none;
+}
 
 /* iPad can report a fine pointer. Cover editors outside modals too, without
    changing the metrics of range controls or the size of larger text. */

@@ -1,7 +1,7 @@
 // The service can only propose actions. The garden checks their targets again at confirmation.
 const actions = [
     'add_task', 'add_root', 'add_flower', 'complete_task', 'prioritize_task', 'highlight_task',
-    'reopen_task', 'focus', 'rest', 'resume', 'review', 'press_flower',
+    'reopen_task', 'focus', 'rest', 'resume', 'press_flower',
 ];
 const outline = { tasks: 25, roots: 5, finished: 5, flowers: 10 };
 const instructions = `You are Pip, the crow in cells.garden. Help one gardener with the project they selected.
@@ -33,7 +33,7 @@ Choose the requested operation. Moving a task, highlighting it and focusing are 
 if the task is already first. Only suggest completion if they report it done or ask to mark it done.
 reopen_task returns an item from finished to open tasks. The last item in finished is the most recent.
 focus starts focus on the project or one open task. rest pauses the project with an optional note. resume brings it back.
-review opens Review. press_flower opens the picker or uses a flowers index. Saving a new logbook entry is up to them.`;
+press_flower opens the picker or uses a flowers index. Saving a new logbook entry is up to them.`;
 
 const schema = {
     type: 'object', additionalProperties: false, required: ['reply', 'actions'],
@@ -91,7 +91,7 @@ function validAction(item, project) {
     }
     if (kind === 'rest') return index === 0;
     if (text !== '') return false;
-    if (!index) return ['focus', 'resume', 'review', 'press_flower'].includes(kind);
+    if (!index) return ['focus', 'resume', 'press_flower'].includes(kind);
     const titles = project?.[targets[kind]];
     const title = titles?.[index - 1];
     if (!title || unsafeLine.test(title)) return false;

@@ -275,19 +275,14 @@ async function check(browser, base, userAgent, width, height) {
         await start(pair(origin, 36));
         await move(pair(origin, 90));
         const enlarged = await camera();
-        near(enlarged.width, before.width * 2.5, 'pinch scale');
-        assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'a pinch zooms only the garden');
-        const shifted = { x: origin.x + 30, y: origin.y - 20 };
-        await move(pair(shifted, 90));
-        const panned = await camera();
-        near(panned.x, enlarged.x + 30, 'two-finger pan x');
-        near(panned.y, enlarged.y - 20, 'two-finger pan y');
+        assert.deepEqual(enlarged, before, 'iOS pinch leaves the camera fixed');
+        const shifted = { x: origin.x + 16, y: origin.y - 12 };
         await move(pair(shifted, 108));
         const zoomed = await camera();
-        near(zoomed.x, shifted.x - (origin.x - before.x) * 3, 'pinch anchor x');
-        near(zoomed.y, shifted.y - (origin.y - before.y) * 3, 'pinch anchor y');
+        assert.deepEqual(zoomed, before, 'two contacts cannot move the scene');
         await end();
         await frame();
+        assert.deepEqual(await page.evaluate(() => [scrollX, scrollY, visualViewport.scale]), [0, 0, 1]);
         near((await camera()).width, zoomed.width, 'pinch release');
 
         await start(pair(origin));
@@ -319,7 +314,7 @@ async function check(browser, base, userAgent, width, height) {
         await start([{ ...origin, id: 0 }]);
         await move([{ ...shifted, id: 0 }]);
         await frame();
-        near((await camera()).x, initial.x + 30, 'one finger pans again');
+        near((await camera()).x, initial.x + 16, 'one finger pans again');
         await end();
         await fit();
     }

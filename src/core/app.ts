@@ -90,6 +90,7 @@ export class GardenApp {
     account: Account | null = null;
     /** Only the signed-in dev web shell provides an online connection. */
     askPip?: AskPip;
+    requirePlantSignIn?: () => boolean;
     signInForPip?: () => void;
 
     private mirror: GardenStore | null = null;

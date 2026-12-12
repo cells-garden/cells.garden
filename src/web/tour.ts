@@ -7,11 +7,11 @@ import ribbon from '../assets/reflections/ribbon.png';
 import './tour.css';
 
 const chapters = [
-    ['Welcome to cells.garden', 'Use + to plant a project. Let’s try a picture book.', 'Plant a seed'],
-    ['Sketch the cover', 'Tasks start as Minerals. Drag this one to Stem or tap to finish.', 'Finish task'],
-    ['Watch it grow', 'Finished tasks grow the stem. Add your sketch to Flowers.', 'Add flower'],
-    ['Your first flower', 'Hold or right-click a flower, then press it into your logbook.', 'Press flower'],
-    ['A page to keep', 'Private notes live in your logbook. Double-tap Pip to type, or hold to speak.', 'Enter garden'],
+    ['Picture book', 'Each plant is a project.', 'Try example'],
+    ['Sketch the cover', 'Drag the task to Stem or tap below.', 'Finish task'],
+    ['Watch it grow', 'Each finished task grows the stem.', 'Add flower'],
+    ['Your first flower', 'Hold a flower to keep it in your logbook.', 'Press flower'],
+    ['A page to keep', 'Double-tap Pip to type. Hold to speak, release to send. Slide away to cancel.', 'Enter garden'],
 ];
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

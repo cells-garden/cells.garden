@@ -137,7 +137,7 @@ function keyboard(): Group[] {
         ]],
         ['Project', [
             ['Jump to plant', 'J'], ['Project tools', 'T'], ['Choose tool', '← →'], ['Save draft or water', mod + ' Enter'],
-            ['Toggle focus', 'Shift F'], ['Review', 'Shift R'],
+            ['Toggle focus', 'Shift F'],
             ['Pip', 'P'], ['Logbook', 'L'], ['Press flower', 'Shift P'],
         ]],
         ['Board', [
@@ -146,8 +146,8 @@ function keyboard(): Group[] {
             ['Cell menu', 'Shift F10'], ['Edit or finish', 'Enter'], ['Cancel edit', 'Esc'], ['Duplicate', 'Shift D'],
             ['Copy, cut, paste', mod + ' C X V'], ['Delete selection', 'Delete'],
         ]],
-        ['Pip & review', [
-            ['Keep, rest, compost, skip', '1 2 3 4'], ['Save note', mod + ' Enter'],
+        ['Pip', [
+            ['Save note', mod + ' Enter'],
             ['Send message', 'Enter'], ['New line', 'Shift Enter'], ['Pip options', '/'], ['Stop or close', 'Esc'],
         ]],
         ['Logbook', [
@@ -193,6 +193,7 @@ export function drawControls(modal: Modal) {
         for (const [heading, rows] of onTouch ? touch : keyboard()) {
             body.createEl('h3', { text: heading });
             for (const [label, value] of rows) {
+                if (value === 'Pinch' && document.documentElement.classList.contains('ios-garden')) continue;
                 const row = body.createDiv('controls-line');
                 row.createSpan({ text: label });
                 row.createEl(onTouch ? 'strong' : 'kbd', { text: value });

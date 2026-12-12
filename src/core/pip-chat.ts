@@ -2,7 +2,7 @@ import './pip-chat.css';
 import './shim';
 import type { GardenApp } from './app';
 import type { ProjectData } from './model';
-import { directAction, pipContext, pipPlan, type PipAction } from './pip-actions';
+import { directAction, pipContext, pipPlan, unavailableReason, type PipAction } from './pip-actions';
 import { localRequest } from './pip-commands';
 import type { PipTurn } from './pip-request';
 import { privateReady } from './private-garden';
@@ -74,6 +74,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
 
     function update() {
         const busy = !!pending || applying;
+        log.hidden = !options.hidden;
         field.readOnly = busy;
         include.disabled = clear.disabled = picker.disabled = busy;
         field.setCssStyles({ height: 'auto' });
@@ -166,8 +167,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                 suggest(target, local.actions, 'local');
                 if (choices.childElementCount !== local.actions.length) {
                     choices.empty();
-                    status.setText(direct && direct.text.length > 180 ? 'Use up to 180 characters.'
-                        : 'That change is unavailable or already made.');
+                    status.setText(unavailableReason(target, local.actions[0]));
                 } else {
                     field.value = '';
                 }
@@ -177,7 +177,8 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         }
         if (!ask) {
             if (signIn) signIn.hidden = false;
-            else status.setText('Try “list tasks” or “project status”.');
+            if (target) status.setText('Try “list tasks” offline.');
+            else if (!signIn) status.setText('Open a project first.');
             return;
         }
         const shared = !!target && include.checked;
@@ -187,7 +188,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         pending = controller;
         timer = window.setTimeout(() => {
             stopPending();
-            status.setText('Pip took too long to reply. Try again.');
+            status.setText('No reply yet. Try again.');
         }, 45000);
         status.setText('Thinking…');
         update();
@@ -199,7 +200,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             if (controller.signal.aborted || !current()) return;
             const live = liveProject();
             if (target && (!live || scopeOf(live, shared) !== snapshot)) {
-                status.setText('The project changed. Try again with the latest version.');
+                status.setText('The project changed. Try again.');
                 return;
             }
             const reply: PipTurn = { role: 'model', text: answer.reply.slice(0, limit) };

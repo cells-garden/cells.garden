@@ -9,7 +9,6 @@ import type { PipAction } from './pip-actions';
 const stubs = new Map([
     ['./extras', 'export const EXTRAS = true'],
     ['./private-garden', 'export const privateReady = app => app.ready'],
-    ['./reflections', 'export const openReview = (app, project) => app.open("review", project)'],
     ['./logbook', 'export const pressFlower = (app, project, item) => app.open("press", project, item)'],
 ]);
 const hooks = registerHooks({
@@ -103,7 +102,7 @@ test('unshared, malformed and out-of-range references cannot become operations',
     assert.deepEqual(plan([
         action('complete_task'), action('add_task', 0, '  '), action('add_root', 1, 'Hello'), action('add_flower', 0, 'a\nb'),
         action('add_root', 0, 'x'.repeat(181)), action('add_task', 0, 'a\u202Eb'),
-        action('press_flower', 2), action('review', 1), action('focus', 1.5), action('focus', -1), action('resume'),
+        action('press_flower', 2), action('resume', 1), action('focus', 1.5), action('focus', -1), action('resume'),
         { kind: 'delete', index: 0, text: '' } as unknown as PipAction, null as unknown as PipAction,
     ]), []);
     project.minerals.push(...Array.from({ length: 30 }, (_, i) => cell(String(i))));
@@ -184,13 +183,13 @@ test('changing scope, account, project or target invalidates pending buttons', a
     }
     const { state, plan, project } = setup();
     state.gardenData[0] = structuredClone(project);
-    assert.deepEqual(plan([action('review')]), []);
+    assert.deepEqual(plan([action('focus')]), []);
 });
 
 test('rest and resume stay private, and views only open after confirmation', async () => {
     const { plan, state } = setup();
-    const [rest, focus, review, press] = plan([
-        action('rest', 0, 'Begin with the cover'), action('focus'), action('review'), action('press_flower'),
+    const [rest, focus, press] = plan([
+        action('rest', 0, 'Begin with the cover'), action('focus'), action('press_flower'),
     ], false);
     assert.match(rest.label, /Private note.*Begin with the cover/);
     assert.equal(state.resting, false);
@@ -203,11 +202,11 @@ test('rest and resume stay private, and views only open after confirmation', asy
     assert.deepEqual(state.screens, []);
     const [flower] = plan([action('press_flower', 1)]);
     assert.match(flower.label, /First print/);
-    for (const button of [focus, review, press, flower]) {
+    for (const button of [focus, press, flower]) {
         assert.equal(button.opensView, true);
         await button.apply();
     }
-    assert.deepEqual(state.screens, ['focus', 'review', 'press', 'press/secret-First print']);
+    assert.deepEqual(state.screens, ['focus', 'press', 'press/secret-First print']);
     assert.equal(state.saves, 0);
     assert.doesNotMatch(JSON.stringify(state.gardenData), /Begin with the cover/);
 });

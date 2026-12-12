@@ -6,9 +6,9 @@ const reply = (text: string): Request => ({ actions: [], reply: text });
 const normalized = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 const lists = {
-    tasks: { heading: 'Open tasks', noun: 'open task', command: 'list tasks', limit: 25 },
-    finished: { heading: 'Finished tasks', noun: 'finished task', command: 'list finished', limit: 5 },
-    flowers: { heading: 'Flowers', noun: 'flower', command: 'list flowers', limit: 10 },
+    tasks: { heading: 'Open tasks', noun: 'open task', limit: 25 },
+    finished: { heading: 'Finished tasks', noun: 'finished task', limit: 5 },
+    flowers: { heading: 'Flowers', noun: 'flower', limit: 10 },
 };
 type Group = keyof typeof lists;
 
@@ -51,8 +51,16 @@ function addTasks(lines: string[], outline: Outline): Request {
     return actions.length ? { actions } : reply('Write one task per line, starting with “- ”.');
 }
 
+const spoken = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+function reference(target: string, group: Group) {
+    const value = group === 'flowers' ? target : target.replace(/^task /, '');
+    const number = value.replace(/^(?:number |#)/, '');
+    return /^\d+$/.test(number) ? Number(number) - 1 : spoken.indexOf(number);
+}
+
 const commands = [
-    [/^complete(?: task|(?= #))(?: (.+))?$/, 'complete_task', 'tasks'],
+    [/^(?:complete(?: task|(?= #))|done with task)(?: (.+))?$/, 'complete_task', 'tasks'],
     [/^prioritize(?: (.+))?$/, 'prioritize_task', 'tasks'],
     [/^focus(?: on|(?= #))(?: (.+))?$/, 'focus', 'tasks'],
     [/^highlight(?: (.+))?$/, 'highlight_task', 'tasks'],
@@ -66,26 +74,32 @@ export function localRequest(text: string, outline: Outline): Request | undefine
     const [first, ...lines] = text.trim().split(/\r\n?|\n/);
     if (/^add tasks\s*:$/.test(normalized(first))) return addTasks(lines, outline);
     const input = normalized(text);
-    const question = input.replace(/\s*\?$/, '');
-    if (/^(?:(?:list|show) (?:open )?tasks|what(?:['’]s| is) left)$/.test(question)) return list(outline, 'tasks');
-    if (/^(?:list|show) finished(?: tasks)?$/.test(question)) return list(outline, 'finished');
-    if (/^(?:list|show) flowers$/.test(question)) return list(outline, 'flowers');
+    const question = input.replace(/\s*[?!.]+$/, '');
+    if (/^(?:(?:list|show) (?:my )?(?:open )?tasks|what(?:['’]s| is) left)$/.test(question)) return list(outline, 'tasks');
+    if (/^(?:list|show) (?:my )?(?:finished|completed)(?: tasks)?$/.test(question)) return list(outline, 'finished');
+    if (/^(?:list|show) (?:my )?flowers$/.test(question)) return list(outline, 'flowers');
     if (/^(?:show )?(?:project )?status$/.test(question)) return status(outline);
 
     for (const [pattern, kind, group] of commands) {
-        const match = pattern.exec(input);
+        const match = pattern.exec(input) ?? pattern.exec(question);
         if (!match) continue;
-        const { noun, command } = lists[group];
+        const { noun } = lists[group];
         const rows = outline[group].map(normalized);
-        const target = match[1] ?? '';
+        const raw = match[1] ?? '';
+        if (input.endsWith('?') && (!raw || !rows.includes(raw))) return;
+        const target = rows.includes(raw) ? raw : raw.replace(/\s*[!.]+$/, '');
         const named = rows.indexOf(target);
-        if (input.endsWith('?') && named < 0) return;
         if (!rows.length) return list(outline, group);
-        const number = /^#(\d+)$/.exec(target);
-        const index = number ? Number(number[1]) - 1
+        const number = reference(target, group);
+        const index = number >= 0 ? number
             : group === 'finished' && target === 'last' ? rows.length - 1 : named;
-        if (!target || !rows[index]) return reply('Use an exact ' + noun + ' name or a number from “' + command + '”.');
-        if (named >= 0 && named !== index) return reply('That could mean two different entries. Check “' + command + '”.');
+        if (named >= 0 && named !== index) return reply('That could mean two different entries. Use the full title or # number.');
+        if (!target || !rows[index]) {
+            const example = rows.findIndex(Boolean);
+            if (example < 0) return reply('Name a ' + noun + ' on the board first.');
+            const verb = group === 'flowers' ? 'press flower' : input.split(' ')[0] === 'done' ? 'complete' : input.split(' ')[0];
+            return reply('Try “' + verb + ' #' + (example + 1) + '”.\n' + list(outline, group).reply);
+        }
         if (rows.indexOf(rows[index]) !== rows.lastIndexOf(rows[index])) {
             return reply('More than one ' + noun + ' has that name. Rename one on the board first.');
         }

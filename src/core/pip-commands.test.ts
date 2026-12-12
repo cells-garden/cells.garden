@@ -9,9 +9,11 @@ const book = {
 };
 
 test('local lists preserve the exact outline order and expose the command numbers', () => {
-    for (const text of ['list tasks', 'SHOW   OPEN TASKS', 'what’s left?', "What's left?", 'What is left ?']) {
+    for (const text of ['list tasks', 'List tasks.', 'Show my tasks!', 'SHOW   OPEN TASKS', 'what’s left?', "What's left?", 'What is left ?']) {
         assert.deepEqual(localRequest(text, book), { actions: [], reply: 'Open tasks\n#1 Sketch cover\n#2 Paint café\n#3 Ink' });
     }
+    assert.equal(localRequest('Show completed tasks.', book)?.reply, localRequest('list finished', book)?.reply);
+    assert.equal(localRequest('List flowers.', book)?.reply, localRequest('show flowers', book)?.reply);
     assert.equal(localRequest('list finished', book)?.reply, 'Finished tasks\n#1 Storyboard\n#2 First proof');
     assert.equal(localRequest('show flowers', book)?.reply, 'Flowers\n#1 Blue bell');
     assert.equal(localRequest('Project status?', book)?.reply, 'Picture book · 3 open · 2 finished · 1 flower');
@@ -36,6 +38,11 @@ test('capped outlines never imply that the visible counts are totals', () => {
 test('commands use exact normalized names or one-based references within the correct list', () => {
     const commands: [string, PipAction['kind'], number][] = [
         ['complete task Sketch cover', 'complete_task', 1],
+        ['Done with task one.', 'complete_task', 1],
+        ['Prioritize task number two.', 'prioritize_task', 2],
+        ['Focus on task two!', 'focus', 2],
+        ['Highlight task 3.', 'highlight_task', 3],
+        ['Reopen last.', 'reopen_task', 2],
         ['Complete #2', 'complete_task', 2],
         ['prioritize   PAINT  cafe\u0301', 'prioritize_task', 2],
         ['prioritize #3', 'prioritize_task', 3],
@@ -65,8 +72,11 @@ test('missing, ambiguous and malformed references get a clarification without an
     ]) {
         const request = localRequest(text, book);
         assert.deepEqual(request?.actions, [], text);
-        assert.match(request?.reply ?? '', /list (tasks|finished|flowers)/);
+        assert.match(request?.reply ?? '', /Try “.+ #1”.\n.+\n#1 /);
     }
+    const titles = { ...book, tasks: ['Ink', 'Ink!', 'Task one'] };
+    assert.equal(localRequest('highlight Ink!', titles)?.actions[0].index, 2);
+    assert.deepEqual(localRequest('highlight task one', titles)?.actions, []);
     const repeated = { ...book, tasks: ['Ink', ' ＩＮＫ '], finished: ['Last', 'Story'] };
     for (const text of ['prioritize Ink', 'highlight #2', 'reopen last']) {
         assert.deepEqual(localRequest(text, repeated)?.actions, []);

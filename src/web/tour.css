@@ -13,10 +13,10 @@ dialog.garden-tour {
     font: 16px/1.5 var(--font-ui);
     background: url('../assets/ground_tile.png') center / 48px;
     image-rendering: pixelated;
-    overflow: hidden auto;
+    overflow: clip;
     padding-top: max(10dvh, env(safe-area-inset-top, 0px));
     overscroll-behavior: contain;
-    touch-action: pan-y pinch-zoom;
+    touch-action: none;
     text-align: center;
 }
 .garden-tour::backdrop { background: transparent; }
@@ -32,7 +32,7 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    margin: clamp(16px, 4dvh, 40px) auto 0;
+    margin: clamp(10px, 2dvh, 20px) auto 0;
     max-width: 290px;
 }
 .garden-tour button {
@@ -67,7 +67,7 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
 .tour-progress .is-filled { background: #fff; }
 .tour-stage {
     position: relative;
-    width: min(100%, 324px, 44dvh);
+    width: min(78vw, 280px, 38dvh);
     aspect-ratio: 126 / 67;
     margin: auto;
     pointer-events: none;
@@ -81,7 +81,7 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
 }
 /* The snowy edge is also the baseline of the planting and pressing transitions. */
 .tour-stage::before {
-    --unit: clamp(.55px, .235dvh, 4px);
+    --unit: clamp(.55px, .205dvh, 4px);
     --trees: url('../assets/bg_image.png');
     content: '';
     position: absolute;
@@ -181,20 +181,20 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
 .tour-panel[data-step="4"] .tour-pip { opacity: 0; transform: translateX(-42%) scale(.6); }
 .tour-copy {
     padding-top: clamp(24px, 4dvh, 44px);
-    min-height: clamp(178px, 22dvh, 202px);
+    min-height: clamp(116px, 15dvh, 136px);
     text-wrap: balance;
     pointer-events: none;
 }
 .tour-counter { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-.tour-copy h1 { font: 600 clamp(23px, 6.3vw, 32px)/1.2 'Pixelify Sans Variable', var(--font-ui); margin: 0; }
-.tour-copy p { margin: 12px auto 24px; color: #d3dddb; max-width: 35ch; }
+.tour-copy h1 { font: 600 clamp(20px, 5.5vw, 27px)/1.2 'Pixelify Sans Variable', var(--font-ui); margin: 0; }
+.tour-copy p { margin: 8px auto 16px; font-size: 15px; color: #d3dddb; max-width: 35ch; }
 .garden-tour .tour-next {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    min-width: 184px;
-    min-height: 52px;
+    min-width: 156px;
+    min-height: 46px;
     background: var(--tour-paper);
     color: var(--tour-ink);
     font-weight: 600;
@@ -224,6 +224,13 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
     .tour-copy p { margin: 5px auto 12px; font-size: 14px; min-height: 3em; max-width: 48ch; }
     .garden-tour .tour-next { min-height: 44px; }
     .tour-target { top: 10%; padding: 4px 0; }
+}
+@media (max-height: 420px) {
+    dialog.garden-tour { padding: 6px max(14px, env(safe-area-inset-right)) env(safe-area-inset-bottom); }
+    .tour-copy { padding-top: 8px; }
+    .tour-copy h1 { font-size: 18px; }
+    .tour-copy p { margin: 4px auto; line-height: 1.25; min-height: 2.5em; }
+    .tour-nav { margin-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
     .garden-tour *, .tour-stage::before { transition: none !important; animation: none !important; }

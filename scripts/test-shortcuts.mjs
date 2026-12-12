@@ -201,9 +201,7 @@ async function check(base, phone) {
     await book.waitFor();
     await close(book);
     await press('Shift+r');
-    const review = page.locator('.garden-review');
-    await review.locator('.review-choices').waitFor();
-    await close(review);
+    assert.equal(await page.locator('.modal-container').count(), 0);
     await cell('crow').click();
     await press('Shift+f');
     await settled(1);

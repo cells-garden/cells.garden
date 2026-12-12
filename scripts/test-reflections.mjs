@@ -62,7 +62,7 @@ try {
             await swipe(copy, 94);
             assert.equal(await step(), '1');
             await client.detach();
-        } else await tourAction('Plant a seed');
+        } else await tourAction('Try example');
         await tourShot('task');
         if (width > 500) {
             const task = await tour.getByRole('button', { name: 'Finish task' }).boundingBox();
@@ -82,6 +82,14 @@ try {
         await tourAction('Enter garden');
         await tour.waitFor({ state: 'detached' });
         assert.equal(await snapshot(), sample);
+        assert.equal(await page.locator('.garden-item').count(), 4);
+        for (const side of [0, 1]) {
+            await page.locator('.add-column-btn-inner').nth(side).click();
+            await page.getByText('Sign in to plant a seed.', { exact: true }).waitFor();
+            assert.equal(await page.locator('.garden-seed-modal').count(), 0);
+            await page.keyboard.press('Escape');
+            assert.equal(await snapshot(), sample);
+        }
         await page.goto(new URL('/?tour&snow', base).href);
         await tour.waitFor();
         assert.equal(new URL(page.url()).searchParams.has('tour'), false);
@@ -116,7 +124,6 @@ try {
         const top = page.locator('.modal-container').last();
         const click = async name => top.getByRole('button', { name, exact: true }).click();
         const leave = async () => { await page.keyboard.press('Escape'); };
-        const pick = async name => top.locator('.review-choices button').filter({ hasText: name }).click();
         const visible = async count => page.waitForFunction(n => document.querySelectorAll('.project-column').length === n &&
             document.querySelectorAll('.garden-plant-wrapper').length === n && !document.querySelector('.garden-render-stage'), count);
         await visible(2);
@@ -193,44 +200,12 @@ try {
         await shot('pip-local');
         await leave();
         await prompt.waitFor({ state: 'detached' });
-        await menu('Review');
-        await top.getByText('She drew red boots on every bird.', { exact: true }).waitFor();
-        const perch = async () => {
-            const pip = top.locator('.review-pip');
-            await pip.waitFor();
-            assert.equal(await page.locator('.garden-pet-crow').isVisible(), false);
-            const placement = await pip.evaluate(async img => {
-                await Promise.all(img.getAnimations().map(anim => anim.finished));
-                const sprite = img.getBoundingClientRect();
-                const frame = img.closest('.garden-review').getBoundingClientRect();
-                return {
-                    feet: sprite.top + sprite.height * 162 / 168 - frame.top,
-                    head: sprite.top + sprite.height * 74 / 168,
-                    bottom: frame.bottom, height: innerHeight,
-                };
-            });
-            assert.ok(Math.abs(placement.feet) <= 2 && placement.head >= 0 && placement.bottom <= placement.height, JSON.stringify(placement));
-        };
-        await perch();
-        await shot('review');
-        if (width < 500) {
-            await page.setViewportSize({ width, height: 360 });
-            await top.locator('.modal-content').evaluate(el => { el.scrollTop = el.scrollHeight; });
-            await perch();
-            await shot('compact-review');
-            await page.setViewportSize({ width, height: 844 });
-        }
-        const choices = top.locator('.review-choices button');
-        await top.locator('.review-head h2').dispatchEvent('keydown', { key: '4', repeat: true });
-        await top.locator('.review-head h2').dispatchEvent('keydown', { key: '4', isComposing: true });
-        assert.equal(await top.locator('.review-head h2').textContent(), 'Picture book');
-        await page.keyboard.press('ArrowRight');
-        await page.keyboard.press('ArrowRight');
-        assert.equal(await choices.count(), 4);
-        assert.equal(await top.locator('.review-choices button:focus').textContent(), 'Rest');
-        if (width < 500) await pick('Keep');
-        else await page.keyboard.press('1');
-        await click('Paint Pip the crow');
+        await page.keyboard.press('Shift+r');
+        assert.equal(await page.locator('.modal-container').count(), 0);
+        await page.keyboard.press('p');
+        await message.fill('Focus on task one.');
+        await message.press('Enter');
+        await prompt.getByRole('button', { name: /^Focus on/ }).click();
         await visible(1);
         await page.locator('.garden-pet-crow').waitFor();
         assert.equal(await page.locator('.pip-pebble').count(), 0);
@@ -240,30 +215,25 @@ try {
         await shot('focus');
         await page.locator('.review-focus').click();
         await visible(2);
-        await menu('Review');
-        if (width < 500) await pick('Rest');
-        else await page.keyboard.press('2');
-        await page.keyboard.type('1234');
-        assert.equal(await top.getByLabel('Return note').inputValue(), '1234');
-        await top.getByLabel('Return note').fill('Next time, mix the blue.');
+        const history = async () => {
+            await page.getByRole('button', { name: 'Project menu for Picture book', exact: true }).click();
+            await page.getByRole('button', { name: 'More project options', exact: true }).click();
+            await page.locator('.garden-context-menu .garden-menu-label:text-is("Project history")').click();
+            await top.getByText('She drew red boots on every bird.', { exact: true }).waitFor();
+            await top.getByText('More options', { exact: true }).click();
+        };
+        await history();
         await click('Rest project');
-        await pick('Skip');
         await leave();
         await page.locator('.review-state').waitFor();
         await menu('Project archive');
         await top.locator('.review-list button').first().click();
-        await top.getByText('Next time, mix the blue.', { exact: true }).waitFor();
+        await top.getByText('She drew red boots on every bird.', { exact: true }).waitFor();
         await click('Resume project');
         await leave();
-        await menu('Review');
-        if (width < 500) await pick('Compost');
-        else await page.keyboard.press('3');
-        await page.keyboard.press('3');
-        assert.equal(await top.getByRole('button', { name: 'Archive project' }).isVisible(), true);
+        await history();
         await click('Archive project');
-        if (width < 500) await pick('Skip');
-        else await page.keyboard.press('4');
-        await top.getByText('Review complete').waitFor();
+        await top.getByRole('button', { name: 'Restore project' }).waitFor();
         await leave();
         await visible(1);
         assert.equal(await projects(), original);
@@ -359,16 +329,11 @@ try {
         assert.equal(await top.locator('.logbook-cover').count(), 0);
         await leave();
         await menu('Garden tour');
-        await tourAction('Plant a seed');
+        await tourAction('Try example');
         assert.equal(await tour.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
         await leave();
         await tour.waitFor({ state: 'detached' });
         assert.equal(await projects(), original);
-        await menu('Review');
-        await perch();
-        assert.equal(await top.locator('.review-pip').evaluate(img => img.getAnimations().length), 0);
-        await shot('perched');
-        await leave();
         await page.locator('.garden-pet-crow').waitFor();
         await visible(2);
         await page.getByRole('button', { name: 'Project menu for Picture book', exact: true }).click();
@@ -486,7 +451,7 @@ try {
         await click('Close');
         assert.deepEqual(errors, []);
         await page.close();
-        console.log(width + 'px passed the tour, replay, reduced motion, Pip on the frame, Focus, rest, archive, yearly books, pressing, failed saves, reload, restore and garden isolation.');
+        console.log(width + 'px passed the tour, replay, reduced motion, sign-in before planting, Focus, rest, archive, yearly books, pressing, failed saves, reload, restore and garden isolation.');
     }
 } finally {
     await browser?.close();

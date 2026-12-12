@@ -70,6 +70,22 @@ export function tutorialGarden(): Garden {
     return { ...emptyGarden(), projects: [tutorialPlant()], updatedAt: new Date().toISOString() };
 }
 
+/** The web tour teaches the controls. Leave just one example per layer. */
+export function practiceGarden(): Garden {
+    const garden = tutorialGarden();
+    const plant = garden.projects[0];
+    plant.name = plant.seed = 'Picture book';
+    for (const [layer, content] of [
+        ['roots', 'Draw together on Sundays'],
+        ['minerals', 'Sketch the cover'],
+        ['stem', 'Choose a story'],
+        ['flowers', 'Our first sketch'],
+    ] as const) {
+        plant[layer] = [{ ...plant[layer][0], content }];
+    }
+    return garden;
+}
+
 const LEGACY_CELLS: Record<LayerName, readonly string[]> = {
     flowers: ['Small wins bloom here. Make this garden your own.'],
     stem: ['Move a cell between layers: drag it, or use its Move to menu.'],

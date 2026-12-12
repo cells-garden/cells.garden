@@ -3,11 +3,10 @@ import { EXTRAS } from './extras';
 import { pressFlower } from './logbook';
 import type { LayerItem, ProjectData } from './model';
 import { privateReady } from './private-garden';
-import { openReview } from './reflections';
 
 export type PipAction = {
     kind: 'add_task' | 'add_root' | 'add_flower' | 'complete_task' | 'prioritize_task' | 'reopen_task'
-        | 'highlight_task' | 'focus' | 'rest' | 'resume' | 'review' | 'press_flower';
+        | 'highlight_task' | 'focus' | 'rest' | 'resume' | 'press_flower';
     text: string;
     index: number;
 };
@@ -22,11 +21,21 @@ export function directAction(message: string): PipAction | undefined {
         const kind = noun === 'task' ? 'add_task' : noun === 'root' ? 'add_root' : 'add_flower';
         return { kind, index: 0, text: add[2].trim() };
     }
-    const command = text.toLowerCase();
-    if (command === 'focus' || command === 'review' || command === 'rest' || command === 'resume') {
+    const command = text.toLowerCase().replace(/[!.]+$/, '');
+    if (command === 'focus' || command === 'rest' || command === 'resume') {
         return { kind: command, index: 0, text: '' };
     }
     if (command === 'press flower' || command === 'press a flower') return { kind: 'press_flower', index: 0, text: '' };
+}
+
+export function unavailableReason(project: ProjectData, action: PipAction) {
+    if (action.text.length > 180) return 'Use up to 180 characters.';
+    if (action.kind === 'prioritize_task' && action.index === 1) return 'Already first.';
+    if (action.kind === 'highlight_task' && openTasks(project)[action.index - 1]?.highlighted) return 'Already highlighted.';
+    if (action.kind === 'add_task' && (containsTitle(project.minerals, action.text) || containsTitle(finished(project), action.text))) {
+        return 'That task already exists.';
+    }
+    return 'Can’t make that change here.';
 }
 
 const openTasks = (project: ProjectData) => project.minerals.filter(task => !task.isComplete).slice(0, 25);
@@ -121,7 +130,7 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
             let used = false;
             plan.push({
                 label,
-                opensView: kind === 'focus' || kind === 'review' || kind === 'press_flower',
+                opensView: kind === 'focus' || kind === 'press_flower',
                 async apply() {
                     if (used) throw new Error('This action was already used.');
                     used = true;
@@ -203,12 +212,6 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
                 }, live => app.isResting(live) !== rest);
                 break;
             }
-            case 'review':
-                offer('Review ' + projectTitle, live => {
-                    openReview(app, live);
-                    return 'Review opened.';
-                });
-                break;
             case 'press_flower':
                 offer(target ? 'Open flower ' + subject : 'Press a flower from ' + projectTitle, (live, item) => {
                     pressFlower(app, live, item);

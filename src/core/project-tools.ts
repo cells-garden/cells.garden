@@ -414,6 +414,7 @@ class ProjectTools extends PrivateModal {
                 live.minerals.unshift(idea);
                 this.save();
             } else {
+                if (this.garden.requirePlantSignIn?.()) return;
                 const task = original && text.value === ideaText(original) ? original : idea;
                 const next = seedFrom(name.value.trim() || idea.content, goal.value, task);
                 next.plantType = PLANT_TYPES[Math.floor(Math.random() * PLANT_TYPES.length)];

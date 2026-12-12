@@ -1,52 +1,11 @@
-.garden-review {
+.garden-history {
     width: min(100%, 510px);
     overflow-wrap: anywhere;
 }
 .review-head { margin: 0 20px 16px 0; }
-body:has(> .review-perch) .garden-pet-crow { visibility: hidden; }
-.modal-container.review-perch {
-    --pip-width: 156px;
-    --ledge: 26dvh;
-    /* Keep the ledge still when a short question becomes a long task list. */
-    align-items: flex-start;
-    padding-top: max(var(--ledge), calc(max(16px, env(safe-area-inset-top, 0px)) + var(--pip-width) * .43));
-}
-:root[data-board="hidden"] .modal-container.review-perch { --ledge: 36dvh; }
-.review-perch .garden-review {
-    display: flex;
-    flex-direction: column;
-    overflow: visible;
-    max-height: 100%;
-}
-.review-perch .modal-content {
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-}
-.review-pip {
-    position: absolute;
-    bottom: 100%;
-    left: min(12%, 54px);
-    width: var(--pip-width);
-    height: auto;
-    /* All 15 native frames have six transparent rows below Pip's feet. */
-    transform: translateY(calc(100% * 6 / 168));
-    image-rendering: pixelated;
-    pointer-events: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-    .review-pip { animation: pip-land 220ms ease-out; }
-}
 @keyframes pip-land {
     from { translate: -10px -12px; }
     to { translate: 0 0; }
-}
-@media (max-width: 480px), (max-height: 620px) {
-    .modal-container.review-perch { --pip-width: 130px; }
-}
-@media (max-height: 440px) {
-    .modal-container.review-perch { --pip-width: 104px; }
 }
 .review-head span, .review-list span {
     display: block;
@@ -60,26 +19,19 @@ body:has(> .review-perch) .garden-pet-crow { visibility: hidden; }
     font-size: 22px;
     outline: none;
 }
-.garden-review h3 {
+.garden-history h3 {
     margin: 16px 0 8px;
     font-size: 15px;
 }
-.review-section, .garden-review blockquote {
+.review-section {
     margin: 0 0 16px;
     border-left: 2px solid var(--interactive-accent);
     padding: 0 0 0 14px;
 }
-.garden-review blockquote {
-    white-space: pre-wrap;
-    color: var(--text-muted);
-    max-height: 7em;
-    overflow-y: auto;
-    scrollbar-width: thin;
-}
-.garden-review details { border-top: 1px solid var(--background-modifier-border); }
-.garden-review details:first-of-type { margin-top: 16px; }
-.garden-review summary { cursor: pointer; color: var(--text-muted); padding: 12px 0; }
-.garden-review details .review-list { margin-bottom: 12px; }
+.garden-history details { border-top: 1px solid var(--background-modifier-border); }
+.garden-history details:first-of-type { margin-top: 16px; }
+.garden-history summary { cursor: pointer; color: var(--text-muted); padding: 12px 0; }
+.garden-history details .review-list { margin-bottom: 12px; }
 .review-section h3 {
     font-size: 13px;
     color: var(--text-muted);
@@ -93,18 +45,16 @@ body:has(> .review-perch) .garden-pet-crow { visibility: hidden; }
     color: var(--text-normal);
     margin-block: 12px;
 }
-.review-choices, .review-list, .review-actions {
+.review-list, .review-actions {
     display: grid;
     gap: 8px;
 }
-.review-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-@media (max-width: 364px) { .review-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .review-actions {
     display: flex;
     flex-wrap: wrap;
     margin-top: 16px;
 }
-.garden-review :is(button, textarea), .review-focus, .review-state {
+.garden-history button, .review-focus, .review-state {
     background: var(--background-primary-alt);
     border: 1px solid var(--background-modifier-border);
     border-radius: 7px;
@@ -117,26 +67,15 @@ body:has(> .review-perch) .garden-pet-crow { visibility: hidden; }
     overflow-wrap: anywhere;
     min-width: 0;
 }
-.garden-review textarea {
-    box-sizing: border-box;
-    cursor: text;
-    resize: vertical;
-    width: 100%;
-}
-.review-choices button {
-    min-height: 44px;
-    padding: 8px 2px;
-    text-align: center;
-}
-.garden-review button:hover, .review-state:hover, .review-focus:hover {
+.garden-history button:hover, .review-state:hover, .review-focus:hover {
     background: var(--background-modifier-hover);
     border-color: var(--interactive-accent);
 }
-.garden-review button.mod-cta {
+.garden-history button.mod-cta {
     background: var(--interactive-accent);
     color: var(--text-on-accent);
 }
-.garden-review button:focus-visible { outline: 2px solid var(--interactive-accent); }
+.garden-history button:focus-visible { outline: 2px solid var(--interactive-accent); }
 .review-focus {
     position: absolute;
     z-index: 20;
@@ -203,6 +142,6 @@ body:has(> .review-perch) .garden-pet-crow { visibility: hidden; }
 }
 .garden-daylight.is-night { background-image: url('../assets/reflections/moon.png'); }
 @media (max-width: 420px) {
-    .garden-review { padding: 18px 16px; }
+    .garden-history { padding: 18px 16px; }
     .review-head h2 { font-size: 19px; }
 }

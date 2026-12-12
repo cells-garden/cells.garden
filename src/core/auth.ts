@@ -91,9 +91,12 @@ class SignInModal extends Modal {
     private showPasswordStep() {
         const { contentEl } = this;
         contentEl.empty();
-        contentEl.createEl('h2', { text: 'Sign in' });
-        if (this.options.note) contentEl.createEl('p', { cls: 'auth-note', text: this.options.note });
-        contentEl.createEl('p', { text: 'Syncs to every device you sign in on.' });
+        const note = this.options.note;
+        if (note?.startsWith('Sign in to ')) contentEl.createEl('h2', { cls: 'auth-note', text: note });
+        else {
+            contentEl.createEl('h2', { text: 'Sign in' });
+            if (note) contentEl.createEl('p', { cls: 'auth-note', text: note });
+        }
 
         const status = contentEl.createDiv('auth-status');
         const google = contentEl.createEl('button', { type: 'button', cls: 'auth-google' });
@@ -102,7 +105,7 @@ class SignInModal extends Modal {
         google.addEventListener('click', () => void this.continueWithGoogle(status));
         contentEl.createDiv({
             cls: 'auth-or',
-            text: 'or sign in with an existing email + password. New account? Use Google or the emailed link so your address is verified.',
+            text: 'or use email',
         });
         contentEl.appendChild(status);
 

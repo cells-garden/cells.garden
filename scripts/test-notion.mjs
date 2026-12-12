@@ -149,6 +149,7 @@ try {
     assert.deepEqual(changes[0].propertiesByKey, { done: { type: 'checkbox', checkbox: true } });
     assert.equal(changes[0].target.pageId, fixture.tasks[0].id);
 
+    const previousWorld = await block.locator('.garden-world').elementHandle();
     await page.evaluate(() => { window.concurrentEdit = true; });
     await toggle.click();
     await page.waitForFunction(() => window.messages.filter(m => m.type === 'updatePage').length === 2);
@@ -156,6 +157,10 @@ try {
     await block.getByText('3 of 4 done').waitFor();
     assert.equal(await toggle.isChecked(), true, 'the latest live update wins during a pending save');
     await page.evaluate(() => { window.concurrentEdit = false; });
+    // The checkbox updates immediately. The garden batches both snapshots
+    // into a redraw, so measure the replacement instead of the outgoing seed.
+    await previousWorld.waitForElementState('hidden');
+    await block.locator('.garden-seed-part').first().waitFor();
 
     await page.setViewportSize({ width: 320, height: 640 });
     await settle();

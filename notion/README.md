@@ -2,10 +2,21 @@
 
 | Goal | Start here |
 | --- | --- |
+| Ask Pip about a database and edit its rows | [Connect to Pip](#connect-to-pip) |
 | Grow a live garden inside a Notion page and check off tasks there | [Native block](#native-block) |
 | Work with live tasks on a computer without publishing a Worker | [Local garden](#local-garden) |
 | Copy Notion tasks into a garden in the web app, extension or Obsidian | [File import](#file-import) |
 | Try a sample without signing in | [Example file](fixtures/tasks.notion.json) |
+
+## Connect to Pip
+
+Sign in at [dev.cells.garden](https://dev.cells.garden). Open Pip, type `/notion` and choose **Connect Notion**. After authorizing your workspace, paste the database link or a page containing databases, then pick one. The selection follows your account across devices. Use the same menu to switch databases or disconnect.
+
+Pip reads current rows for online questions. Name Notion and the exact row when requesting a change. For example, try “What’s due in Notion?”, “Add Print proofs to Notion due Friday” or “Mark Print proofs done in Notion”. Explicit requests to delete a named row move it to Notion’s trash. Updates support titles, text, numbers, dates, checkboxes, select and status columns. Permissions in Notion still apply.
+
+Only the selected database supplies context. Large results are excerpts. Public web searches and pasted public page imports run separately. The connection does not mirror a garden or automatically write garden changes to Notion.
+
+The dev service uses [Notion’s hosted connection](https://developers.notion.com/guides/mcp/build-mcp-client) with a public client document, a short-lived browser cookie and a server-side code exchange. In the dev preview environment, configure `PIP_NOTION_READ_WRITE_TOKEN` for a private Blob store and `PIP_NOTION_KEY` for an independent 32-byte base64url encryption key. Changing that key requires users to reconnect.
 
 ## Native block
 

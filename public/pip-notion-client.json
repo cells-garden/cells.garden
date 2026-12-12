@@ -1,0 +1,10 @@
+{
+  "client_id": "https://dev.cells.garden/pip-notion-client.json",
+  "client_name": "Pip · cells.garden",
+  "client_uri": "https://dev.cells.garden/",
+  "redirect_uris": ["https://dev.cells.garden/api/pip"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "scope": "default"
+}

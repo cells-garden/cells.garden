@@ -15,6 +15,7 @@ import { reflectionMenu } from './reflections';
 import { installLogbookOrientation } from './logbook-orientation';
 import { pipRequest } from './pip-request';
 import { preloadKnowledge } from './pip-knowledge';
+import { openPip } from './pip';
 import { privateReady } from './private-garden';
 import { gardenTags, tagKey } from './tags';
 import { NotificationCenter, sendAssignNotice } from './notifications';
@@ -210,6 +211,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     options.onClient?.(supabase);
     const pill = new AuthPill(supabase, host, options);
     const pipOnline = EXTRAS && routes && location.origin === 'https://dev.cells.garden';
+    let notionNotice = pipOnline && new URL(location.href).searchParams.get('pip-notion');
+    if (notionNotice) history.replaceState(history.state, '', location.pathname);
     if (pipOnline) app.signInForPip = () => pill.signIn('Sign in to chat with Pip.');
     let offline: LocalStore | null = null;
     app.onSyncState = state => pill.setSyncState(state === 'local' && app.store === offline ? 'error' : state);
@@ -854,6 +857,10 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                     await joinPendingPlant(uid, sync);
                     if (currentUser !== uid || plants !== sync) return;
                     reconnect = null;
+                    if (notionNotice) {
+                        openPip(app, undefined, false, undefined, notionNotice);
+                        notionNotice = null;
+                    }
                     getProfile(supabase, uid).then((p) => pill.setAvatar(p.avatar)).catch(() => {});
                     void directory.refresh();
                     void inbox.start();

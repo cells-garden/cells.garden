@@ -39,6 +39,10 @@
 </ul>
 <p>Synced account and garden data is kept by <a href="https://supabase.com">Supabase</a> in the EU (Ireland). Garden content is readable only by you and the people you explicitly share that garden or plant with. Google is used only when you choose Google sign-in. The website and static OAuth return pages are hosted by Vercel.</p>
 
+<h2>Connecting Notion to Pip</h2>
+<p>In the dev garden you can authorize Notion and choose a database. We encrypt the connection credentials and database selection in private storage on Vercel in Sweden. This lets you use the connection across devices. Pip looks up current rows and relevant page text for answers. Selected excerpts go to the language model for that request. Pip keeps them out of public web searches. Changes you request in Notion are visible to people with access to the database.</p>
+<p>Type <code>/notion</code> in Pip and choose Disconnect to remove the saved connection. You can also revoke access in Notion. Disconnecting leaves any entries you created or edited in place.</p>
+
 <h2>Optional push notifications</h2>
 <p>If you turn on notifications in the web app, we store this device's push subscription address, encryption keys and browser description. We send encrypted assignment notifications through your browser's push provider (such as Apple, Google or Mozilla). A notification includes the sender's display name and the assigned cell's text, which may appear on your lock screen. Turn notifications off in Settings or sign out to unregister this device. Expired subscriptions are removed when the provider rejects them.</p>
 

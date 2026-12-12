@@ -8,7 +8,7 @@ import type { ProjectData } from './model';
 import { privateComposer, privateReady } from './private-garden';
 
 /** A garden prompt belongs to one store. It never mounts a modal or reads a note. */
-export function openPip(app: GardenApp, project?: ProjectData, voice = false, anchor?: Element): SpeechCapture | undefined {
+export function openPip(app: GardenApp, project?: ProjectData, voice = false, anchor?: Element, notionNotice?: string): SpeechCapture | undefined {
     if (!EXTRAS || !privateReady(app)) return;
     privateComposer.get(app)?.();
     let bird = anchor instanceof HTMLElement ? anchor : document.querySelector<HTMLElement>('.garden-pet-crow');
@@ -79,6 +79,10 @@ export function openPip(app: GardenApp, project?: ProjectData, voice = false, an
     window.addEventListener('pagehide', close, { signal });
     document.addEventListener('visibilitychange', () => { if (document.hidden && !chat.pickingFiles()) close(); }, { signal });
     place();
+    if (notionNotice) {
+        chat.openNotion(notionNotice);
+        return;
+    }
     if (!voice) {
         chat.focus();
         return;

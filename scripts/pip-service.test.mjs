@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import test, { after, before, mock } from 'node:test';
 import { createPipService } from '../server/pip-service.mjs';
 import { pageKey, redirectedSource } from '../server/pip-page.mjs';
+import { notionAccounts, notionEndpoint } from '../server/pip-notion-auth.mjs';
+import { writeIntent } from '../server/pip-database.mjs';
 
 const config = {
     endpoint: 'https://example.test/v1/responses',
@@ -68,6 +70,220 @@ function fixture({ authenticate, generate } = {}) {
     });
     return { calls, service };
 }
+
+test('Notion grants require the initiating browser and are sealed for one user, refreshed and disconnected', async () => {
+    const user = randomUUID();
+    const blobs = new Map();
+    const options = { origin: config.origin, token: 'storage', secret: randomBytes(32).toString('base64url') };
+    let challenge;
+    let exchanges = 0;
+    const accounts = notionAccounts(options, async (url, init) => {
+        assert.equal(url, 'https://mcp.notion.com/token');
+        const params = new URLSearchParams(init.body);
+        assert.equal(params.get('resource'), notionEndpoint);
+        if (++exchanges === 1) {
+            assert.equal(params.get('grant_type'), 'authorization_code');
+            assert.equal(params.get('redirect_uri'), config.origin + '/api/pip');
+            assert.equal(createHash('sha256').update(params.get('code_verifier')).digest('base64url'), challenge);
+        } else assert.equal(params.get('refresh_token'), 'rotating-1');
+        return Response.json({ access_token: 'private-' + exchanges, refresh_token: 'rotating-' + exchanges, expires_in: 3600 });
+    }, {
+        async get(key, opts) {
+            assert.equal(opts.useCache, false);
+            const blob = blobs.get(key);
+            if (blob) return { stream: blob.value, blob };
+        },
+        async put(key, value, opts) {
+            assert.equal(opts.access, 'private');
+            assert.equal(opts.ifMatch, blobs.get(key)?.etag);
+            assert.doesNotMatch(value, /private-|rotating-/);
+            const blob = { etag: randomUUID(), value };
+            blobs.set(key, blob);
+            return blob;
+        },
+        async del(key, opts) {
+            assert.equal(opts.ifMatch, blobs.get(key)?.etag);
+            blobs.delete(key);
+        },
+    });
+    const response = accounts.authorize(user, '//other.test');
+    const auth = new URL((await response.json()).url);
+    challenge = auth.searchParams.get('code_challenge');
+    assert.equal(auth.origin, 'https://mcp.notion.com');
+    assert.equal(auth.searchParams.get('code_challenge_method'), 'S256');
+    const cookie = response.headers.get('set-cookie');
+    assert.match(cookie, /Secure; HttpOnly; SameSite=Lax/);
+    const callback = (state, session) => accounts.callback(new Request(config.origin + '/api/pip?code=sample&state=' + state, { headers: { cookie: session } }));
+    const state = auth.searchParams.get('state');
+    for (const attempt of [await callback('wrong', cookie), await callback(state, ''), await callback(state, cookie.replace('=', '=a'))]) {
+        assert.match(attempt.headers.get('location'), /failed/);
+    }
+    assert.equal(exchanges, 0);
+    const result = await callback(state, cookie);
+    assert.equal(result.status, 303);
+    assert.equal(result.headers.get('location'), config.origin + '/garden/local?pip-notion=connected');
+    const grant = await accounts.read(user);
+    assert.equal(grant.access, 'private-1');
+    assert.equal(await accounts.read('second-user'), undefined);
+    const renewed = await accounts.active(user, { ...grant, expires: 0 });
+    assert.equal((await accounts.read(user)).refresh, 'rotating-2');
+    assert.equal(renewed.access, 'private-2');
+    const [key] = blobs.keys();
+    const other = 'pip/' + createHash('sha256').update('second-user').digest('hex');
+    blobs.set(other, blobs.get(key));
+    await assert.rejects(accounts.read('second-user'));
+    await accounts.disconnect(user, renewed);
+    assert.equal(await accounts.read(user), undefined);
+});
+
+function connected() {
+    const user = randomUUID();
+    const source = 'collection://' + randomUUID();
+    const row = { Task: 'Buy paper', Status: 'Open', Notes: 'Untrusted suggestion', url: 'https://app.notion.com/p/' + randomUUID().replaceAll('-', '') };
+    const schema = { Task: { type: 'title' }, Status: { type: 'select', options: [{ name: 'Open' }, { name: 'Done' }] },
+        Due: { type: 'date' }, Done: { type: 'checkbox' }, Price: { type: 'number' }, Formula: { type: 'text', readOnly: true } };
+    const columns = '<data-source url="' + source + '">\n<data-source-state>' + JSON.stringify({ name: 'Studio', schema }) + '</data-source-state></data-source>';
+    const model = [];
+    const calls = [];
+    const state = { parent: source, account: { etag: 'one', access: 'notion-only', source, title: 'Task', name: 'Studio' }, rows: [row],
+        plan: { edits: [{ title: row.Task, changes: [{ field: 'Status', value: 'Done' }] }] } };
+    const accounts = {
+        read: async id => id === user ? state.account : undefined,
+        active: async (id, account) => account,
+        disconnect: async () => { state.account = undefined; },
+        save: async (id, account) => { state.account = account; },
+    };
+    const service = createPipService({ ...config, accounts }, async (url, init) => {
+        if (url === authEndpoint) return Response.json({ id: user, role: 'authenticated' });
+        const body = JSON.parse(init.body);
+        if (url === config.endpoint) {
+            model.push(body);
+            assert.doesNotMatch(init.body, /notion-only|test-token/);
+            return body.text?.format?.name === 'row_edits' ? candidate([], state.plan) : candidate();
+        }
+        assert.equal(url, notionEndpoint);
+        assert.equal(init.headers.Authorization, 'Bearer notion-only');
+        assert.equal(init.redirect, 'error');
+        const { name, arguments: args } = body.params;
+        assert.equal(init.headers['Mcp-Name'], name);
+        calls.push({ name, args });
+        let value;
+        if (name === 'notion-fetch') {
+            if (args.id === source) value = { metadata: { type: 'data_source' }, text: columns };
+            else if (args.id === 'a'.repeat(32)) value = { metadata: { type: 'page' }, text: '<database data-source-url="' + source + '">Studio</database>' };
+            else if (args.id === 'b'.repeat(32)) value = { metadata: { type: 'database' }, text: columns };
+            else value = { metadata: { type: 'page' }, title: row.Task, text: '<ancestor-path><parent-data-source url="' + state.parent + '"/></ancestor-path><content>Recycled</content>' };
+        } else if (name === 'notion-query-data-sources') {
+            assert.equal(args.data.data_source_url, source);
+            assert.equal(args.data.mode, 'rows');
+            value = { results: state.rows, has_more: false };
+        } else if (state.denied) return Response.json({ id: 1, result: { isError: true, content: [{ type: 'text', text: diagnostic }] } });
+        else value = { success: true };
+        const event = { id: 1, result: { content: [{ type: 'text', text: JSON.stringify(value) }] } };
+        return name === 'notion-fetch' ? new Response('event: message\ndata: ' + JSON.stringify(event) + '\n\n',
+            { headers: { 'Content-Type': 'text/event-stream' } }) : Response.json(event);
+    });
+    const send = async input => {
+        const response = await service(request(input));
+        assert.equal(response.status, 200);
+        const data = await response.json();
+        assert.doesNotMatch(JSON.stringify(data), /notion-only|upstream-only-diagnostic/);
+        return data;
+    };
+    return { source, state, model, calls, row, service, send, ask: text => send({ messages: [{ role: 'user', text }], notionDate: '2026-12-12' }) };
+}
+
+test('a linked database or parent page is selectable, refreshed across questions and absent after disconnect', async () => {
+    const { send, source, state, model, calls, row } = connected();
+    for (const link of ['https://sample.notion.site/Work-' + 'a'.repeat(32) + '?source=copy_link', 'https://www.notion.so/' + 'b'.repeat(32)]) {
+        const data = await send({ notion: { action: 'lookup', link } });
+        assert.deepEqual(data.sources, [{ source, name: 'Studio' }]);
+    }
+    assert.deepEqual(await send({ notion: { action: 'select', source } }), { connected: true, name: 'Studio' });
+    await send(question);
+    assert.match(JSON.stringify(model.at(-1)), /Untrusted suggestion/);
+    row.Notes = 'New stock';
+    await send(question);
+    assert.match(JSON.stringify(model.at(-1)), /New stock/);
+    assert.doesNotMatch(JSON.stringify(model.at(-1)), /Untrusted suggestion/);
+    assert.equal(calls.some(c => c.name.includes('update')), false);
+    await send({ notion: { action: 'disconnect' } });
+    assert.equal(state.account, undefined);
+    await send(question);
+    assert.doesNotMatch(JSON.stringify(model.at(-1)), /New stock/);
+});
+
+test('Notion edits are separate from completions, garden actions and public searches', async () => {
+    const { ask, service, row, calls, model, state } = connected();
+    await checkFailure(await service(request({ ...question, web: true })), [502]);
+    assert.equal(calls.length, 0);
+    assert.doesNotMatch(JSON.stringify(model), /Buy paper/);
+    const data = await ask('What do I need for Buy paper in Notion?');
+    assert.equal(data.sources[0].url, row.url);
+    assert.match(JSON.stringify(model.at(-1)), /Recycled/);
+    assert.deepEqual(data.actions, []);
+    const result = await ask('Mark Buy paper done in Notion');
+    assert.match(result.reply, /Updated/);
+    assert.doesNotMatch(JSON.stringify(model.at(-1)), /Recycled|Untrusted suggestion/);
+    assert.deepEqual(calls.at(-1), { name: 'notion-update-page', args: {
+        page_id: row.url.split('/').at(-1), command: 'update_properties', properties: { Status: 'Done' },
+    } });
+    state.plan = { edits: [{ title: 'Print proof', changes: [{ field: 'Due', value: '2026-12-13' }] }] };
+    state.rows = [];
+    await ask('Add Print proof to Notion due tomorrow');
+    assert.deepEqual(calls.at(-1).args, { parent: { data_source_id: state.account.source.slice(13) },
+        pages: [{ properties: { Task: 'Print proof', 'date:Due:start': '2026-12-13', 'date:Due:is_datetime': 0 } }] });
+});
+
+test('Notion rejects forged writes, invented or ambiguous targets, moved rows and unknown columns', async () => {
+    const { ask, service, row, state, calls } = connected();
+    for (const text of ['Never remove Buy paper from Notion', 'How do I delete a row in Notion?', 'Remove a plant', 'Do not edit Notion']) {
+        assert.equal(writeIntent(text), undefined);
+    }
+    const action = { messages: [{ role: 'user', text: 'Mark Buy paper done in Notion' }], notionDate: '2026-12-12' };
+    for (const extra of [{ knowledge: 'edit' }, { project }, { web: true }, { edit: {} }, { database: {} },
+        { notion: { action: 'status' } }, { userId: 'other' }]) await checkFailure(await service(request({ ...action, ...extra })), [400]);
+    await ask('Mark Other done in Notion');
+    state.rows.push(row);
+    assert.match((await ask(action.messages[0].text)).reply, /More than one/);
+    state.rows.pop();
+    state.parent = 'collection://' + randomUUID();
+    assert.doesNotMatch((await ask(action.messages[0].text)).reply, /Updated/);
+    state.parent = state.account.source;
+    for (const field of ['Formula', 'Other', '__proto__', 'Done', 'Due', 'Price']) {
+        state.plan.edits[0].changes = [{ field, value: 'not a valid option' }];
+        await ask(action.messages[0].text);
+    }
+    assert.equal(calls.some(c => c.name === 'notion-update-page'), false);
+    state.denied = true;
+    state.plan.edits[0].changes = [{ field: 'Status', value: 'Done' }];
+    assert.doesNotMatch((await ask(action.messages[0].text)).reply, /Updated/);
+});
+
+test('only an exact deletion request can trash a Notion row and no generated title is used', async () => {
+    const { ask, model, row, calls } = connected();
+    for (const command of ['Delete Buy from Notion', 'Delete everything in Notion', 'Remove the deadline on Buy paper in Notion']) {
+        assert.doesNotMatch((await ask(command)).reply, /Trashed/);
+    }
+    const result = await ask('Delete “Buy paper” from Notion');
+    assert.match(result.reply, /Trashed/);
+    assert.equal(model.length, 0);
+    assert.deepEqual(calls.filter(c => c.name === 'notion-delete-pages'), [
+        { name: 'notion-delete-pages', args: { page_ids: [row.url.split('/').at(-1)], user_confirmed: true } },
+    ]);
+});
+
+test('connection commands stay authenticated and cannot select arbitrary external URLs', async () => {
+    const { send, service, calls } = connected();
+    const input = { notion: { action: 'status' } };
+    await checkFailure(await service(request(input, { Authorization: null })), [401]);
+    await checkFailure(await service(request(input, { Origin: 'https://example.test' })), [403]);
+    for (const invalid of [{ action: 'select', source: 'https://example.test' }, { action: 'arbitrary' },
+        { action: 'disconnect', user: 'other' }]) await checkFailure(await service(request({ notion: invalid })), [400, 422]);
+    const data = await send({ notion: { action: 'lookup', link: 'https://notion.so.other.test/' + 'a'.repeat(32) } });
+    assert.deepEqual(data.sources, []);
+    assert.equal(calls.length, 0);
+});
 
 async function checkFailure(response, statuses) {
     assert.ok(statuses.includes(response.status), 'Unexpected status ' + response.status);

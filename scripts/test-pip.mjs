@@ -435,6 +435,50 @@ try {
         await dialog.getByText('Deleted “Test garden”.', { exact: true }).waitFor();
         assert.equal((await latest()).seed, 'Museum');
         assert.equal(requests.length, beforeSeries);
+        const database = 'Gallery work';
+        let connected = false;
+        let selected;
+        respond = route => {
+            const { notion } = route.request().postDataJSON();
+            if (notion.action === 'disconnect') connected = false;
+            if (notion.action === 'select') selected = notion.source;
+            return route.fulfill({ json: { connected, name: selected && database,
+                sources: notion.action === 'lookup' ? [{ name: database, source: 'first' }, { name: 'Printing', source: 'second' }] : undefined } });
+        };
+        await field.fill('/');
+        await click('Notion');
+        await dialog.getByText('Connect Notion', { exact: true }).waitFor();
+        assert.deepEqual(requests.at(-1).data, { notion: { action: 'status' } });
+        await click('Done');
+        connected = true;
+        await send('/notion');
+        const databaseLink = 'https://example.notion.site/' + 'a'.repeat(32);
+        await dialog.getByLabel('Notion link').fill(databaseLink);
+        await click('Find databases');
+        await dialog.getByText('Choose a database').waitFor();
+        assert.deepEqual(requests.at(-1).data, { notion: { action: 'lookup', link: databaseLink } });
+        await click(database);
+        await dialog.getByText('Disconnect', { exact: true }).waitFor();
+        assert.equal(selected, 'first');
+        await click('Done');
+        const edit = 'Mark Sketch it done in Notion';
+        respond = route => route.fulfill({ json: { reply: 'Updated Sketch it.', actions: [{ kind: 'create_project', text: 'Unexpected', index: 0 }],
+            sources: [{ url: 'https://app.notion.com/p/' + 'b'.repeat(32), title: 'Notion', start: 18, end: 18 }] } });
+        await send(edit);
+        await log.getByText('Open in Notion').waitFor();
+        assert.deepEqual(requests.at(-1).data.messages, [{ role: 'user', text: edit }]);
+        assert.deepEqual(Object.keys(requests.at(-1).data).sort(), ['messages', 'notionDate']);
+        assert.equal(await suggestion.count(), 0);
+        assert.equal((await latest()).seed, 'Museum');
+        respond = route => {
+            if (route.request().postDataJSON().notion.action === 'disconnect') connected = false;
+            return route.fulfill({ json: { connected, name: connected && database } });
+        };
+        await send('Manage Notion');
+        await click('Disconnect');
+        await dialog.getByText('Connect Notion', { exact: true }).waitFor();
+        assert.equal(connected, false);
+        await click('Done');
         await page.evaluate(() => window.garden.preparePrivateUser(null));
         await dialog.waitFor({ state: 'detached' });
         assert.deepEqual(errors, []);

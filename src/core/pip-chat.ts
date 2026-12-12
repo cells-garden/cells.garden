@@ -4,11 +4,13 @@ import type { GardenApp } from './app';
 import type { LayerName, ProjectData } from './model';
 import { directAction, pipContext, pipPlan, unavailableReason, type PipAction } from './pip-actions';
 import { PLANT_TYPES } from './assets';
+import { localDay } from './dates';
 import { boardLink, boardRequest, surpriseIdeas, uniqueTitles, validIdeas, type ProjectIdea } from './pip-board';
 import { calendarReply, localRequest } from './pip-commands';
 import { controlOption, controlRequest, findPlant, type PipOption } from './pip-controls';
 import { examplePrompts, exampleRequest, nextTitle } from './pip-examples';
 import { acceptFiles, checkFiles, prepareFiles } from './pip-files';
+import { notionPanel, notionRequest } from './pip-notion';
 import { fillPlant, operation, plantOperation, requestList, resolvePlant } from './pip-operations';
 import type { PipSource, PipTurn } from './pip-request';
 import { linkOnly, quickAnswer, webQuery } from './pip-tools';
@@ -57,6 +59,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     scope.hidden = label.hidden;
     scope.setText('Pip searches your gardens. Include this project for edits.');
     const examples = options.createEl('button', { type: 'button', text: 'Examples' });
+    const notion = ask?.notion ? options.createEl('button', { type: 'button', text: 'Notion' }) : undefined;
     const webSearch = ask ? options.createEl('button', { type: 'button', text: 'Search the web' }) : undefined;
     const clear = options.createEl('button', { type: 'button', text: 'Clear chat' });
     const files: File[] = [];
@@ -82,6 +85,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     let timer: number | undefined;
     let sentProject = false;
     let applying = false;
+    let dismissNotion: (() => void) | undefined;
     const current = () => host.isConnected && privateReady(app) && store === app.store
         && user === app.account?.userId && ask === app.askPip;
     const liveProject = () => {
@@ -97,6 +101,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         field.readOnly = busy;
         include.disabled = clear.disabled = picker.disabled = attach.disabled = busy;
         examples.disabled = busy || files.length > 0;
+        if (notion) notion.disabled = examples.disabled;
         if (webSearch) webSearch.disabled = examples.disabled;
         for (const remove of tray.querySelectorAll('button')) remove.disabled = busy;
         field.setCssStyles({ height: 'auto' });
@@ -176,6 +181,9 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     }
 
     function reset() {
+        dismissNotion?.();
+        dismissNotion = undefined;
+        composer.hidden = false;
         messages.length = 0;
         files.length = 0;
         tray.empty();
@@ -188,6 +196,13 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         if (signIn) signIn.hidden = true;
         stopPending();
         update();
+    }
+
+    function openNotion(notice?: string) {
+        if (!ask?.notion || pending || applying || !current()) return;
+        reset();
+        composer.hidden = true;
+        dismissNotion = notionPanel(results, ask.notion, () => { reset(); focus(); }, notice);
     }
 
     function showReply(answer: string, sources?: PipSource[]) {
@@ -205,7 +220,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                 const marker = /https?:\/\/|^\(?\[.+\]|^【|^\uE200/.test(token);
                 log.append(answer.slice(from, marker ? start : end), ' ');
                 log.createEl('a', {
-                    text: url.hostname.replace(/^www\./, ''),
+                    text: source.title === 'Notion' && /(^|\.)notion\.(com|so)$/.test(url.hostname) ? 'Open in Notion' : url.hostname.replace(/^www\./, ''),
                     attr: { href: url.href, title: source.title, target: '_blank', rel: 'noopener noreferrer' },
                 });
                 from = end;
@@ -485,6 +500,36 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
 
     async function send(suggested = false) {
         if (!current() || host.hidden || pending || applying || field.value.length > limit) return;
+        const text = field.value.trim();
+        if (ask?.notion && !files.length && notionRequest(text)) {
+            if (/^(?:\/?notion|(?:connect|manage|link|disconnect|set up) (?:my )?notion(?: database)?)$/i.test(text)) return openNotion();
+            if (suggested) return;
+            const controller = new AbortController();
+            pending = controller;
+            options.hidden = true;
+            choices.empty();
+            log.empty();
+            status.setText('Checking Notion…');
+            update();
+            timer = window.setTimeout(() => { stopPending(); status.setText('Check Notion before retrying.'); }, 65000);
+            try {
+                const reply = await ask({ messages: [{ role: 'user', text }], notionDate: localDay() }, controller.signal);
+                if (controller.signal.aborted || !current()) return;
+                field.value = '';
+                status.empty();
+                showReply(reply.reply, reply.sources);
+                if (reply.reply.includes('/notion')) choices.createEl('button', { type: 'button', text: 'Notion' }).onclick = () => openNotion();
+            } catch (error) {
+                if (current() && !controller.signal.aborted) status.setText(error instanceof Error ? error.message : 'Check Notion before retrying.');
+            } finally {
+                if (pending === controller) {
+                    window.clearTimeout(timer);
+                    pending = undefined;
+                    update();
+                }
+            }
+            return;
+        }
         const list = !suggested && !files.length && !linkOnly(field.value) && requestList(field.value);
         if (!list) return dispatch(suggested, false);
         let done = 0;
@@ -606,7 +651,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             const rows = app.visibleProjects.map(p => board.kind === 'summary'
                 ? localRequest('status', pipContext(p))?.reply : p.seed || p.name);
             showReply(board.kind === 'help'
-                ? 'I can plant projects, plan tasks, change settings and search the web. Type /web for a live lookup.'
+                ? 'I can plant projects, plan tasks, change settings and search the web. Type /web to search.' + (notion ? ' Type /notion to connect a database.' : '')
                 : rows.join('\n') || 'No projects.');
             if (board.kind === 'help') prompts(['Show examples', 'Make a plant']);
             field.value = '';
@@ -757,6 +802,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         focus();
     };
     clear.onclick = () => { reset(); focus(); };
+    if (notion) notion.onclick = () => openNotion();
     examples.onclick = () => {
         field.value = 'Show examples';
         void send();
@@ -795,7 +841,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     };
     update();
     return {
-        focus, status, stopPending, pickingFiles: () => picking,
+        focus, status, stopPending, openNotion, pickingFiles: () => picking,
         transcript(text: string) {
             if (!current()) return;
             field.value = text.trim();

@@ -7,6 +7,7 @@ import { PLANT_TYPES } from './assets';
 import { boardLink, boardRequest, surpriseIdeas, uniqueTitles, validIdeas, type ProjectIdea } from './pip-board';
 import { calendarReply, localRequest } from './pip-commands';
 import { controlOption, controlRequest, findPlant, type PipOption } from './pip-controls';
+import { examplePrompts, exampleRequest, nextTitle } from './pip-examples';
 import { acceptFiles, checkFiles, prepareFiles } from './pip-files';
 import type { PipSource, PipTurn } from './pip-request';
 import { quickAnswer, webQuery } from './pip-tools';
@@ -54,6 +55,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     const scope = options.createEl('small');
     scope.hidden = label.hidden;
     scope.setText('Pip searches your gardens. Include this project for edits.');
+    const examples = options.createEl('button', { type: 'button', text: 'Examples' });
     const webSearch = ask ? options.createEl('button', { type: 'button', text: 'Search the web' }) : undefined;
     const clear = options.createEl('button', { type: 'button', text: 'Clear chat' });
     const files: File[] = [];
@@ -93,7 +95,8 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         host.setAttribute('aria-busy', String(busy));
         field.readOnly = busy;
         include.disabled = clear.disabled = picker.disabled = attach.disabled = busy;
-        if (webSearch) webSearch.disabled = busy || files.length > 0;
+        examples.disabled = busy || files.length > 0;
+        if (webSearch) webSearch.disabled = examples.disabled;
         for (const remove of tray.querySelectorAll('button')) remove.disabled = busy;
         field.setCssStyles({ height: 'auto' });
         if (field.value) field.setCssStyles({ height: field.scrollHeight + 2 + 'px' });
@@ -316,7 +319,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     }
 
     function prompts(values: string[]) {
-        for (const value of values.slice(0, 2)) {
+        for (const value of values) {
             const button = choices.createEl('button', { type: 'button', text: value });
             button.onclick = () => {
                 if (!current() || pending || applying || !button.isConnected) return;
@@ -356,12 +359,12 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         field.value = '';
         const count = ideas.length;
         const caption = count === 1 ? 'Plant project' : 'Plant ' + count + ' projects';
-        for (const { title, task } of ideas) {
+        for (const { title, task, steps } of ideas) {
             if (!task) showReply(title);
             else {
                 const details = choices.createEl('details');
                 details.createEl('summary', { text: title });
-                details.createDiv({ text: task });
+                details.createDiv({ text: [task, ...steps ?? []].join('\n') });
             }
         }
         const plant = choices.createEl('button', { type: 'button', text: caption });
@@ -376,7 +379,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             plant.disabled = true;
             update();
             try {
-                const batch = ideas.map(({ title, task }) => {
+                const batch = ideas.map(({ title, task, steps }) => {
                     const plantType = PLANT_TYPES[Math.floor(Math.random() * PLANT_TYPES.length)];
                     const cell = (layer: LayerName, content: string) => [{
                         id: 'item_' + crypto.randomUUID(), content, isComplete: false,
@@ -387,7 +390,8 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                         hue: Math.floor(Math.random() * 360), standby: false,
                         seedImagePath: app.assetManager.assignRandomImage('seeds') || undefined,
                         roots: example ? cell('roots', 'Why this matters') : [],
-                        minerals: task ? cell('minerals', task) : example ? cell('minerals', 'My first step') : [],
+                        minerals: task ? [task, ...steps ?? []].flatMap(step => cell('minerals', step))
+                            : example ? cell('minerals', 'My first step') : [],
                         stem: example ? cell('stem', 'A step I’ve finished') : [],
                         flowers: example ? cell('flowers', 'A result to remember') : [],
                     };
@@ -417,7 +421,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             }
         };
         plant.onclick = create;
-        if (direct && (example || !store.key.includes('/garden/'))) return create();
+        if (direct && (example || ideas[0].steps || !store.key.includes('/garden/'))) return create();
         results.scrollTop = 0;
         update();
     }
@@ -437,6 +441,20 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         choices.empty();
         options.hidden = true;
         if (signIn) signIn.hidden = true;
+        const example = exampleRequest(text, attached);
+        if (example === 'examples') {
+            field.value = '';
+            prompts(examplePrompts);
+            results.scrollTop = 0;
+            update();
+            return;
+        }
+        const titles = () => app.gardenData.map(p => p.seed || p.name);
+        if (typeof example === 'object') {
+            if (app.requirePlantSignIn?.()) return close();
+            return preview([{ ...example, title: nextTitle(example.title, titles()) }], undefined, true);
+        }
+        const recipe = example === 'recipe';
         const instant = !attached && (calendarReply(text, app.visibleProjects) || quickAnswer(text));
         if (instant) {
             showReply(instant);
@@ -446,7 +464,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         }
         if (/^(?:\/web|search the web)$/i.test(text)) return status.setText('Type a search after /web.');
         if (attached && /^\/web\s/i.test(text)) return status.setText('Remove attachments to search the web.');
-        const web = !attached && !suggested && webQuery(text);
+        const web = !attached && !suggested && !recipe && webQuery(text);
         const controls = !attached && !web && controlRequest(text);
         if (controls) {
             if (controls.some(a => a.kind === 'create_garden' || a.kind === 'switch_garden') && !app.account) {
@@ -463,7 +481,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             if (!ask) return status.setText('That option isn’t available here.');
         }
         const direct = !attached && !web && directAction(text);
-        const parsed = direct || web ? undefined : boardRequest(text);
+        const parsed = recipe ? { kind: 'generate', count: 1 } as const : direct || web ? undefined : boardRequest(text);
         const board = !attached || parsed?.kind === 'generate' ? parsed : undefined;
         if (board?.kind === 'copy') return copyBoard();
         if (board?.kind === 'visit') {
@@ -489,26 +507,22 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             showReply(board.kind === 'help'
                 ? 'I can plant projects, plan tasks, change settings and search the web. Type /web for a live lookup.'
                 : rows.join('\n') || 'No projects.');
-            if (board.kind === 'help') prompts(['Make a plant', 'Show deadlines']);
+            if (board.kind === 'help') prompts(['Show examples', 'Make a plant']);
             field.value = '';
             update();
             return;
         }
         if (board && app.requirePlantSignIn?.()) return close();
         if (board?.kind === 'named' || board?.kind === 'new') {
-            let title = board.kind === 'named' ? board.title : 'New project';
+            const title = board.kind === 'named' ? board.title : nextTitle('New project', titles());
             const task = board.kind === 'named' ? board.task ?? '' : '';
-            if (board.kind === 'new') {
-                const existing = app.gardenData.map(p => p.seed || p.name);
-                for (let i = 2; !uniqueTitles([{ title, task }], existing); i++) title = 'New project ' + i;
-            }
             if (!title || title.length > 80 || task.length > 180 || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(title + task)) return status.setText('Use a short, single-line title and task.');
             return preview([{ title, task }], undefined, !suggested || board.kind === 'new', board.kind === 'new');
         }
         const count = board?.kind === 'generate' ? board.count
             : attached && (parsed?.kind === 'named' || parsed?.kind === 'new') ? 1 : undefined;
         if (count !== undefined && (count < 1 || count > 10)) return status.setText('Choose 1–10 projects.');
-        const local = attached || web || !target ? undefined : direct ? { actions: [direct], reply: undefined } : localRequest(text, pipContext(target));
+        const local = attached || web || recipe || !target ? undefined : direct ? { actions: [direct], reply: undefined } : localRequest(text, pipContext(target));
         if (local && target) {
             // Never append a local result, its question, or its confirmation to online turns.
             if (local.reply) {
@@ -549,6 +563,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                 messages: [...messages, question],
                 ...(attachments ? { attachments } : {}),
                 ...(count ? { projectCount: count } : {}),
+                ...(recipe ? { recipe: true } : {}),
                 ...(shared && target ? { project: pipContext(target) } : {}),
             }, controller.signal, text => {
                 if (pending === controller && current()) status.setText(text);
@@ -571,13 +586,16 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             if (web) {
                 showReply(answer.reply, answer.sources);
             } else if (count) {
-                if (!validIdeas(answer.projects, count)) return status.setText('Try a different brief.');
+                if (!validIdeas(answer.projects, count, recipe)) return status.setText('Try a different brief.');
                 const auto = count === 1 && !attached && !suggested;
                 if (auto) {
                     window.clearTimeout(timer);
                     pending = undefined;
                 }
-                await preview(answer.projects.map(p => ({ title: p.title.trim(), task: p.task.trim() })), reply, auto);
+                await preview(answer.projects.map(p => ({
+                    title: recipe ? nextTitle(p.title.trim(), titles()) : p.title.trim(), task: p.task.trim(),
+                    steps: p.steps?.map(step => step.trim()),
+                })), reply, auto);
             } else {
                 const idea = answer.actions.find(a => a?.kind === 'create_project' && a.index === 0 && typeof a.text === 'string');
                 if (idea && idea.text.trim() && idea.text.length <= 80 && !/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(idea.text)) {
@@ -612,6 +630,10 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         focus();
     };
     clear.onclick = () => { reset(); focus(); };
+    examples.onclick = () => {
+        field.value = 'Show examples';
+        void send();
+    };
     if (webSearch) webSearch.onclick = () => {
         options.hidden = true;
         field.value = '/web ';

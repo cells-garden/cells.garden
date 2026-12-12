@@ -7,7 +7,7 @@ import { encodeFile, partSize, type PipFile } from './pip-files';
 export type PipTurn = { role: 'user' | 'model'; text: string };
 export type PipSource = { url: string; title: string; start: number; end: number };
 export type AskPip = (
-    input: { messages: PipTurn[]; attachments?: PipFile[]; projectCount?: number; project?: ReturnType<typeof pipContext>; web?: true },
+    input: { messages: PipTurn[]; attachments?: PipFile[]; projectCount?: number; recipe?: true; project?: ReturnType<typeof pipContext>; web?: true },
     signal: AbortSignal,
     progress?: (text: string) => void,
 ) => Promise<{ reply: string; actions: PipAction[]; projects?: ProjectIdea[]; choices?: string[]; sources?: PipSource[] }>;

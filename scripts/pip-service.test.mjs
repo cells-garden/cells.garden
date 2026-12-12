@@ -96,6 +96,25 @@ test('project generation is exact, bounded and cannot smuggle another action', a
     ]) await checkFailure(await service(request(data)), [502]);
 });
 
+test('a dinner recipe supplies ingredients and only bounded, plain cooking steps', async () => {
+    const data = { ...question, projectCount: 1, recipe: true };
+    const dish = { title: 'Toast', task: 'Gather bread and butter.', steps: ['Toast bread.', 'Spread butter.'] };
+    let output = { projects: [dish] };
+    const { service, calls } = fixture({ generate: () => candidate([], output) });
+    assert.deepEqual((await (await service(request(data))).json()).projects, [dish]);
+    const payload = JSON.parse(calls.at(-1).body);
+    assert.deepEqual(payload.text.format.schema.properties.projects.items.required, ['title', 'task', 'steps']);
+    assert.match(payload.instructions, /dietary/);
+    for (const bad of [{ ...question, recipe: true }, { ...data, projectCount: 2 }, { ...data, recipe: 'yes' }]) {
+        await checkFailure(await service(request(bad)), [400]);
+    }
+    await checkFailure(await service(request({ ...question, projectCount: 1 })), [502]);
+    for (const steps of [undefined, ['One'], ['One', 'Two\nThree'], Array(10).fill('Step'), ['One', action('rest')]]) {
+        output = { projects: [{ ...dish, steps }] };
+        await checkFailure(await service(request(data)), [502]);
+    }
+});
+
 test('a question returns the reply and keeps the two sets of credentials separate', async () => {
     const { service, calls } = fixture();
     const response = await service(request());
@@ -168,6 +187,14 @@ test('live search is isolated to one question and only completed searches with s
     result.output = [message];
     await checkFailure(await service(request(query)), [502]);
     result.output = [search, message, { type: 'function_call' }];
+    await checkFailure(await service(request(query)), [502]);
+    const interim = { ...message, phase: 'commentary' };
+    const failed = { ...search, status: 'failed' };
+    result.output = [interim, failed, search, { ...message, phase: 'final_answer' }];
+    assert.equal((await (await service(request(query))).json()).reply, text);
+    result.output = [failed, message];
+    await checkFailure(await service(request(query)), [502]);
+    result.output = [search, interim];
     await checkFailure(await service(request(query)), [502]);
     result.output = [search, message];
     message.content[0].annotations = [];

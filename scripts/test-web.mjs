@@ -737,9 +737,17 @@ async function scenario(browser, errors) {
         `desktop garden opened with the horizon misplaced: ${desktopGround}`);
     // A flattened backdrop can still have the correct native size while painting a rectangle across the sky.
     for (const layer of ['cloud', 'mountains', 'bg']) {
-        const coverage = await page.locator(`.garden-${layer}-layer`).evaluate(async el => {
+        // A redraw can detach a locator between resolution and evaluation.
+        // Read the URL from a mounted layer in the same frame we find it.
+        const background = await page.waitForFunction(name => {
+            const el = document.querySelector(`.garden-container > .garden-split-container .garden-${name}-layer`);
+            if (!el) return false;
+            const value = getComputedStyle(el).backgroundImage;
+            return value.startsWith('url("') && value.endsWith('")') && value;
+        }, layer, { timeout: 5000 });
+        const coverage = await background.evaluate(async value => {
             const image = new Image();
-            image.src = JSON.parse(getComputedStyle(el).backgroundImage.slice(4, -1));
+            image.src = JSON.parse(value.slice(4, -1));
             await image.decode();
             const canvas = document.createElement('canvas');
             canvas.width = image.naturalWidth;
@@ -751,6 +759,7 @@ async function scenario(browser, errors) {
             for (let i = 3; i < data.length; i += 4) if (data[i] > 0) visible++;
             return visible / (canvas.width * canvas.height);
         });
+        await background.dispose();
         assert(coverage > 0 && coverage < 1, `the ${layer} sprite needs both artwork and transparent sky`);
     }
     // Pan view is for fingers: a mouse pans the garden in place.

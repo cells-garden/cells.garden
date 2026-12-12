@@ -7,7 +7,7 @@ import type { GardenCommand } from './pip-operations';
 export type PipOption = { label: string; apply: () => string | Promise<string>; opensView?: boolean; swatch?: string[]; items?: string[] };
 export type PipTools = {
     menu: () => Promise<MenuItem[]>;
-    newGarden: (user: string, name: string) => Promise<void>;
+    newGarden: (user: string, name: string, open?: boolean) => Promise<void>;
     gardenName: () => string;
     manage?: (command: GardenCommand, current: () => boolean) => Promise<string>;
     appearance?: (value: string) => PipOption | undefined;
@@ -91,7 +91,7 @@ function skySelection(value: string) {
     };
 }
 
-export function controlOption(app: GardenApp, command: PipAction, current: () => boolean): PipOption | undefined {
+export function controlOption(app: GardenApp, command: PipAction, current: () => boolean, series = false): PipOption | undefined {
     if (!command || command.index !== 0 || typeof command.text !== 'string' || command.text.length > 100 ||
         /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(command.text)) return;
     const tools = app.pipTools;
@@ -146,7 +146,7 @@ export function controlOption(app: GardenApp, command: PipAction, current: () =>
                 const items = (await menu()).find(i => i.label === 'Gardens')?.group;
                 if (!items?.some(i => i.label === 'New garden space' && !i.disabled && i.onClick)) throw new Error('Garden creation is unavailable.');
                 if (items.some(i => key(i.label) === name)) throw new Error('This garden already exists.');
-                await tools.newGarden(user, value);
+                await tools.newGarden(user, value, !series);
             });
             break;
         case 'switch_garden':

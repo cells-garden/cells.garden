@@ -541,10 +541,10 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         if (offline && app.store === offline && reconnect) void syncNow();
     }, { signal: embedded.signal });
 
-    const newGarden = async (uid: string, name: string) => {
+    const newGarden = async (uid: string, name: string, open = true) => {
         if (uid !== currentUser || uid !== app.account?.userId) throw new Error('Sign in to create a garden.');
         const space = await createSpace(supabase, uid, name);
-        if (uid === currentUser) await openGarden(uid, space);
+        if (open && uid === currentUser) await openGarden(uid, space);
     };
     const updateGardenLabel = (uid: string, id: string, name: string) => {
         if (currentUser !== uid || (shared?.id ?? ownId) !== id) return;

@@ -497,7 +497,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             }
             done++;
         }
-        if (current()) status.prepend(done + ' done. ');
+        if (current() && done > 1) status.prepend(done + ' done. ');
     }
 
     async function dispatch(suggested: boolean, series: boolean) {
@@ -569,8 +569,8 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                 else app.requirePlantSignIn?.();
                 return close();
             }
-            if (series && controls.length === 1 && controls[0].kind.startsWith('set_')) {
-                const plan = controlOption(app, controls[0], current);
+            if (series && controls.length === 1 && (controls[0].kind.startsWith('set_') || controls[0].kind === 'create_garden')) {
+                const plan = controlOption(app, controls[0], current, true);
                 if (plan) return run([plan]);
             }
             suggest(target, controls, 'local');
@@ -623,6 +623,13 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         const count = board?.kind === 'generate' ? board.count
             : attached && (parsed?.kind === 'named' || parsed?.kind === 'new') ? 1 : undefined;
         if (count !== undefined && (count < 1 || count > 10)) return status.setText('Choose 1–10 projects.');
+        if (!target && !attached && !web && !suggested && !recipe) {
+            const tasks = localRequest(text, { name: '', tasks: [], roots: [], flowers: [], finished: [] })?.actions;
+            if (tasks?.length && tasks.every(a => a.kind === 'add_task')) {
+                if (app.requirePlantSignIn?.()) return close();
+                return preview([{ title: nextTitle('New project', titles()), minerals: tasks.map(a => a.text) }], { direct: true });
+            }
+        }
         const local = attached || web || recipe || !target ? undefined : direct ? { actions: [direct], reply: undefined } : localRequest(text, pipContext(target));
         if (local && target) {
             // Never append a local result, its question, or its confirmation to online turns.

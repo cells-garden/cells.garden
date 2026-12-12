@@ -1,5 +1,6 @@
 import { fileInputs, releaseFiles, uploadPart, validFiles } from './pip-files.mjs';
 import { notionSite, readNotionSite } from './pip-notion.mjs';
+import { pageKey, redirectedSource } from './pip-page.mjs';
 
 // The service can only propose actions. The garden checks their targets again at confirmation.
 const controls = ['set_theme', 'set_accent', 'set_sky', 'set_fireflies', 'create_garden', 'switch_garden',
@@ -351,13 +352,12 @@ export function createPipService(config, transport = fetch) {
                 if (!input.recipe && !input.page) return answer(200, found);
                 sources = found.sources;
                 if (input.page) {
-                    const pageKey = link => {
-                        const url = new URL(link);
-                        return url.hostname.replace(/^www\./, '') + url.pathname.replace(/\/$/, '');
-                    };
-                    const key = pageKey(input.messages[0].text);
-                    sources = sources.filter(s => pageKey(s.url) === key);
-                    if (!sources.length) return answer(200, { reply: 'I couldn’t verify the linked page.', actions: [] });
+                    const url = input.messages[0].text;
+                    const key = pageKey(url);
+                    const source = sources.find(s => pageKey(s.url) === key)
+                        ?? await redirectedSource(url, sources, signal).catch(() => undefined);
+                    if (!source) return answer(200, { reply: 'I couldn’t verify the linked page.', actions: [] });
+                    sources = [source];
                 }
                 part = await generate({ ...input, web: false, reference: found.reply }, config, transport, signal);
                 if (part instanceof Response) return part;

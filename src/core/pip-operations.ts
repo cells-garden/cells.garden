@@ -25,11 +25,25 @@ export function requestList(message: string) {
         .map(s => s.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, '')).filter(Boolean);
     if (commands.length < 2) return;
     if (!commands.every(command => /^(?:add|make|create|rename|change|set|switch|move|transfer|delete|remove|complete|highlight|prioritize|reopen|schedule|plant|grow|plan|pack|study|pancakes?|tall|full|lag|slett|flytt|planlegg|pannekake\w*|https?:\/\/)\b/i.test(command))) return;
-    return commands;
+    const grouped: string[] = [];
+    for (let i = 0; i < commands.length; i++) {
+        const add = /^add (?:a )?task(?:\s*:\s*|\s+)(.+)$/i;
+        const first = add.exec(commands[i]);
+        if (!first) {
+            grouped.push(commands[i]);
+            continue;
+        }
+        const tasks = [first[1]];
+        while (i + 1 < commands.length && add.test(commands[i + 1])) tasks.push(add.exec(commands[++i])![1]);
+        grouped.push(tasks.length === 1 ? commands[i] : 'Add tasks:\n- ' + tasks.join('\n- '));
+    }
+    return grouped;
 }
 
 export function operation(message: string): PlantCommand | GardenCommand | undefined {
-    const text = message.trim().replace(/^(?:(?:hey )?pip[, ]+)?(?:(?:can|could|would|will) you |kan du )?(?:please )?/i, '')
+    const request = message.trim().replace(/^(?:hey )?pip[, ]+/i, '');
+    const text = (/^(?:(?:can|could|would|will) you |kan du )/i.test(request) ? request.replace(/\?$/, '') : request)
+        .replace(/^(?:(?:can|could|would|will) you |kan du )?(?:please )?/i, '')
         .replace(/[.!]+$/, '').trim();
     if (/[?\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(text)) return;
     const rename = /^(?:rename|change (?:the )?name of|changename of|endre (?:namn|navn) på|gi nytt navn til) (?:(?:the|this|current|my) )?(?:garden|hagen?)(?: (.+?))? (?:to|til) (.+)$/i.exec(text)

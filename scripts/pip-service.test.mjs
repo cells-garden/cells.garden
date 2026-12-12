@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before, mock } from 'node:test';
 import { createPipService } from '../server/pip-service.mjs';
+import { pageKey, redirectedSource } from '../server/pip-page.mjs';
 
 const config = {
     endpoint: 'https://example.test/v1/responses',
@@ -201,6 +202,15 @@ test('live search is isolated to one question and only completed searches with s
     const uncited = await (await service(request(query))).json();
     assert.deepEqual(uncited.actions, []);
     assert.doesNotMatch(uncited.reply, /Opens at ten/);
+});
+
+test('page matching keeps distinct content separate and only public HTTPS links qualify for redirect checks', async () => {
+    assert.equal(pageKey('https://www.example.org/p/?utm_source=example#title'), pageKey('https://example.org/p'));
+    assert.notEqual(pageKey('https://example.org/watch?v=1'), pageKey('https://example.org/watch?v=2'));
+    const signal = new AbortController().signal;
+    for (const url of ['http://example.org/p', 'https://user:secret@example.org/', 'https://example.org:8443/', 'https://127.0.0.1/']) {
+        assert.equal(await redirectedSource(url, [], signal), undefined);
+    }
 });
 
 test('a public Notion link reads the page once without credentials, subpages or garden context', async () => {

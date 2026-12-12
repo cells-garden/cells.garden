@@ -2364,12 +2364,23 @@ async function scenario(browser, errors) {
     assert(bodyAbove[3] > 0 && bodyAbove[1] + bodyAbove[3] <= beforePin[1], 'the note opens above its title');
     const [gx, gy] = await center('.garden-pin-remove');
     const still = await camera();
+    const followsFinger = async (dx, dy) => {
+        const head = await pinFrame(mpage, '.is-dragging .garden-pin-head');
+        const note = await pinFrame(mpage, '.is-dragging .garden-pin-body');
+        samePoint(head, [beforePin[0] + dx, beforePin[1] + dy, beforePin[2], beforePin[3]], 'the actual title follows the finger before release');
+        samePoint(note, [bodyAbove[0] + dx, bodyAbove[1] + dy, bodyAbove[2], bodyAbove[3]], 'the open note follows the title during a drag');
+        assert(await mpage.locator('.is-dragging .garden-pin').evaluate(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })),
+            'the dragged card stays visible while the source holds the pointer');
+    };
     await touch('touchStart', gx, gy);
     await touch('touchMove', gx + 12, gy - 60);
+    await followsFinger(12, -60);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     assert.deepEqual(await pinFrame(mpage), beforePin, 'canceling a drag restores its original position');
     await touch('touchStart', gx, gy);
     await touch('touchMove', gx + 20, gy - 80);
+    await followsFinger(20, -80);
+    await shot(mpage, '04g-mobile-drag.png');
     await touch('touchEnd', gx + 20, gy - 80);
     const droppedFrame = await pinFrame(mpage);
     samePoint(droppedFrame.slice(0, 2), [beforePin[0] + 20, beforePin[1] - 80], 'the rounded grip moves the panel');

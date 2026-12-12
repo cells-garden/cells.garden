@@ -127,7 +127,12 @@ export async function checkPinStacks(page, shot) {
     const body = await lower.locator('.garden-pin-body').boundingBox();
     const above = await middle.locator('.garden-pin-body').boundingBox();
     near(above.y + above.height, lastTitle.y);
-    await drag(middle, first.x + 3, body.y + body.height + lastTitle.y - above.y + 3);
+    await drag(middle, first.x + 3, body.y + body.height + lastTitle.y - above.y + 3, async preview => {
+        const paper = await preview.locator('.garden-pin-body').boundingBox();
+        near(paper.x, body.x);
+        near(paper.y, body.y + body.height + 2);
+        near(paper.width, body.width);
+    });
     assert.equal(await stacks.count(), 1);
     await joined(lower, middle);
     near((await lower.boundingBox()).y, first.y);

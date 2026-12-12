@@ -314,7 +314,11 @@ export class PinnedNotes {
                     moving = layer.createDiv('garden-pin-stack is-dragging');
                     moving.setAttribute('aria-hidden', 'true');
                     moving.inert = true;
-                    moving.appendChild(card.cloneNode(true));
+                    const copy = card.cloneNode(true) as HTMLElement;
+                    // A loose frame carries its own camera transform. The
+                    // drag stack now supplies both position and scale.
+                    copy.style.removeProperty('transform');
+                    moving.appendChild(copy);
                     card.addClass('is-moving');
                 }
                 // Always test the raw pointer position, so moving away from a

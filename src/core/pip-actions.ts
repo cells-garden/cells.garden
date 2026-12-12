@@ -7,6 +7,7 @@ import { cleanTag, hasTag, setTag } from './tags';
 import { pressFlower } from './logbook';
 import type { LayerItem, ProjectData } from './model';
 import { privateReady } from './private-garden';
+import { announceAssignments, prepareAssignments, taskOwner } from './pip-assign';
 
 export type PipAction = {
     kind: 'add_task' | 'add_root' | 'add_flower' | 'complete_task' | 'prioritize_task' | 'reopen_task'
@@ -227,16 +228,24 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
                 if (!text) break;
                 const zone = kind === 'add_task' ? 'minerals' : kind === 'add_root' ? 'roots' : 'flowers';
                 const noun = kind === 'add_task' ? 'task' : kind === 'add_root' ? 'root' : 'flower';
-                const titles = batch ? actions.map(a => a.text.trim()) : [text];
+                const requests = batch ? actions.map(a => a.text.trim()) : [text];
+                const assigned = requests.map(title => shared === 'local' && zone === 'minerals' ? taskOwner(title) : undefined);
+                const titles = requests.map((title, i) => assigned[i]?.title ?? title);
                 if (new Set(titles.map(normalized)).size !== titles.length) return [];
                 const label = batch ? titles.length + ' tasks' : noun + ' “' + text + '”';
-                offer('Add ' + label + ' to ' + projectTitle + audience, live => {
-                    live[zone].unshift(...titles.map(content => ({
+                const available = (live: ProjectData) => titles.every(title => !containsTitle(live[zone], title) && (zone !== 'minerals' || !containsTitle(finished(live), title)));
+                offer('Add ' + label + ' to ' + projectTitle + audience, async live => {
+                    const cells = titles.map(content => ({
                         id: 'item_' + crypto.randomUUID(), content, isComplete: zone === 'flowers',
                         imagePath: app.assetManager.assignRandomImage(zone, live.plantType) || undefined,
-                    })));
-                    return save(batch ? 'Added ' + titles.length + ' tasks.' : 'Added the ' + noun + '.');
-                }, live => titles.every(title => !containsTitle(live[zone], title) && (zone !== 'minerals' || !containsTitle(finished(live), title))));
+                    }));
+                    if (zone === 'minerals') await prepareAssignments(app, live, cells, assigned.map(info => info?.person));
+                    if (current() !== live || !available(live)) throw new Error(stale);
+                    live[zone].unshift(...cells);
+                    const result = await save(batch ? 'Added ' + titles.length + ' tasks.' : 'Added the ' + noun + '.');
+                    if (zone === 'minerals') announceAssignments(app, live, cells);
+                    return result;
+                }, available);
                 if (batch) {
                     if (plan[0]) plan[0].items = titles;
                     return plan;
@@ -263,6 +272,7 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
                     if (!item) throw new Error(stale);
                     item.imagePath = app.assetManager.assignRandomImage('minerals', live.plantType) || undefined;
                     item.isComplete = false;
+                    if (account && !item.assignees?.length) item.assignees = [account.userId];
                     live.stem.splice(live.stem.indexOf(item), 1);
                     live.minerals.unshift(item);
                     return save('Task reopened.');

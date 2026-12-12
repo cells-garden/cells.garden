@@ -29,7 +29,7 @@ export interface Account {
     /** Everyone who can see the cells of `project` in the open garden, you first; null until first asked. */
     peopleFor(project: ProjectData): Person[] | null;
     /** The same, asked of the server when the answer is more than a minute old. */
-    loadPeopleFor(project: ProjectData): Promise<Person[]>;
+    loadPeopleFor(project: ProjectData, fresh?: boolean): Promise<Person[]>;
     /** An assignment was saved: tell the people just added. Quiet when that fails. */
     assigned(project: ProjectData, item: LayerItem, added: string[]): void;
 }
@@ -563,7 +563,7 @@ export class GardenApp {
             this.queued = null;
             // Read the garden when this save runs, not when it was queued: a merge that
             // landed in between is then part of what gets written.
-            if (EXTRAS) stampActivity(this.activity, this.gardenData, this.updatedAt);
+            if (EXTRAS) stampActivity(this.activity, this.gardenData, this.updatedAt, this.account?.userId);
             const garden = snapshot(this.toGarden());
             if (EXTRAS) this.activity = garden.projects;
             if (mirror) {

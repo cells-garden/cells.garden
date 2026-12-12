@@ -153,7 +153,7 @@ test('unshared, malformed and out-of-range references cannot become operations',
 
 test('new cells need individual confirmation and current art, with no inherited metadata', async () => {
     const { project, plan, state, other } = setup();
-    state.account = { userId: 'owner' };
+    state.account = { userId: 'owner', loadPeopleFor: async () => [] } as typeof state.account;
     const snapshot = structuredClone(state.gardenData);
     const input = [action('add_task', 0, 'Revise'), action('add_root', 0, 'Together'), action('add_flower', 0, 'Print')];
     const buttons = plan(input, false);
@@ -171,6 +171,7 @@ test('new cells need individual confirmation and current art, with no inherited 
     const added = [project.minerals[0], project.roots[0], project.flowers[0]];
     assert.deepEqual(added.map(item => item.content), ['Revise', 'Together', 'Print']);
     assert.deepEqual(added.map(item => item.isComplete), [false, false, true]);
+    assert.deepEqual(added.map(item => item.assignees), [['owner'], undefined, undefined]);
     assert.deepEqual(added.map(item => item.imagePath), ['plant_1/minerals', 'plant_1/roots', 'plant_1/flowers']);
     assert.equal(new Set(added.map(item => item.id)).size, 3);
     assert.doesNotMatch(JSON.stringify(added), /secret/);

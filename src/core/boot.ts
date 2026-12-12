@@ -252,7 +252,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             const gardenId = shared?.id ?? ownId;
             return gardenId ? directory.cached(gardenId, project.sharedPlantId ?? null) : null;
         },
-        loadPeopleFor: async (project) => directory.load(await openGardenRow(uid), project.sharedPlantId ?? null),
+        loadPeopleFor: async (project, fresh) => directory.load(await openGardenRow(uid), project.sharedPlantId ?? null, fresh),
         assigned: (project, item, added) => {
             void openGardenRow(uid).then(async (gardenId) => {
                 if (project.sharedPlantId) await plants?.flush(project.sharedPlantId);

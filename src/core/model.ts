@@ -9,6 +9,7 @@ export interface GardenDates {
 
 export interface LayerItem extends GardenDates {
     completedAt?: string;
+    completedBy?: string;
     id: string;
     content: string;
     /** Bold text ranges, in UTF-16 offsets with an exclusive end. Independent of plant highlighting. */

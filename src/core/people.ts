@@ -131,14 +131,14 @@ export class People {
     }
 
     /** The same, asked of the server when it was not asked in the last minute. */
-    async load(gardenId: string | null, plantId: string | null): Promise<Person[]> {
-        await Promise.all(keysOf(gardenId, plantId).map(key => this.ask(key)));
+    async load(gardenId: string | null, plantId: string | null, fresh = false): Promise<Person[]> {
+        await Promise.all(keysOf(gardenId, plantId).map(key => this.ask(key, fresh)));
         return this.cached(gardenId, plantId) ?? [this.me()];
     }
 
-    private ask(key: string): Promise<string[]> {
+    private ask(key: string, fresh: boolean): Promise<string[]> {
         const hit = this.seeing.get(key);
-        if (hit && Date.now() - hit.at <= SEEING_MS) return Promise.resolve(hit.ids);
+        if (!fresh && hit && Date.now() - hit.at <= SEEING_MS) return Promise.resolve(hit.ids);
         const running = this.asking.get(key);
         if (running) return running;
         const id = key.slice(2);

@@ -43,7 +43,7 @@ export function activityText(item: GardenDates & { completedAt?: string }) {
 
 const layers = ['minerals', 'stem', 'roots', 'flowers'] as const;
 
-export function stampActivity(previous: ProjectData[], projects: ProjectData[], at: string) {
+export function stampActivity(previous: ProjectData[], projects: ProjectData[], at: string, userId?: string) {
     const plants = new Map(previous.map(p => [p.id, p]));
     const cells = new Map<string, { item: LayerItem; layer: string; project: string }>();
     for (const p of previous) {
@@ -61,7 +61,11 @@ export function stampActivity(previous: ProjectData[], projects: ProjectData[], 
                 if (!old) item.createdAt ??= at;
                 const done = layer === 'stem' || item.isComplete;
                 if (done && (!old || (old.layer !== 'stem' && !old.item.isComplete))) item.completedAt ??= at;
-                if (!done) delete item.completedAt;
+                if (userId && old?.layer === 'minerals' && !old.item.isComplete && layer === 'stem') item.completedBy = userId;
+                if (!done) {
+                    delete item.completedAt;
+                    delete item.completedBy;
+                }
                 item.updatedAt = at;
             }
         }

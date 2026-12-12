@@ -21,10 +21,10 @@ const layers: Record<string, LayerName | 'plant'> = {
 export function requestList(message: string) {
     const text = message.trim();
     if (/^(?:add tasks|tasks|add these tasks|legg til oppgaver|legg til oppgåver)\s*:/i.test(text)) return;
-    const commands = text.split(/\s*(?:\r?\n|;\s+|,?\s+(?:(?:and |og )?then|deretter|og så)\s+|,?\s+(?:and|og)\s+(?=(?:add|rename|change|set|make|create|move|delete|complete|highlight|plan|lag|flytt|slett)\b))\s*/i)
+    const commands = text.split(/\s*(?:\r?\n|;\s+|,?\s+(?:(?:and |og )?then|deretter|og så)\s+|,?\s+(?:and|og)\s+(?=(?:add|assign(?! it to)|reassign|unassign|tildel(?! den til)|rename|change|set|make|create|move|delete|complete|highlight|plan|lag|flytt|slett)\b))\s*/i)
         .map(s => s.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, '')).filter(Boolean);
     if (commands.length < 2) return;
-    if (!commands.every(command => /^(?:add|make|create|rename|change|set|switch|move|transfer|delete|remove|complete|highlight|prioritize|reopen|schedule|plant|grow|plan|pack|study|pancakes?|tall|full|lag|slett|flytt|planlegg|pannekake\w*|https?:\/\/)\b/i.test(command))) return;
+    if (!commands.every(command => /^(?:add|assign|reassign|unassign|split|distribute|tildel|fordel|make|create|rename|change|set|switch|move|transfer|delete|remove|complete|highlight|prioritize|reopen|schedule|plant|grow|plan|pack|study|pancakes?|tall|full|lag|slett|flytt|planlegg|pannekake\w*|https?:\/\/)\b/i.test(command))) return;
     const grouped: string[] = [];
     for (let i = 0; i < commands.length; i++) {
         const add = /^add (?:a )?task(?:\s*:\s*|\s+)(.+)$/i;

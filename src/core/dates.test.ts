@@ -37,13 +37,19 @@ test('edits do not date old projects retroactively or change untouched cells', (
     assert.equal(p.minerals[1].createdAt, first.toISOString());
     const before = structuredClone(p);
     p.stem.push(p.minerals.pop()!);
-    stampActivity([before], [p], second.toISOString());
+    stampActivity([before], [p], second.toISOString(), 'jo');
     assert.equal(p.stem[0].createdAt, first.toISOString());
     assert.equal(p.stem[0].completedAt, second.toISOString());
+    assert.equal(p.stem[0].completedBy, 'jo');
+    const imported = structuredClone(p);
+    delete imported.stem[0].completedBy;
+    stampActivity([], [imported], second.toISOString(), 'sam');
+    assert.equal(imported.stem[0].completedBy, undefined);
     const completed = structuredClone(p);
     p.minerals.push(p.stem.pop()!);
     stampActivity([completed], [p], second.toISOString());
     assert.equal(p.minerals[1].completedAt, undefined);
+    assert.equal(p.minerals[1].completedBy, undefined);
 });
 
 test('project and task dates survive Markdown export and import', () => {

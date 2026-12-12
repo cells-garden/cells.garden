@@ -4728,14 +4728,13 @@ export class GardenView extends View {
      * The Assign row of a cell's menu: everyone who can see the cell, each a
      * row that assigns them to the whole selection, or takes them off it again.
      * Saved at once, and the people just added are told. A build without
-     * accounts has no row; when nobody else can see the cell, the row says so.
+     * accounts has no row.
      */
     private assignMenuItem(project: ProjectData, itemIds: string[]): MenuItem | null {
         if (!this.app.accounts) return null;
         const account = this.app.account;
         if (!account) return { label: 'Assign', sub: 'Sign in to assign', disabled: true };
         const known = account.peopleFor(project);
-        if (known && known.length < 2) return { label: 'Assign', sub: 'Share to assign', disabled: true };
         const one = itemIds.length === 1 ? this.liveItem(itemIds[0]) : null;
         const count = one ? assigneesOf(one).length : 0;
         return {
@@ -4772,7 +4771,6 @@ export class GardenView extends View {
             const key = people.map(p => `${p.id}:${p.name}:${p.avatar}`).join('|');
             if (key === shown) return;
             shown = key;
-            if (people.length < 2) return note('Share this garden or plant to assign.');
             panel.empty();
             for (const person of people) {
                 const row = menuRow(

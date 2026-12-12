@@ -25,6 +25,7 @@ import { chromium } from 'playwright';
 import { collectChangelog } from './changelog.mjs';
 import { checkPinStacks } from './test-pins.mjs';
 import { checkAppearance } from './test-appearance.mjs';
+import { checkEmail } from './test-email.mjs';
 import { checkAndRecycleTutorial, TUTORIAL_CELL_COUNT } from './test-tutorial.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -3299,6 +3300,7 @@ try {
     ensureBuild();
     preview = await startPreview();
     browser = await chromium.launch();
+    await checkEmail(browser, BASE, shot);
     const unmarkedContext = changelogSeenByDefault(browser);
     await legacyTutorialScenario(browser, errors);
     await routeScenario(browser, errors);

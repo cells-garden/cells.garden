@@ -24,3 +24,6 @@ dist-figma-publisher/
 
 # Local artwork candidates and source comparisons, never deployed
 .design-staging/
+
+# Supabase CLI project link and version checks
+supabase/.temp/

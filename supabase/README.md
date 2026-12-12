@@ -1,13 +1,13 @@
 # Supabase (M1)
 
-Free tier. Auth by email and password (an emailed link is the fallback), one row per garden in `gardens.data` (jsonb), RLS `user_id = auth.uid()`.
+Free tier. Sign in with Google or a one-time email link or code. Existing password accounts still work. Each garden has a row in `gardens.data` (jsonb) protected by row-level security.
 
 ## Set up
 
 1. Create a project at supabase.com.
 2. SQL editor → run every file in `migrations/` in order. Each one is re-runnable.
 3. Authentication → URL configuration: **Site URL** `https://cells.garden/`; **Redirect URLs** `https://cells.garden/**`, `https://dev.cells.garden/**` the Chrome Web Store build's `chrome-extension://cighiofbnmdgppphnofkgfoneldalbbf/newtab.html`, Obsidian's `obsidian://cells-garden`, and `http://localhost:5173/**` and `5174` for development. **Google** is on under Sign In / Providers, with the OAuth client of the Google Cloud project `cells-garden` (consent screen in production, basic scopes only); its secret lives only in the Supabase dashboard. Magic links land on `/` and the client picks the session out of the URL.
-4. Authentication → Email: keep **"Confirm email" ON**. Do not disable it. New accounts are created only through Google or the emailed link/OTP so the person proves control of the identity before the account can hold garden data. Existing accounts that already have a password can still use password sign-in. The "Magic Link" template needs `{{ .Token }}` for the 6-digit code to work. The hosted free-tier mailer is rate-limited, so use Google for the normal no-email path or configure custom SMTP before relying on email at scale.
+4. In Authentication → Email keep **Confirm email on**. New accounts must prove control of their address through Google or the email link or code. Set up both [email templates](#sign-in-email) below.
 5. Give the web build the two public values (never the secret key):
 
    | Vercel env var             | Supabase → Project settings → API |
@@ -20,6 +20,16 @@ Free tier. Auth by email and password (an emailed link is the fallback), one row
    For local sign-in, also add `http://localhost:5173` to the Redirect URLs.
 
 Without these two values the app builds and runs exactly as M0: localStorage only, no sign-in button.
+
+## Sign-in email
+
+The [Magic link and Confirm sign up templates](https://supabase.com/docs/guides/auth/auth-email-passwordless) both use [sign-in.html](templates/sign-in.html). Returning users get **Sign in to cells.garden**. New users get **Confirm your email for cells.garden**. Keep the link (`{{ .ConfirmationURL }}`) and selectable code (`{{ .Token }}`) together. Never put either in the subject, preview text or image URL. The code works where the request began, even if a different device or browser opens the inbox.
+
+1. Run `npm run build:web` and `npm run test:web`. The mail test checks the original forest bytes, the button and code, and mobile layouts with images enabled and blocked. Deploy the site before changing hosted templates so `https://cells.garden/mail/forest.png` is available.
+2. With the Supabase CLI signed in, run `npx supabase@3.6.0 config diff --remote=<project-ref>` from the repository root. Check that the only changes are the two subjects and bodies in [config.toml](config.toml).
+3. Use `npx supabase@3.6.0 config push --remote=<project-ref>` and check the diff again. A website deployment alone leaves hosted email settings unchanged. The same subjects and HTML can be pasted in Authentication → Emails.
+
+Supabase's [built-in sender](https://supabase.com/docs/guides/auth/auth-smtp) restricts delivery to team addresses and has low rate limits. Configure a verified custom sender in the dashboard for public email delivery. Keep its credentials outside this repository.
 
 ## Migrations
 

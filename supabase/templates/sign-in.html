@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="supported-color-schemes" content="light dark">
+  <title>Sign in to cells.garden</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .garden-bg { background-color: #101a18 !important; }
+      .garden-card { background-color: #192924 !important; border-color: #344a40 !important; }
+      .garden-leaf { color: #b7dda1 !important; }
+      .garden-text { color: #f3f5e9 !important; }
+      .garden-muted { color: #bccbc1 !important; }
+      .garden-cta { color: #13251b !important; background-color: #b7dda1 !important; }
+      .garden-code { color: #f3f5e9 !important; background-color: #101a18 !important; border-color: #405c4d !important; }
+    }
+    @media screen and (max-width: 380px) {
+      .garden-pad { padding: 20px 16px !important; }
+      .garden-code { font-size: 22px !important; letter-spacing: 3px !important; }
+    }
+  </style>
+</head>
+<body class="garden-bg" style="margin:0;padding:0;background-color:#edf2eb;font-family:Arial,Helvetica,sans-serif;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">Open your garden here or enter the one-time code in the app where you started.</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="garden-bg" style="background-color:#edf2eb;">
+    <tr>
+      <td align="center" style="padding:20px 12px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="garden-card" style="max-width:500px;background-color:#fffffa;border:1px solid #d5e0d6;border-radius:16px;border-spacing:0;">
+          <tr>
+            <td style="font-size:0;line-height:0;">
+              <img src="https://cells.garden/mail/forest.png" width="498" height="100" alt="" style="display:block;width:100%;max-width:498px;height:auto;max-height:100px;aspect-ratio:5/1;border:0;border-radius:15px 15px 0 0;image-rendering:pixelated;">
+            </td>
+          </tr>
+          <tr>
+            <td align="center" class="garden-pad" style="padding:24px 32px 26px;">
+              <p class="garden-leaf" style="margin:0 0 10px;font:700 16px/22px 'Courier New',monospace;color:#396247;">cells.garden</p>
+              <h1 class="garden-text" style="margin:0 0 20px;font:normal 30px/36px Georgia,serif;color:#172e24;">Open your garden</h1>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td align="center" class="garden-cta" style="background-color:#265339;border-radius:9px;mso-padding-alt:15px 10px;">
+                    <a href="{{ .ConfirmationURL }}" class="garden-cta" style="display:block;padding:15px 10px;background-color:#265339;border-radius:9px;color:#ffffff;font:700 16px/20px Arial,Helvetica,sans-serif;text-decoration:none;">Sign in on this device</a>
+                  </td>
+                </tr>
+              </table>
+              <p class="garden-muted" style="margin:20px 0 12px;font:15px/22px Arial,Helvetica,sans-serif;color:#465e51;">Using a different device or app?<br>Enter this code where you started signing in.</p>
+              <div class="garden-code" dir="ltr" style="padding:12px 0;background-color:#f0f5ef;color:#172e24;border:1px solid #d5e0d6;border-radius:9px;font:700 27px/32px 'Courier New',monospace;letter-spacing:5px;user-select:all;">{{ .Token }}</div>
+              <p class="garden-muted" style="margin:18px 0 0;font:13px/19px Arial,Helvetica,sans-serif;color:#52675a;">Use the link or the code once. Keep both private.<br>If you didn’t request this, you can ignore this email.</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

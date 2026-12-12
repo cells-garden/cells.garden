@@ -1,0 +1,9 @@
+# Only these two email templates are managed here. Use Supabase CLI 3.6 or later
+# and review the remote diff before applying (see README.md).
+[auth.email.template.magic_link]
+subject = "Sign in to cells.garden"
+content_path = "./supabase/templates/sign-in.html"
+
+[auth.email.template.confirmation]
+subject = "Confirm your email for cells.garden"
+content_path = "./supabase/templates/sign-in.html"

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -52,6 +53,18 @@ export default defineConfig(({ command, mode }) => {
             __CELLS_WEB_PUSH__: 'true',
         },
         plugins: [
+            // Email clients need a stable URL. Serve the original artwork unchanged.
+            {
+                name: 'sign-in-forest',
+                apply: 'build',
+                generateBundle() {
+                    this.emitFile({
+                        type: 'asset',
+                        fileName: 'mail/forest.png',
+                        source: readFileSync(new URL('./src/assets/bg_image.png', import.meta.url)),
+                    });
+                },
+            },
             // "What's new": the commits of the branch being built (scripts/changelog.mjs).
             changelogPlugin({ cwd: fileURLToPath(new URL('.', import.meta.url)) }),
             // PWA: web manifest + Workbox service worker, so the garden installs on

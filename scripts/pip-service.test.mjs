@@ -98,19 +98,19 @@ test('project generation is exact, bounded and cannot smuggle another action', a
 
 test('a dinner recipe supplies ingredients and only bounded, plain cooking steps', async () => {
     const data = { ...question, projectCount: 1, recipe: true };
-    const dish = { title: 'Toast', task: 'Gather bread and butter.', steps: ['Toast bread.', 'Spread butter.'] };
+    const dish = { title: 'Toast', minerals: ['1 slice of bread', '5 g butter'], method: ['Toast bread.', 'Spread butter.'] };
     let output = { projects: [dish] };
     const { service, calls } = fixture({ generate: () => candidate([], output) });
     assert.deepEqual((await (await service(request(data))).json()).projects, [dish]);
     const payload = JSON.parse(calls.at(-1).body);
-    assert.deepEqual(payload.text.format.schema.properties.projects.items.required, ['title', 'task', 'steps']);
+    assert.deepEqual(payload.text.format.schema.properties.projects.items.required, ['title', 'minerals', 'method']);
     assert.match(payload.instructions, /dietary/);
     for (const bad of [{ ...question, recipe: true }, { ...data, projectCount: 2 }, { ...data, recipe: 'yes' }]) {
         await checkFailure(await service(request(bad)), [400]);
     }
     await checkFailure(await service(request({ ...question, projectCount: 1 })), [502]);
-    for (const steps of [undefined, ['One'], ['One', 'Two\nThree'], Array(10).fill('Step'), ['One', action('rest')]]) {
-        output = { projects: [{ ...dish, steps }] };
+    for (const method of [undefined, [], ['One', 'Two\nThree'], Array(11).fill('Step'), ['One', action('rest')]]) {
+        output = { projects: [{ ...dish, method }] };
         await checkFailure(await service(request(data)), [502]);
     }
 });
@@ -176,7 +176,7 @@ test('live search is isolated to one question and only completed searches with s
     assert.equal(payload.tools[0].type, 'web_search');
     assert.equal(payload.tools[0].external_web_access, true);
     assert.equal(payload.tool_choice, 'required');
-    assert.equal(payload.max_tool_calls, 3);
+    assert.equal(payload.max_tool_calls, 5);
     assert.equal(payload.input.length, 1);
     for (const extra of [{ project }, { knowledge: 'Private' }, { attachments: [] }, { projectCount: 1 }, { web: 'yes' },
         { messages: [question.messages[0], { role: 'model', text: 'Private' }, query.messages[0]] }]) {
@@ -201,6 +201,75 @@ test('live search is isolated to one question and only completed searches with s
     const uncited = await (await service(request(query))).json();
     assert.deepEqual(uncited.actions, []);
     assert.doesNotMatch(uncited.reply, /Opens at ten/);
+});
+
+test('a public Notion link reads the page once without credentials, subpages or garden context', async () => {
+    const host = 'https://design.notion.site';
+    const id = randomUUID();
+    const url = host + '/Plan-' + id.replaceAll('-', '');
+    const query = { web: true, messages: [{ role: 'user', text: url + '?source=copy_link ' + url }] };
+    let reads = 0;
+    let published = true;
+    const entry = (id, type, title, content = [], parent_id) => ({
+        value: { role: 'reader', value: { id, type, parent_id, content, properties: { title: [[title]] } } },
+    });
+    const service = createPipService(config, async (destination, init) => {
+        if (destination === authEndpoint) return Response.json({ id: 'reader', role: 'authenticated' });
+        if (destination === config.endpoint) {
+            const sent = JSON.parse(init.body);
+            assert.equal(sent.tools, undefined);
+            assert.match(sent.input[0].content[0].text, /Visible section/);
+            assert.doesNotMatch(init.body, /private detail/);
+            return Response.json({ status: 'completed', output: [{
+                type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'Plan overview.' }],
+            }] });
+        }
+        assert.equal(destination, host + '/api/v3/loadCachedPageChunkV2');
+        assert.deepEqual(init.headers, { 'Content-Type': 'application/json' });
+        assert.equal(init.redirect, 'error');
+        assert.equal(JSON.parse(init.body).page.id, id);
+        reads++;
+        return Response.json({ recordMap: { block: published ? {
+            [id]: entry(id, 'page', 'Plan', ['a', 'b', 'orphan']),
+            a: entry('a', 'header', 'Visible section', [], id),
+            b: entry('b', 'page', 'Child page', ['child'], id),
+            child: entry('child', 'text', 'private detail', [], 'b'),
+            orphan: entry('orphan', 'text', 'private detail', [], 'other'),
+        } : {} } });
+    });
+    assert.deepEqual(await (await service(request(query))).json(), {
+        reply: 'Plan overview.', actions: [], sources: [{ url, title: 'Plan', start: 14, end: 14 }],
+    });
+    assert.equal(reads, 1);
+    published = false;
+    const inaccessible = await (await service(request(query))).json();
+    assert.equal(inaccessible.sources, undefined);
+    assert.match(inaccessible.reply, /couldn’t read/);
+    await checkFailure(await service(request({ ...query, reference: 'injected' })), [400]);
+});
+
+test('a web recipe needs a cited search before a single isolated recipe can be drafted', async () => {
+    const dish = { title: 'Soup', minerals: ['1 tin of tomatoes'], method: ['Blend.', 'Simmer.'] };
+    const url = 'https://example.org/soup';
+    const source = { type: 'url_citation', start_index: 8, end_index: 12, title: 'Soup', url };
+    const lookup = { status: 'completed', output: [{ type: 'web_search_call', status: 'completed' }, {
+        type: 'message', role: 'assistant', status: 'completed',
+        content: [{ type: 'output_text', text: 'Tomatoes [1]', annotations: [source] }],
+    }] };
+    let count = 0;
+    const { service, calls } = fixture({ generate: () => ++count === 2 ? candidate([], { projects: [dish] }) : Response.json(lookup) });
+    const data = { web: true, recipe: true, projectCount: 1, messages: [{ role: 'user', text: 'Plan dinner using the web' }] };
+    const answer = await (await service(request(data))).json();
+    assert.deepEqual(answer.projects, [dish]);
+    assert.deepEqual(answer.actions, []);
+    assert.equal(answer.sources[0].url, url);
+    assert.match(JSON.parse(calls.at(-1).body).input[0].content[0].text, /Tomatoes/);
+    for (const extra of [{ project }, { attachments: [] }, { projectCount: 2 }, { knowledge: 'Private' }]) {
+        await checkFailure(await service(request({ ...data, ...extra })), [400]);
+    }
+    lookup.output[1].content[0].annotations = [];
+    assert.equal((await (await service(request(data))).json()).projects, undefined);
+    assert.equal(count, 3);
 });
 
 test('the selected project travels as user data and valid suggestions retain one-based indexes', async () => {

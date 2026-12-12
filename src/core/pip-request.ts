@@ -7,7 +7,7 @@ import { encodeFile, partSize, type PipFile } from './pip-files';
 export type PipTurn = { role: 'user' | 'model'; text: string };
 export type PipSource = { url: string; title: string; start: number; end: number };
 export type AskPip = (
-    input: { messages: PipTurn[]; attachments?: PipFile[]; projectCount?: number; recipe?: true; project?: ReturnType<typeof pipContext>; web?: true },
+    input: { messages: PipTurn[]; attachments?: PipFile[]; projectCount?: number; recipe?: true; page?: true; project?: ReturnType<typeof pipContext>; web?: true },
     signal: AbortSignal,
     progress?: (text: string) => void,
 ) => Promise<{ reply: string; actions: PipAction[]; projects?: ProjectIdea[]; choices?: string[]; sources?: PipSource[] }>;
@@ -75,7 +75,10 @@ export function pipRequest(client: SupabaseClient, userId: string, search?: (tex
                         && typeof start === 'number' && Number.isInteger(start) && start >= 0
                         && typeof end === 'number' && Number.isInteger(end) && end >= start;
                 }) : [];
-            return { reply: value.reply, sources, actions: [] };
+            return {
+                reply: value.reply, sources, actions: [],
+                ...((input.recipe || input.page) && sources.length && 'projects' in value ? { projects: value.projects as ProjectIdea[] } : {}),
+            };
         }
         // pipPlan validates each suggestion against the selected project before rendering it.
         const choices = 'choices' in value && Array.isArray(value.choices)

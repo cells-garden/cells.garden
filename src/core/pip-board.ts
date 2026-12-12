@@ -1,6 +1,6 @@
 import { gardenPath, parseRoute } from './routes';
 
-export type ProjectIdea = { title: string; task: string; steps?: string[] };
+export type ProjectIdea = { title: string; task?: string; minerals?: string[]; method?: string[] };
 const numberWords = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
 export function boardRequest(text: string) {
@@ -40,14 +40,14 @@ export function boardLink(url: URL) {
     }
 }
 
-export function validIdeas(value: unknown, count: number, recipe = false): value is ProjectIdea[] {
+export function validIdeas(value: unknown, count: number, kind?: 'recipe' | 'page'): value is ProjectIdea[] {
     const line = (s: unknown, max: number) => typeof s === 'string' && !!s.trim() && s.length <= max
         && !/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(s);
+    const list = (v: unknown, max: number) => Array.isArray(v) && v.length > 0 && v.length <= max && v.every(s => line(s, 180));
     return Array.isArray(value) && count >= 1 && count <= 10 && value.length === count
-        && value.every((row: unknown) => !!row && typeof row === 'object' && 'title' in row && 'task' in row
-            && line(row.title, 80) && line(row.task, 180)
-            && (recipe ? 'steps' in row && Array.isArray(row.steps) && row.steps.length >= 2 && row.steps.length <= 9
-                && row.steps.every(step => line(step, 180)) : !('steps' in row)));
+        && value.every((row: ProjectIdea) => !!row && line(row.title, 80)
+            && (kind ? list(row.minerals, 20) : line(row.task, 180) && !row.minerals)
+            && (kind === 'recipe' ? list(row.method, 10) : !row.method));
 }
 
 /** A small local collection for open-ended surprise requests when chat is unavailable. */

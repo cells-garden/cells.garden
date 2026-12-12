@@ -101,6 +101,9 @@
 .pip-suggestions button small { display: block; color: var(--text-muted); margin-top: 4px; white-space: pre-line; }
 .pip-swatch { display: block; height: 8px; margin-top: 6px; border-radius: 4px; }
 .pip-results .pip-status { color: var(--text-muted); }
+.pip-status summary { cursor: pointer; padding: 8px 0; color: var(--text-normal); }
+.pip-status ol { margin: 0; padding-left: 1.5em; }
+.pip-status li + li { margin-top: 6px; }
 .pip-chat-log a {
     color: var(--text-normal);
     text-decoration: underline;

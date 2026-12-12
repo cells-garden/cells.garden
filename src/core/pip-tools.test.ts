@@ -7,8 +7,14 @@ test('web search accepts public lookups and keeps garden work out of the query',
     assert.equal(webQuery('Pip, please search the web for native ferns'), 'native ferns');
     assert.equal(webQuery('What is the latest news on public transport?'), 'What is the latest news on public transport?');
     assert.equal(webQuery('Weather in Oslo today'), 'Weather in Oslo today');
+    assert.equal(webQuery('Can you use the internet to find museum hours?'), 'find museum hours?');
+    assert.equal(webQuery('Plan dinner using the web'), 'Plan dinner using the web');
+    const page = 'https://design.notion.site/Plan-1234567890abcdef1234567890abcdef?source=copy_link';
+    assert.equal(webQuery(page + ' ' + page), page);
+    assert.equal(webQuery('Read ' + page), 'Read ' + page);
     for (const text of ['Latest activity in my garden', 'Add task check weather', 'Create a project called News online',
         'Search for my project', 'Latest news from our board', 'Never use the web for the latest news',
+        'Do not search online for this', 'Create a plant named Dinner online', 'https://example.org/?access_token=secret',
         'Look up my password', 'Add task price of the latest phone', '25% of 100']) {
         assert.equal(webQuery(text), undefined, text);
     }

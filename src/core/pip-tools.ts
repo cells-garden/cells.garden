@@ -4,14 +4,36 @@ function request(text: string) {
     return text.trim().replace(/^(?:(?:hey )?pip[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?/i, '').trim();
 }
 
+export function linkOnly(text: string) {
+    const links = new Set(text.trim().split(/\s+/));
+    const [link] = links;
+    if (links.size !== 1 || !/^https?:\/\//i.test(link)) return false;
+    try {
+        const url = new URL(link);
+        return !!url.hostname && !url.username && !url.password;
+    } catch { return false; }
+}
+
 export function webQuery(text: string) {
-    const input = request(text);
-    const direct = /^(?:\/web|(?:search|browse|check|look up on) (?:the )?(?:web|internet)|web search|search online|look online)(?:\s+for)?(?:\s*:\s*|\s+)(.+)$/is.exec(input);
+    const links = new Set<string>();
+    const input = request(text).replace(/^kan du /i, '').replace(/https?:\/\/[^\s<>"']+/gi, link => {
+        if (links.has(link)) return '';
+        links.add(link);
+        return link;
+    }).trim();
+    const direct = /^(?:\/web|(?:search|browse|check|look up on|use) (?:the )?(?:web|internet)|web search|search online|look online|(?:søke?|sjekke?|leite?|lete?) på (?:nettet|nett|internett)|bruke? (?:nettet|internett))(?:\s+(?:for|to|etter|til å))?(?:\s*:\s*|\s+)(.+)$/is.exec(input);
     if (direct) return direct[1].trim();
-    if (/^(?:add|create|make|start|change|set|rename|edit|press|archive|complete|focus|highlight|prioritize|schedule|open|fly to|go to|list tasks|copy)\b/i.test(input)) return;
-    if (/\b(?:my|our|garden|board|project|plant|tasks?|notes?|attachment|document|uploaded|deadline|private|password|token)\b|@|\b(?:don't|do not|without|no|never)\b/i.test(input)) return;
-    if (/^(?:look up|search for|find online|search)\s+\S/i.test(input) || /\b(?:on the web|online|web sources)\??$/i.test(input)) return input;
-    if (/\b(?:latest|weather|forecast|breaking news|current (?:price|rate|president|version|score)|stock price|exchange rate|today['’]s news|who won)\b/i.test(input)) return input;
+    if (/\b(?:don't|do not|never|ikke|ikkje)\b.*\b(?:search|web|online|internet|nettet|nettsøk|internett)\b/i.test(input)) return;
+    if (/^(?:add|create|make|start|change|set|rename|edit|press|archive|complete|focus|highlight|prioritize|schedule|open(?! https?:)|fly to|go to|list tasks|copy)\b/i.test(input)
+        && !/^(?:make|create) (?:a |an )?(?:recipe|dinner|supper)\b/i.test(input)) return;
+    if (/@|\b(?:private|password|token|passord)\b|[?&](?:code|key|access_token|sig|signature|auth|secret)=/i.test(input)) return;
+    if (links.size) return input;
+    if (/\b(?:my|our|garden|board|project|plant|tasks?|notes?|attachment|document|uploaded|deadline)\b/i.test(input)) return;
+    if (/\b(?:min|mitt|mine|vår|våre|hage|hagen|prosjektet|oppgaver|oppgåver)\b/i.test(input)) return;
+    if (/\b(?:on the web|using the (?:web|internet)|from the (?:web|internet)|use the (?:web|internet)|search online|on the internet|online|web sources|på nett(?:et)?|frå nettet|fra nettet|bruk nettet)\b/i.test(input)) return input;
+    if (/\b(?:don't|do not|without|no|never|ikkje|ikke)\b/i.test(input)) return;
+    if (/^(?:look up|search for|find online|search|google|søk etter|søk opp|slå opp)\s+\S/i.test(input)) return input;
+    if (/\b(?:latest|weather|forecast|breaking news|current (?:price|rate|president|version|score)|stock price|exchange rate|today['’]s news|who won|været|vêret|veret|værmelding(?:en|a)?|siste nytt|nyheter|nyheiter|hvem vant|kven vann|hva skjer i|kva skjer i)\b/i.test(input)) return input;
 }
 
 const units: Record<string, [string, number]> = {

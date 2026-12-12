@@ -188,6 +188,7 @@ function buildFiles() {
     walkBuild('dist');
     walkBuild('dist-ext');
     walkBuild('notion/block/dist');
+    walkBuild('notion/desktop/dist');
     for (const path of ['obsidian-plugin/main.js', 'main.js']) if (existsSync(join(ROOT, path))) files.push(path);
     return files;
 }

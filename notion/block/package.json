@@ -13,6 +13,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.worker.json && node build.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:desktop": "vite build blocks/garden --mode desktop --outDir ../../../desktop/dist --emptyOutDir"
   }
 }

@@ -1,0 +1,10 @@
+/* The native block takes its size from Notion. In the local window the
+   garden uses the top half and the list can scroll with the page. */
+.garden-scene { height: clamp(250px, 50vh, 660px); }
+.task-panel { max-width: 760px; margin: auto; padding: 12px 20px; }
+.task-panel header { align-items: center; }
+#task-count { margin-left: auto; }
+.task-panel header a, .task-panel header button { margin-left: 12px; color: var(--content-interactive-primary); }
+.task-panel header a { text-underline-offset: 3px; }
+#task-list { max-height: none; }
+#task-list button { min-height: 44px; }

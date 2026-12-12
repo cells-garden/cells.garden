@@ -3,6 +3,7 @@
 | Goal | Start here |
 | --- | --- |
 | Grow a live garden inside a Notion page and check off tasks there | [Native block](#native-block) |
+| Work with live tasks on a computer without publishing a Worker | [Local garden](#local-garden) |
 | Copy Notion tasks into a garden in the web app, extension or Obsidian | [File import](#file-import) |
 | Try a sample without signing in | [Example file](fixtures/tasks.notion.json) |
 
@@ -19,11 +20,9 @@ Use Node.js 24 and a current npm. From the repository root, install both sets of
 ```sh
 npm ci
 npm ci --prefix notion/block
-npm --prefix notion/block run typecheck
-npm --prefix notion/block run build
-node --test notion/block/block.test.mjs
+npm run build:notion
 npx playwright install chromium
-node scripts/test-notion.mjs
+npm run test:notion
 ```
 
 The browser check loads the built block and its SDK in an iframe. A local test host supplies sample rows, exercises task clicks and checkbox changes, then denies editing and reading. Set `SCREENSHOTS` to an output folder to save desktop and phone captures.
@@ -38,6 +37,7 @@ You need a workspace where you can create Workers and edit the target page. The 
 
 ```sh
 ntn login
+ntn workers availability
 ntn workers deploy --local-build --name cells-garden
 ```
 
@@ -46,6 +46,19 @@ ntn workers deploy --local-build --name cells-garden
 3. Give viewers access to the page and its task source. People who can view but cannot edit a row can still open it. A failed checkbox update shows an error and restores the most recent value.
 
 For subsequent updates use `ntn workers deploy --local-build` in the same project. Build locally so the block can include the shared renderer and artwork from the repository root. Keep the Worker’s `garden` key stable. See Notion’s [Worker reference](https://developers.notion.com/workers/reference/sdk) and [custom block permissions](https://developers.notion.com/custom-blocks/guides/security).
+
+## Local garden
+
+The local garden opens in your browser and uses your signed-in [Notion CLI](https://developers.notion.com/cli/get-started/authentication). You can use it even when the workspace cannot create a Worker. Task changes go to the connected database. Select a title to open its page in Notion.
+
+1. Follow the [build steps](#build-and-preview) and install the Notion CLI.
+2. Run `ntn login` and choose the workspace that holds your database. On Windows, if the CLI cannot find its configuration directory, set `$env:NOTION_HOME = "$HOME/.config/notion"` in PowerShell first.
+3. Use a database with a title called **Task name** and a checkbox called **Done**. Run `ntn datasources resolve <database-id>` and copy the hyphenated data source ID.
+4. From the repository root, run `npm run notion:desktop -- --data-source <data-source-id> --open`. Omit `--open` to print the local URL instead.
+
+The garden refreshes when you return to its window and every 20 seconds while visible. Use **Refresh** to read changes sooner. It loads 100 rows at a time, up to 999. Each check or uncheck changes only **Done** on that row. The garden checks that the row still belongs to the source before writing.
+
+The server listens on this computer only. The CLI keeps the sign-in outside the browser. The browser receives task titles, completion states and IDs for links. Keep the local URL private. Stop the process with Ctrl+C or close the tab and the server exits after an hour without requests.
 
 ## File import
 

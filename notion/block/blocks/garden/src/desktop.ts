@@ -1,0 +1,91 @@
+import type { GardenTask } from './scene';
+import { taskView } from './view';
+import './desktop.css';
+
+type Snapshot = { tasks: GardenTask[]; hasMore: boolean; databaseId?: string };
+const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+document.documentElement.classList.add('nds');
+function applyScheme() {
+    const mode = scheme.matches ? 'dark' : 'light';
+    document.documentElement.dataset.displayMode = mode;
+    document.documentElement.style.colorScheme = mode;
+}
+applyScheme();
+scheme.addEventListener('change', applyScheme);
+
+const view = taskView<GardenTask>(
+    task => { window.open('https://app.notion.com/p/' + task.id.replaceAll('-', ''), '_blank', 'noopener,noreferrer'); },
+    async (task, done) => {
+        pending++;
+        try {
+            await send('done', { id: task.id, done, previous: task.isComplete });
+            task.isComplete = done;
+            render();
+        } finally {
+            if (--pending === 0) void refresh();
+        }
+    },
+);
+
+const header = document.querySelector<HTMLElement>('.task-panel header')!;
+const link = document.createElement('a');
+link.textContent = 'Open in Notion';
+link.target = '_blank';
+link.rel = 'noopener noreferrer';
+link.hidden = true;
+const reload = document.createElement('button');
+reload.type = 'button';
+reload.textContent = 'Refresh';
+reload.onclick = () => void refresh();
+header.append(link, reload);
+document.title = 'cells.garden for Notion';
+
+let current: Snapshot = { tasks: [], hasMore: false };
+let limit = 100;
+let pending = 0;
+let reading = false;
+let generation = 0;
+
+async function send(route: string, data: object) {
+    const response = await fetch('./' + route, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error(response.status === 409
+        ? 'The task changed in Notion. Refresh and try again.' : 'Check your Notion connection.');
+    return response.json();
+}
+
+function render() {
+    link.hidden = !current.databaseId;
+    if (current.databaseId) link.href = 'https://app.notion.com/p/' + current.databaseId.replaceAll('-', '');
+    const message = current.tasks.length === 0 ? 'Add a task in Notion to start growing.'
+        : current.hasMore ? 'Showing the first ' + current.tasks.length + ' tasks.' : '';
+    view.render({ ...current, source: 'Notion tasks', message, hasMore: current.hasMore && limit < 999 });
+}
+
+async function refresh() {
+    if (pending) return;
+    if (reading) {
+        generation++;
+        return;
+    }
+    const request = ++generation;
+    reading = reload.disabled = true;
+    try {
+        const next = await send('tasks', { limit }) as Snapshot;
+        if (generation !== request || pending) return;
+        current = next;
+        render();
+    } catch {
+        view.status.textContent = 'Could not refresh tasks. Check your connection or reopen cells.garden for Notion.';
+    } finally {
+        reading = reload.disabled = false;
+        if (request !== generation && !pending) void refresh();
+    }
+}
+
+view.more.onclick = () => { limit = Math.min(999, limit + 100); void refresh(); };
+window.addEventListener('focus', () => void refresh());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+window.setInterval(() => { if (!document.hidden && !reading) void refresh(); }, 20_000);
+void refresh();

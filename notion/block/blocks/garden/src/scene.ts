@@ -3,7 +3,7 @@ import { GardenApp } from '../../../../../src/core/app';
 import { GardenView } from '../../../../../src/core/garden';
 import { simpleHash, type ProjectData } from '../../../../../src/core/model';
 
-interface Task {
+export interface GardenTask {
     id: string;
     title: string;
     isComplete: boolean;
@@ -22,7 +22,7 @@ export function createScene(host: HTMLElement, openPage: (pageId: string) => voi
     app.view = view;
     let fingerprint: string | undefined;
     return {
-        update(tasks: readonly Task[]) {
+        update(tasks: readonly GardenTask[]) {
             const next = JSON.stringify(tasks.map(t => [t.id, t.title, t.isComplete]));
             if (next === fingerprint) return;
             fingerprint = next;

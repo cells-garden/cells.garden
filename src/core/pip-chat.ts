@@ -50,7 +50,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     label.hidden = !ask || !project;
     const scope = options.createEl('small');
     scope.hidden = label.hidden;
-    scope.setText('Share project and item titles in this chat.');
+    scope.setText('Pip searches your gardens. Include this project for edits.');
     const clear = options.createEl('button', { type: 'button', text: 'Clear chat' });
     const composer = host.createDiv('pip-chat-input');
     const composerLabel = 'Message Pip';

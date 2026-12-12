@@ -14,6 +14,7 @@ import { menuRow, openMenu, type MenuItem } from './menu';
 import { reflectionMenu } from './reflections';
 import { installLogbookOrientation } from './logbook-orientation';
 import { pipRequest } from './pip-request';
+import { preloadKnowledge } from './pip-knowledge';
 import { privateReady } from './private-garden';
 import { gardenTags, tagKey } from './tags';
 import { NotificationCenter, sendAssignNotice } from './notifications';
@@ -792,7 +793,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 const directory = new People(supabase, uid, () => app.view?.refreshAssignees());
                 people = directory;
                 app.account = makeAccount(uid, directory);
-                if (pipOnline) app.askPip = pipRequest(supabase, uid);
+                if (pipOnline) app.askPip = pipRequest(supabase, uid, preloadKnowledge(supabase, uid));
                 app.view?.refreshAssignees();
                 const inbox = new NotificationCenter(supabase, uid, (n) => notify(host, n.title));
                 center = inbox;

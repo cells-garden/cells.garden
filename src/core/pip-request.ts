@@ -21,16 +21,17 @@ const messages: Record<number, string> = {
     504: 'No reply. Try again.',
 };
 
-/** Send exactly the selected chat turns and optional project outline, never a garden snapshot. */
-export function pipRequest(client: SupabaseClient, userId: string): AskPip {
+/** Send relevant excerpts as read-only data, separate from the actionable outline. */
+export function pipRequest(client: SupabaseClient, userId: string, search?: (text: string, signal: AbortSignal) => Promise<string>): AskPip {
     return async (input, signal) => {
+        const knowledge = !input.projectCount && search ? await search(input.messages.at(-1)?.text ?? '', signal) : '';
         const { data: { session } } = await client.auth.getSession();
         if (!session || session.user.id !== userId) throw new Error(messages[401]);
         signal.throwIfAborted();
         const response = await window.fetch('/api/pip', {
             method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
             headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
-            body: JSON.stringify(input),
+            body: JSON.stringify(knowledge ? { ...input, knowledge } : input),
         });
         if (!response.ok) throw new Error(messages[response.status] || 'Pip could not reply. Try again.');
         const value: unknown = await response.json();

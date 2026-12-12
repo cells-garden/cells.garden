@@ -2988,6 +2988,17 @@ export class GardenView extends View {
     }
 
     private applyWorldTransform(world: HTMLElement, viewport: HTMLElement) {
+        // The Home Screen garden can be shorter than the display after a
+        // pinch. Extend only the repeating soil, leaving camera bounds, pins,
+        // roots and the drawing surface in their original coordinates.
+        if (viewport.ownerDocument.documentElement.dataset.standalone === 'iphone') {
+            const extra = this.peeking()
+                ? Math.ceil((viewport.clientHeight - this.currentTranslateY) / this.zoom - world.offsetHeight)
+                : 0;
+            world.toggleClass('garden-fill-soil', extra > 0);
+            if (extra > 0) world.style.setProperty('--soil-extension', `${extra}px`);
+            else world.style.removeProperty('--soil-extension');
+        }
         // Standard 2D camera math: origin at top-left makes centering predictable
         world.setCssStyles({ transformOrigin: '0 0' });
         world.style.transform = `translate(${this.currentTranslateX}px, ${this.currentTranslateY}px) scale(${this.zoom})`;

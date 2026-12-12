@@ -571,6 +571,8 @@ async function snowScenario(browser, errors) {
     watchErrors(litePage, 'snow lite', errors);
     await litePage.goto(`${BASE}?snow`, { waitUntil: 'networkidle' });
     await litePage.waitForSelector('.garden-snow-layer');
+    const launchStyle = await litePage.locator('head style[media*="standalone"]').textContent();
+    assert.match(launchStyle, /html,\s*body\s*\{[^}]*height:\s*100vh/, 'the installed document must request the large viewport before scripts run');
     assert.equal(await litePage.evaluate(() => document.documentElement.dataset.lite), 'true', 'an iPhone runs the garden light');
     assert.equal(await litePage.evaluate(() => getComputedStyle(document.querySelector('.garden-snow-layer')).display), 'block', 'the snow falls in lite mode');
     const bottom = selector => litePage.locator(selector).evaluate(el => el.getBoundingClientRect().bottom);
@@ -589,6 +591,24 @@ async function snowScenario(browser, errors) {
     assert.equal(await bottom('.kanban-scroll-container'), 844, 'the board reaches the bottom before opening pan view');
     await litePage.tap('.garden-board-toggle');
     await fillsScreen('board hidden');
+    const touch = await lite.newCDPSession(litePage);
+    async function zoomOut(label) {
+        const pinch = d => [{ x: 195 - d, y: 400, id: 0 }, { x: 195 + d, y: 400, id: 1 }];
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pinch(120) });
+        for (const spread of [95, 80, 60]) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(spread) });
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await litePage.waitForSelector('.garden-world.garden-fill-soil');
+        await litePage.waitForTimeout(380);
+        const bounds = await litePage.evaluate(() => {
+            const box = cls => document.querySelector(cls).getBoundingClientRect();
+            return { world: box('.garden-world').bottom, sky: box('.garden-sky-color-layer').bottom,
+                horizon: box('.garden-ground-layer').top, soil: box('.garden-ground-layer').bottom };
+        });
+        assert(bounds.world < 800, label + ' the pinch still zooms out');
+        assert(Math.abs(bounds.sky - bounds.horizon) < 1, label + ' soil begins at the original horizon');
+        assert(bounds.soil >= 843 && bounds.soil < 846, label + ' the soil reaches the physical bottom after pinch');
+    }
+    await zoomOut('board hidden');
     await litePage.reload({ waitUntil: 'networkidle' });
     await fillsScreen('reopened with hidden board');
     await litePage.tap('.garden-board-toggle');
@@ -600,6 +620,11 @@ async function snowScenario(browser, errors) {
     }));
     assert.deepEqual(heights, { viewport: 797, screen: 844, app: 844, pan: 844, garden: 844 },
         'the installed garden and its detached pan view must reach the bottom of the physical screen');
+    await litePage.setViewportSize({ width: 390, height: 844 });
+    await litePage.waitForFunction(() => !document.documentElement.style.getPropertyValue('--app-height'));
+    await fillsScreen('after the Home Screen expands');
+    await zoomOut('pan view');
+    await shot(litePage, '22c-iphone-soil.png');
     await litePage.setViewportSize({ width: 844, height: 390 });
     await litePage.waitForFunction(() => document.querySelector('.garden-pan-layer').clientHeight === 390);
     assert.equal(await bottom('.garden-pan-layer'), 390, 'rotation to landscape uses the short screen side');

@@ -62,18 +62,29 @@ body {
     background: var(--background-primary);
 }
 
-/* Use the available window in installed apps, including iPad split view. */
+/* A portrait Home Screen launch can start one status bar short. WebKit
+   needs both document boxes sized in vh from first layout to expand its
+   drawing area. A larger #app alone just gets clipped. */
 @media (display-mode: standalone), (display-mode: fullscreen) {
+    html, body {
+        height: 100vh;
+    }
+
     #app {
         height: auto;
     }
 }
 
-/* Home Screen can give fixed layers a viewport one status bar too short.
-   Size the document itself and anchor both the app and detached pan view
-   to it. Keep the board scrollable inside the screen. */
+/* navigator.standalone also covers launches before the media query matches.
+   Keep vh as the actual height. The screen measurement is only a minimum
+   during rotation and while WebKit is catching up. */
+:root[data-standalone="iphone"],
+:root[data-standalone="iphone"] body {
+    height: 100vh;
+    min-height: var(--app-height, 0px);
+}
+
 :root[data-standalone="iphone"] {
-    height: var(--app-height, 100%);
     background-color: var(--background-primary);
 }
 
@@ -85,9 +96,22 @@ body {
 :root[data-standalone="iphone"] .garden-pan-layer {
     position: absolute;
     bottom: auto;
-    height: 100%;
+    height: 100vh;
+    min-height: var(--app-height, 0px);
     /* Keep the board controls below the pan layer, as with fixed positioning. */
     isolation: isolate;
+}
+
+/* Preserve the top and side edges of the world. The same ground tile
+   continues below the roots without adding another layer or scaling it. */
+.garden-world.garden-fill-soil {
+    overflow: visible;
+    clip-path: inset(0 0 calc(-1 * var(--soil-extension)) 0);
+}
+.garden-world.garden-fill-soil .garden-ground-layer {
+    top: var(--sky);
+    bottom: auto;
+    height: calc(var(--ground) + var(--soil-extension));
 }
 
 .view,

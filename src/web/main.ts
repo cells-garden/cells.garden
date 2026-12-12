@@ -30,7 +30,8 @@ if (installed && /iPhone|iPod/.test(nav.userAgent)) {
         const short = Math.min(screen.width, screen.height);
         const long = Math.max(screen.width, screen.height);
         const full = Math.abs(innerWidth - short) <= Math.abs(innerWidth - long) ? long : short;
-        root.style.setProperty('--app-height', `${Math.max(full, innerHeight)}px`);
+        if (innerHeight < full) root.style.setProperty('--app-height', `${full}px`);
+        else root.style.removeProperty('--app-height');
     };
     fitScreen();
     window.addEventListener('resize', fitScreen);

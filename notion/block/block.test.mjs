@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from './src/index.ts';
 import { watchTasks, setDone } from './blocks/garden/src/tasks.ts';
@@ -17,6 +18,14 @@ test('the Worker is scoped to reading and updating the bound task source', () =>
         title: { name: 'Task name', type: 'title' },
         done: { name: 'Done', type: 'checkbox' },
     });
+});
+
+test('the local dev shell sample matches the block and has both open and completed tasks', () => {
+    const sample = JSON.parse(readFileSync(new URL('../fixtures/worker_tasks.json', import.meta.url), 'utf8'));
+    assert.deepEqual(sample.schema, worker.capabilities[0].config.manifest.dataSources.tasks.properties);
+    assert.equal(new Set(sample.rows.map(row => row.id)).size, sample.rows.length);
+    assert(sample.rows.every(row => row.id && row.title.trim() && typeof row.done === 'boolean'));
+    assert(sample.rows.some(row => row.done) && sample.rows.some(row => !row.done));
 });
 
 const binding = {

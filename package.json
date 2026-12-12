@@ -31,6 +31,7 @@
     "test:web": "node scripts/test-web.mjs",
     "test:lifecycle": "node scripts/test-lifecycle.mjs",
     "notion": "node notion/sync.mjs",
+    "dev:notion": "node notion/preview.mjs && ntn workers customblocks dev notion/block",
     "build:notion": "npm --prefix notion/block run typecheck && npm --prefix notion/block run build",
     "test:notion": "node --test notion/sync.test.mjs notion/block/block.test.mjs && node scripts/test-notion.mjs",
     "test:seo": "node scripts/test-seo.mjs",

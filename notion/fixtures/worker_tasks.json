@@ -1,0 +1,46 @@
+{
+  "type": "worker",
+  "name": "Tasks",
+  "schema": {
+    "title": {
+      "name": "Task name",
+      "type": "title"
+    },
+    "done": {
+      "name": "Done",
+      "type": "checkbox"
+    }
+  },
+  "rows": [
+    {
+      "id": "garden-demo-1",
+      "title": "Choose a sunny window",
+      "done": true
+    },
+    {
+      "id": "garden-demo-2",
+      "title": "Fill the pots with soil",
+      "done": true
+    },
+    {
+      "id": "garden-demo-3",
+      "title": "Plant the basil seeds",
+      "done": true
+    },
+    {
+      "id": "garden-demo-4",
+      "title": "Label the pots",
+      "done": false
+    },
+    {
+      "id": "garden-demo-5",
+      "title": "Water the seedlings",
+      "done": false
+    },
+    {
+      "id": "garden-demo-6",
+      "title": "Harvest the first leaves",
+      "done": false
+    }
+  ]
+}

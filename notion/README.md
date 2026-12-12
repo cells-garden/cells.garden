@@ -28,7 +28,9 @@ node scripts/test-notion.mjs
 
 The browser check loads the built block and its SDK in an iframe. A local test host supplies sample rows, exercises task clicks and checkbox changes, then denies editing and reading. Set `SCREENSHOTS` to an output folder to save desktop and phone captures.
 
-Install the [Notion CLI](https://developers.notion.com/custom-blocks/quickstart). From `notion/block`, run `ntn workers customblocks dev` and open the local preview URL. Choose **cells.garden**, open **Bindings → Data access**, and map the sample data. Use **Workspace** to try adding tasks. Opening the built HTML as a standalone page cannot provide the Notion host.
+Install the [Notion CLI](https://developers.notion.com/cli/get-started/installation) and run `npm run dev:notion` from the repository root. Open the local dev shell link it prints. The first run adds six example tasks if no local task file exists. Check off **Water the seedlings** and watch the plant change. The examples stay on this computer.
+
+Use **Workspace** to add rows and **Bindings → Data access** to map a different local source. From a Notion page, you can also use the block URL under **Develop locally** while the server is running. Opening the built HTML on its own cannot provide the Notion host.
 
 ### Add to a workspace
 
@@ -36,14 +38,14 @@ You need a workspace where you can create Workers and edit the target page. The 
 
 ```sh
 ntn login
-ntn workers deploy --name cells-garden
+ntn workers deploy --local-build --name cells-garden
 ```
 
 1. On a Notion page, type `/cells-garden` and select **cells.garden**.
 2. Open **Data access** in the block settings and connect **Tasks** to your database. Map **Task name** to its title and **Done** to a checkbox. The actual column names can differ.
 3. Give viewers access to the page and its task source. People who can view but cannot edit a row can still open it. A failed checkbox update shows an error and restores the most recent value.
 
-For subsequent updates use `ntn workers deploy` in the same project. Keep the Worker’s `garden` key stable. See Notion’s [Worker reference](https://developers.notion.com/workers/reference/sdk) and [custom block permissions](https://developers.notion.com/custom-blocks/guides/security).
+For subsequent updates use `ntn workers deploy --local-build` in the same project. Build locally so the block can include the shared renderer and artwork from the repository root. Keep the Worker’s `garden` key stable. See Notion’s [Worker reference](https://developers.notion.com/workers/reference/sdk) and [custom block permissions](https://developers.notion.com/custom-blocks/guides/security).
 
 ## File import
 

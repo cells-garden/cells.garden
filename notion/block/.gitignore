@@ -1,3 +1,5 @@
 # Notion CLI project state and local dev shell data
 /.ntn/
+/.dev-shell/
 /data/
+/workers.json

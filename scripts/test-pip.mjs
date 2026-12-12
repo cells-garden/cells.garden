@@ -341,6 +341,25 @@ try {
         await log.getByText('Files received.').waitFor();
         assert.deepEqual(requests.at(-1).data.attachments.map(f => f.name), ['plan.json', 'slides.pptx', 'pixel.jpg']);
         assert.match(requests.at(-1).data.attachments[2].data, /^\/9j\//);
+        const documents = Array.from({ length: 12 }, (_, i) => ({ ...doc, name: 'page' + i + '.txt' }));
+        await file.setInputFiles([...documents, doc]);
+        await dialog.getByText('Attach up to 12 files at a time.').waitFor();
+        const large = { ...doc, name: 'full.txt', buffer: Buffer.alloc(3 * 1024 * 1024 + 7, 65) };
+        await file.setInputFiles([large, ...documents.slice(1)]);
+        const pieces = [];
+        respond = route => {
+            const { upload } = requests.at(-1).data;
+            if (!upload) return answer('Received all 12.')(route);
+            assert.equal(upload.ticket, pieces.length ? 'part1' : undefined);
+            pieces.push(Buffer.from(upload.data, 'base64'));
+            return route.fulfill({ json: { ticket: 'part' + pieces.length } });
+        };
+        await send('Read the large document first.');
+        await log.getByText('Received all 12.').waitFor();
+        assert.equal(pieces.length, 2);
+        assert.deepEqual(Buffer.concat(pieces), large.buffer);
+        assert.equal(requests.at(-1).data.attachments.length, 12);
+        assert.deepEqual(requests.at(-1).data.attachments[0], { name: 'full.txt', ticket: 'part2' });
         await file.setInputFiles(doc);
         respond = route => route.fulfill({ status: 415, json: { error: 'unavailable' } });
         await click('Send');

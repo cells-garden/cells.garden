@@ -2,13 +2,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PipAction, pipContext } from './pip-actions';
 
 import type { ProjectIdea } from './pip-board';
-import type { PipFile } from './pip-files';
+import { encodeFile, partSize, type PipFile } from './pip-files';
 
 export type PipTurn = { role: 'user' | 'model'; text: string };
 export type PipSource = { url: string; title: string; start: number; end: number };
 export type AskPip = (
     input: { messages: PipTurn[]; attachments?: PipFile[]; projectCount?: number; project?: ReturnType<typeof pipContext>; web?: true },
     signal: AbortSignal,
+    progress?: (text: string) => void,
 ) => Promise<{ reply: string; actions: PipAction[]; projects?: ProjectIdea[]; choices?: string[]; sources?: PipSource[] }>;
 
 const messages: Record<number, string> = {
@@ -26,18 +27,41 @@ const messages: Record<number, string> = {
 
 /** Send relevant excerpts as read-only data, separate from the actionable outline. */
 export function pipRequest(client: SupabaseClient, userId: string, search?: (text: string, signal: AbortSignal) => Promise<string>): AskPip {
-    return async (input, signal) => {
+    return async (input, signal, progress) => {
         const knowledge = !input.web && !input.projectCount && search ? await search(input.messages.at(-1)?.text ?? '', signal) : '';
         const { data: { session } } = await client.auth.getSession();
         if (!session || session.user.id !== userId) throw new Error(messages[401]);
         signal.throwIfAborted();
-        const response = await window.fetch('/api/pip', {
-            method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
-            body: JSON.stringify(knowledge ? { ...input, knowledge } : input),
-        });
-        if (!response.ok) throw new Error(messages[response.status] || 'Pip could not reply. Try again.');
-        const value: unknown = await response.json();
+        const send = async (body: unknown): Promise<unknown> => {
+            const response = await window.fetch('/api/pip', {
+                method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
+                headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+                body: JSON.stringify(body),
+            });
+            if (!response.ok) throw new Error(messages[response.status] || 'Pip could not reply. Try again.');
+            return response.json();
+        };
+        const attachments = [];
+        for (const { name, data } of input.attachments ?? []) {
+            if (typeof data === 'string') {
+                attachments.push({ name, data });
+                continue;
+            }
+            let ticket: string | undefined;
+            for (let offset = 0; offset < data.size; offset += partSize) {
+                signal.throwIfAborted();
+                progress?.('Uploading ' + name + ' · ' + Math.floor(offset / data.size * 100) + '%');
+                const chunk = await encodeFile(data.slice(offset, offset + partSize));
+                const result = await send({ upload: { name, size: data.size, ticket, data: chunk } });
+                if (!result || typeof result !== 'object' || !('ticket' in result) || typeof result.ticket !== 'string') {
+                    throw new Error('Upload interrupted. Try again.');
+                }
+                ticket = result.ticket;
+            }
+            attachments.push({ name, ticket });
+            progress?.('Reading files…');
+        }
+        const value = await send({ ...input, ...(attachments.length ? { attachments } : {}), ...(knowledge ? { knowledge } : {}) });
         if (!value || typeof value !== 'object' || !('reply' in value) || typeof value.reply !== 'string'
             || !value.reply.trim() || !('actions' in value) || !Array.isArray(value.actions)) {
             throw new Error('Pip could not reply. Try again.');

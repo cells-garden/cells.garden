@@ -1,15 +1,16 @@
 import formats from './pip-formats.json' with { type: 'json' };
 
-export type PipFile = { name: string; data: string };
+export type PipFile = { name: string; data: string | Blob };
+export const partSize = 3 * 1024 * 1024;
 
 const extensions = Object.values(formats).flat();
 export const acceptFiles = extensions.map(ext => '.' + ext).join(',');
-const maxBytes = 3 * 1024 * 1024;
+const maxBytes = 40 * 1024 * 1024;
 const extension = (file: File) => /\.([a-z]+)$/i.exec(file.name)?.[1].toLowerCase() ?? '';
-const tooLarge = 'Choose smaller files. The limit is 3 MB per message.';
+const tooLarge = 'Attach up to 40 MB per message.';
 
 export function checkFiles(files: File[]) {
-    if (files.length > 6) return 'Attach up to six files at a time.';
+    if (files.length > 12) return 'Attach up to 12 files at a time.';
     let bytes = 0;
     for (const file of files) {
         if (!file.size) return 'That file is empty.';
@@ -18,7 +19,7 @@ export function checkFiles(files: File[]) {
             return 'Choose a PDF, document, spreadsheet, slides, text, code or image file.';
         }
         if (formats.images.includes(ext) || formats.convert.includes(ext)) {
-            if (file.size > 16 * 1024 * 1024) return 'Choose a photo under 16 MB.';
+            if (file.size > maxBytes) return 'Choose a photo under 40 MB.';
         } else bytes += file.size;
     }
     if (bytes > maxBytes) return tooLarge;
@@ -44,8 +45,18 @@ async function resize(file: File) {
     }
 }
 
+export function encodeFile(data: Blob) {
+    return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read the file. Try selecting it again.'));
+        reader.onload = () => resolve((reader.result as string).split(',')[1]);
+        reader.readAsDataURL(data);
+    });
+}
+
 export async function prepareFiles(files: File[], signal: AbortSignal) {
     let bytes = 0;
+    let inline = 0;
     const attachments: PipFile[] = [];
     for (const file of files) {
         signal.throwIfAborted();
@@ -56,13 +67,10 @@ export async function prepareFiles(files: File[], signal: AbortSignal) {
         if (bytes > maxBytes) throw new Error(tooLarge);
         const name = (data === file ? file.name : file.name.replace(/\.\w+$/, '.jpg'))
             .replace(/[\p{Cc}\p{Bidi_Control}/\\]/gu, '_').slice(-160);
-        const encoded = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onerror = () => reject(new Error('Could not read the file. Try selecting it again.'));
-            reader.onload = () => resolve((reader.result as string).split(',')[1]);
-            reader.readAsDataURL(data);
-        });
-        attachments.push({ name, data: encoded });
+        if (inline + data.size <= partSize) {
+            inline += data.size;
+            attachments.push({ name, data: await encodeFile(data) });
+        } else attachments.push({ name, data });
     }
     return attachments;
 }

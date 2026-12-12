@@ -370,7 +370,7 @@ test('attachments accompany only the current question and are never used as URLs
     ]);
     assert.ok(!calls[0].body);
     const text = attachments[2];
-    for (const invalid of [[], null, Array(7).fill(text), [{ ...text, name: 'file.exe' }],
+    for (const invalid of [[], null, Array(13).fill(text), [{ ...text, name: 'file.exe' }],
         [{ ...text, url: 'https://example.test' }], [{ ...text, name: '../file.txt' }],
         [{ ...text, data: 'https://example.test' }], [{ ...text, name: 'bad.pdf' }],
         [{ ...text, name: 'bad.png' }], [{ ...text, data: 'AAAA' }]]) {
@@ -409,6 +409,66 @@ test('button replies are short and distinct, and approved controls require no pr
     const change = action('set_sky', 0, 'sunset');
     output = { reply, actions: [change, action('create_garden', 1, 'North'), action('set_theme', 0, 'bad\nvalue')], choices: ['List tasks'] };
     assert.deepEqual(await (await service(request())).json(), { reply, actions: [change] });
+});
+
+test('multipart files stay scoped to their user, verify the content and are deleted even after a failed reply', async () => {
+    let user = randomUUID();
+    const owner = user;
+    const partSize = 3 * 1024 * 1024;
+    const bytes = Buffer.concat([Buffer.alloc(partSize - 1, 65), Buffer.from('🌱 final line')]);
+    const name = 'report.txt', size = bytes.length;
+    const chunks = [], deleted = [];
+    let received;
+    const service = createPipService(config, async (url, init) => {
+        if (url === authEndpoint) return Response.json({ id: user, role: 'authenticated' });
+        assert.equal(init.headers.Authorization, 'Bearer ' + config.key);
+        if (url.endsWith('/uploads')) {
+            const body = JSON.parse(init.body);
+            assert.equal(body.bytes, size);
+            assert.equal(body.expires_after.seconds, 3600);
+            return Response.json({ id: 'upload_1' });
+        }
+        if (url.endsWith('/upload_1/parts')) {
+            chunks.push(Buffer.from(await init.body.get('data').arrayBuffer()));
+            return Response.json({ id: 'part_' + chunks.length });
+        }
+        if (url.endsWith('/upload_1/complete')) {
+            assert.deepEqual(JSON.parse(init.body), { part_ids: ['part_1', 'part_2'] });
+            return Response.json({ status: 'completed', file: { id: 'file_1' } });
+        }
+        if (init.method === 'DELETE') {
+            deleted.push(url);
+            return Response.json({ deleted: true });
+        }
+        if (url === config.endpoint) {
+            received = JSON.parse(init.body).input[0].content[0];
+            return new Response(null, { status: 503 });
+        }
+        assert.fail('Unexpected destination');
+    });
+    const upload = (chunk, ticket) => service(request({ upload: { name, size, data: chunk.toString('base64'), ticket } }));
+    const first = await upload(bytes.subarray(0, partSize));
+    assert.equal(first.status, 200);
+    const start = (await first.json()).ticket;
+    const end = bytes.subarray(partSize);
+    const send = ticket => service(request({ ...question, attachments: [{ name, ticket }] }));
+    assert.equal((await send(start)).status, 415);
+    user = randomUUID();
+    assert.equal((await upload(end, start)).status, 400);
+    user = owner;
+    assert.equal((await upload(end, 'x' + start)).status, 400);
+    const last = await upload(end, start);
+    assert.equal(last.status, 200);
+    const { ticket } = await last.json();
+    assert.deepEqual(Buffer.concat(chunks), bytes);
+    user = randomUUID();
+    assert.equal((await send(ticket)).status, 415);
+    assert.equal(received, undefined);
+    user = owner;
+    assert.equal((await send(ticket)).status, 503);
+    assert.deepEqual(received, { type: 'input_file', file_id: 'file_1' });
+    assert.deepEqual(deleted, ['https://example.test/v1/files/file_1']);
+    assert.equal((await service(request({ upload: { name, size: 40 * 1024 * 1024 + 1, data: 'YQ==' } }))).status, 413);
 });
 
 test('reject other methods, oversized declared lengths and oversized bodies before authentication', async () => {

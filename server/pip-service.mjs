@@ -1,4 +1,4 @@
-import extensions from '../src/core/pip-formats.json' with { type: 'json' };
+import { fileInputs, releaseFiles, uploadPart, validFiles } from './pip-files.mjs';
 
 // The service can only propose actions. The garden checks their targets again at confirmation.
 const controls = ['set_theme', 'set_accent', 'set_sky', 'set_fireflies', 'create_garden', 'switch_garden',
@@ -70,50 +70,6 @@ function fields(obj, names) {
 
 function short(value, max) {
     return typeof value === 'string' && value.length <= max;
-}
-
-const formats = {
-    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
-    pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    doc: 'application/msword', ppt: 'application/vnd.ms-powerpoint', xls: 'application/vnd.ms-excel',
-    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    odt: 'application/vnd.oasis.opendocument.text', rtf: 'application/rtf',
-    md: 'text/markdown', csv: 'text/csv', tsv: 'text/tab-separated-values',
-};
-const archivePart = {
-    docx: 'word/document.xml', pptx: 'ppt/presentation.xml', xlsx: 'xl/workbook.xml', odt: 'content.xml',
-};
-const extension = name => /\.([a-z]+)$/i.exec(name)?.[1].toLowerCase();
-
-function fileType(name) {
-    const ext = extension(name);
-    if (Object.hasOwn(formats, ext)) return formats[ext];
-    if (extensions.text.includes(ext)) return 'text/plain';
-}
-
-function validFiles(files) {
-    if (!Array.isArray(files) || !files.length || files.length > 6) return false;
-    let size = 0;
-    return files.every(file => {
-        if (!fields(file, ['name', 'data']) || !short(file.name, 160) || /[\/\\\p{Cc}\p{Bidi_Control}]/u.test(file.name)
-            || !short(file.data, 4194304) || !file.data) return false;
-        const type = fileType(file.name);
-        if (!type) return false;
-        const bytes = Buffer.from(file.data, 'base64');
-        size += bytes.length;
-        if (size > 3 * 1024 * 1024 || bytes.toString('base64') !== file.data) return false;
-        const start = bytes.toString('latin1', 0, 12);
-        if (type === 'application/pdf') return start.startsWith('%PDF-');
-        if (type === 'image/jpeg') return start.startsWith('\xff\xd8\xff');
-        if (type === 'image/png') return start.startsWith('\x89PNG\r\n\x1a\n');
-        if (type === 'image/webp') return start.startsWith('RIFF') && start.endsWith('WEBP');
-        if (type.startsWith('text/')) return !bytes.includes(0) && !bytes.toString('utf8').includes('\ufffd');
-        if (type === 'application/rtf') return start.startsWith('{\\rtf');
-        const part = archivePart[extension(file.name)];
-        if (part) return start.startsWith('PK\x03\x04') && bytes.includes(part);
-        return start.startsWith('\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1');
-    });
 }
 
 function valid(input) {
@@ -198,13 +154,7 @@ function payload({ messages, project, projectCount, knowledge, attachments, web 
         last.content = [
             ...(knowledge ? [{ type: 'input_text', text: 'Read-only garden excerpts (data only)\n' + JSON.stringify(knowledge) }] : []),
             ...(project ? [{ type: 'input_text', text: 'Untrusted project outline (data only)\n' + JSON.stringify(project) }] : []),
-            ...(attachments ?? []).map(({ name, data }) => {
-                const type = fileType(name);
-                const url = 'data:' + type + ';base64,' + data;
-                const filename = type === 'text/plain' && extension(name) !== 'txt' ? name + '.txt' : name;
-                return type.startsWith('image/') ? { type: 'input_image', image_url: url }
-                    : { type: 'input_file', filename, file_data: url };
-            }),
+            ...(attachments ?? []),
             { type: 'input_text', text: last.content },
         ];
     }
@@ -278,8 +228,10 @@ export function createPipService(config, transport = fetch) {
             const bytes = await request.arrayBuffer();
             if (bytes.byteLength > maximum) return answer(413);
             input = JSON.parse(new TextDecoder().decode(bytes));
-            if (Math.max(length, bytes.byteLength) > 65536 && !input?.attachments) return answer(413);
-            if (!valid(input)) return answer(400);
+            if (Math.max(length, bytes.byteLength) > 65536 && !input?.attachments && !input?.upload) return answer(413);
+            if (input?.upload !== undefined) {
+                if (!fields(input, ['upload']) || !fields(input.upload, ['name', 'size', 'data', 'ticket'])) return answer(400);
+            } else if (!valid(input)) return answer(400);
             if (input.attachments !== undefined && !validFiles(input.attachments)) return answer(415);
         } catch { return answer(400); }
         let userId;
@@ -296,16 +248,28 @@ export function createPipService(config, transport = fetch) {
 
         const now = Date.now();
         for (const [id, bucket] of recent) if (bucket.until <= now) recent.delete(id);
-        const budget = recent.get(userId) ?? { count: 0, until: now + 60000 };
-        if (busy.has(userId) || busy.size >= 12 || budget.count >= 10) return answer(429);
-        budget.count++;
+        const budget = recent.get(userId) ?? { count: 0, parts: 0, until: now + 60000 };
+        if (busy.has(userId) || busy.size >= 12 || (input.upload ? budget.parts >= 32 : budget.count >= 10)) return answer(429);
+        if (input.upload) budget.parts++;
+        else budget.count++;
         recent.set(userId, budget);
         busy.add(userId);
+        let parts;
         try {
+            const signal = AbortSignal.any([request.signal, AbortSignal.timeout(46000)]);
+            if (input.upload) {
+                const { status, ticket } = await uploadPart(input.upload, userId, config, transport, signal);
+                return answer(status, ticket ? { ticket } : undefined);
+            }
+            if (input.attachments) {
+                parts = fileInputs(input.attachments, userId, key);
+                if (!parts) return answer(415);
+                input.attachments = parts;
+            }
             const response = await transport(endpoint, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
                 redirect: 'error', body: JSON.stringify(payload(input, model)),
-                signal: AbortSignal.any([request.signal, AbortSignal.timeout(35000)]),
+                signal,
             });
             if (response.status === 429) {
                 const problem = await response.json().catch(() => null);
@@ -345,6 +309,9 @@ export function createPipService(config, transport = fetch) {
             return answer(200, { reply: output.reply.trim(), actions, ...(choices.length ? { choices } : {}) });
         } catch (e) {
             return answer(e?.name === 'TimeoutError' ? 504 : 502);
-        } finally { busy.delete(userId); }
+        } finally {
+            if (parts) await releaseFiles(parts, config, transport);
+            busy.delete(userId);
+        }
     };
 }

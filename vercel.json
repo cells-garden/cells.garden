@@ -4,6 +4,9 @@
   "installCommand": "npm ci --ignore-scripts",
   "buildCommand": "npm run test:security && npm run build:web && npm run test:security",
   "outputDirectory": "dist",
+  "functions": {
+    "api/pip.mjs": { "maxDuration": 60 }
+  },
   "rewrites": [
     { "source": "/tutorial", "destination": "/index.html" },
     { "source": "/garden/:path*", "destination": "/index.html" },

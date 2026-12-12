@@ -60,7 +60,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     const tray = host.createDiv('pip-files');
     const composer = host.createDiv('pip-chat-input');
     const attach = composer.createEl('button', {
-        type: 'button', text: '+', attr: { 'aria-label': 'Attach files', title: 'Add documents or images' },
+        type: 'button', text: '+', attr: { 'aria-label': 'Attach files', title: 'Up to 12 files · 40 MB total' },
     });
     attach.hidden = !ask;
     const upload = composer.createEl('input', { type: 'file', attr: { accept: acceptFiles, multiple: '', hidden: '' } });
@@ -540,7 +540,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         timer = window.setTimeout(() => {
             stopPending();
             status.setText('No reply yet. Try again.');
-        }, 45000);
+        }, attached ? 240000 : 65000);
         update();
         try {
             const attachments = attached ? await prepareFiles(files, controller.signal) : undefined;
@@ -550,7 +550,9 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                 ...(attachments ? { attachments } : {}),
                 ...(count ? { projectCount: count } : {}),
                 ...(shared && target ? { project: pipContext(target) } : {}),
-            }, controller.signal);
+            }, controller.signal, text => {
+                if (pending === controller && current()) status.setText(text);
+            });
             if (controller.signal.aborted || !current()) return;
             const live = liveProject();
             if (target && (!live || scopeOf(live, shared) !== snapshot)) {

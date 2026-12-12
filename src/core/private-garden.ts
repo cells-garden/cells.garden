@@ -37,8 +37,10 @@ export function writePrivate(app: GardenApp, key: string, value: unknown): boole
 }
 
 const dialogs = new WeakMap<GardenApp, Set<PrivateModal>>();
+export const privateComposer = new WeakMap<GardenApp, () => void>();
 
 export function closePrivate(app: GardenApp) {
+    privateComposer.get(app)?.();
     closeMenu(document);
     for (const modal of dialogs.get(app) ?? []) modal.close();
 }
@@ -65,6 +67,7 @@ export class PrivateModal extends Modal {
 
     open() {
         if (this.origin !== this.owner.store.key || !privateReady(this.owner)) return;
+        privateComposer.get(this.owner)?.();
         const open = dialogs.get(this.owner) ?? new Set<PrivateModal>();
         open.add(this);
         dialogs.set(this.owner, open);

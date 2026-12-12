@@ -147,8 +147,8 @@ function keyboard(): Group[] {
             ['Copy, cut, paste', mod + ' C X V'], ['Delete selection', 'Delete'],
         ]],
         ['Pip & review', [
-            ['Keep, rest, compost, skip', '1 2 3 4'], ['Preview or save', mod + ' Enter'],
-            ['Switch writing mode', mod + ' Shift Enter'], ['Send message', 'Enter'], ['New line', 'Shift Enter'], ['Stop reply', 'Esc'],
+            ['Keep, rest, compost, skip', '1 2 3 4'], ['Save note', mod + ' Enter'],
+            ['Send message', 'Enter'], ['New line', 'Shift Enter'], ['Pip options', '/'], ['Stop or close', 'Esc'],
         ]],
         ['Logbook', [
             ['Turn page', '← →'], ['Flip through', 'Hold ← or →'], ['First, last', 'Home End'], ['Edit, menu', 'E M'],
@@ -163,6 +163,7 @@ function keyboard(): Group[] {
 const touch: Group[] = [
     ['Garden', [
         ['Move the view', 'Drag'], ['Zoom around a point', 'Pinch'], ['Fit garden', 'Two-finger tap'],
+        ['Ask Pip', 'Double-tap Pip'], ['Speak to Pip', 'Hold, release to send'], ['Cancel voice', 'Slide away'],
         ['Plant menu', 'Hold and release'],
     ]],
     ['Board', [
@@ -172,8 +173,7 @@ const touch: Group[] = [
     ]],
     ['Logbook', [
         ['Collection on iPhone & iPad', 'Turn sideways'], ['Turn page', 'Swipe sideways'],
-        ['Flip through', 'Swipe again mid-turn'], ['Look closer', 'Tap a bloom or pinch'],
-        ['Move while zoomed', 'Two-finger drag'], ['Reset zoom', 'Tap page'],
+        ['Flip through', 'Swipe again mid-turn'], ['Note or flower', 'Tap in portrait'],
     ]],
     ['Garden tour', [['Change step', 'Swipe sideways']]],
 ];

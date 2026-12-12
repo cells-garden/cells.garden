@@ -2,12 +2,13 @@
  * The crow, the first pet: it lives on the ground among the plants and now and
  * then takes to the air. It walks, hops and pecks, and sometimes flies off,
  * glides and lands somewhere else in the world. When the camera has moved on
- * and left it out of sight, it flies over to where the camera is. Tap to
- * write in the journal and hold to make it hop.
+ * and left it out of sight, it flies over to where the camera is. Double-tap
+ * to type to Pip or hold to speak.
  */
 import './shim';
 import { PIXEL_SCALE } from './model';
 import type { PetLife, PetScene, PetSpot } from './pets';
+import type { SpeechCapture } from './pip-speech';
 
 /**
  * Crow atlas: 160 x 160 PNG, 8 x 8 cells, each frame 20 x 20 native pixels.
@@ -67,8 +68,10 @@ const LIFT = 36;
 const LIFT_REACH = 20;
 /** Shorter than this, a trip is a hop rather than a flight. */
 const MIN_FLIGHT = 90;
-/** Hold a finger on the crow this long and it hops. */
-const HOLD_MS = 520;
+const HOLD_MS = 420;
+const DOUBLE_MS = 380;
+type Tap = { x: number; y: number; at: number; type: string };
+type Press = Tap & { id: number; watch: AbortController; held: boolean; speech?: SpeechCapture };
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 /** How long one play-through of an animation takes. */
@@ -85,10 +88,16 @@ interface CrowLife extends PetLife {
 }
 
 /** The crow's behaviour module: see PetType in pets.ts. */
-export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | null, onTap: (x: number) => void): CrowLife {
+export function mountCrow(
+    layer: HTMLElement, scene: PetScene, spot: PetSpot | null,
+    onTap: (x: number, voice?: boolean) => SpeechCapture | void,
+): CrowLife {
     const crow = layer.createEl('button', {
         cls: 'garden-pet garden-pet-crow',
-        attr: { type: 'button', 'aria-label': 'Pip the crow. Tap for your private journal. Hold to make her hop.' },
+        attr: {
+            type: 'button', 'aria-label': 'Pip the crow. Double-tap to type. Hold to speak. Slide away to cancel.',
+            'aria-keyshortcuts': 'Enter Space',
+        },
     });
     crow.setCssProps({ '--crow-atlas': 'url("' + CROW_ATLAS_URL + '")' });
     // Keep sprite scale self-contained so stale CSS can never shrink or mis-crop it.
@@ -144,8 +153,8 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
     let moveToken = 0;
     let nextTimer: number | null = null;
     let holdTimer: number | null = null;
-    let press: { x: number; y: number; at: number } | null = null;
-    let held = false;
+    let press: Press | null = null;
+    let lastTap: Tap | null = null;
 
     /** (x, y) is where the feet touch; the frame hangs above them, mirrored when it faces left. */
     const place = (nextX: number, nextY: number) => {
@@ -316,24 +325,41 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
         else fly(spotIn(Math.random() < 0.7 ? inView() : world, 160));
     };
 
-    const hopOnHold = () => {
-        if (!live || scene.reducedMotion || mode === 'flying') return;
-        nextTimer = clear(nextTimer);
-        hop();
+    const endPress = () => {
+        holdTimer = clear(holdTimer);
+        press?.watch.abort();
+        press = null;
     };
+    const cancelPress = () => {
+        const speech = press?.speech;
+        lastTap = null;
+        endPress();
+        speech?.cancel();
+    };
+    const movedAway = (e: PointerEvent, start: Press) =>
+        Math.hypot(e.clientX - start.x, e.clientY - start.y) > (start.held ? 48 : 12);
 
     // The crow handles its own presses: the camera must not pan and the
     // garden's menus must not open under it.
     const keep = (e: Event) => e.stopPropagation();
     crow.addEventListener('touchstart', keep, { passive: true });
     crow.addEventListener('touchmove', keep, { passive: true });
-    crow.addEventListener('touchend', keep, { passive: true });
+    crow.addEventListener('touchend', e => {
+        keep(e);
+        // A synthesized click after pointerup can dismiss the new composer.
+        if (e.cancelable) e.preventDefault();
+    }, { passive: false });
     crow.addEventListener('mousedown', keep);
     crow.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (live && e.detail === 0) onTap(x);
+        // Native keyboard and accessibility activation need only one click.
+        if (live && e.detail === 0 && !press) {
+            lastTap = null;
+            onTap(x);
+        }
     });
+    crow.addEventListener('dblclick', e => { e.preventDefault(); keep(e); });
     crow.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -341,43 +367,61 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
 
     crow.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
-        if (!e.isPrimary || e.button !== 0) return;
+        if (!live || !e.isPrimary || e.button !== 0 || e.ctrlKey) return cancelPress();
         crow.setPointerCapture?.(e.pointerId);
-        press = { x: e.clientX, y: e.clientY, at: performance.now() };
-        held = false;
-        holdTimer = clear(holdTimer);
+        const watch = new AbortController();
+        const doc = crow.ownerDocument;
+        const start: Press = {
+            x: e.clientX, y: e.clientY, at: performance.now(), type: e.pointerType, id: e.pointerId, watch, held: false,
+        };
+        press = start;
+        // A second finger anywhere cancels speech, even outside the garden.
+        doc.addEventListener('pointerdown', cancelPress, { capture: true, signal: watch.signal });
+        doc.addEventListener('visibilitychange', () => { if (doc.hidden) cancelPress(); }, { signal: watch.signal });
+        window.addEventListener('pagehide', cancelPress, { signal: watch.signal });
         holdTimer = window.setTimeout(() => {
             holdTimer = null;
-            if (!press) return;
-            held = true;
-            hopOnHold();
+            if (!live || press !== start || !crow.isConnected || doc.hidden) return;
+            start.held = true;
+            lastTap = null;
+            const speech = onTap(x, true);
+            if (press !== start) speech?.cancel();
+            else if (speech) start.speech = speech;
         }, HOLD_MS);
     });
 
     crow.addEventListener('pointermove', (e) => {
-        if (!press || holdTimer === null) return;
-        if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) holdTimer = clear(holdTimer);
+        if (press?.id === e.pointerId && movedAway(e, press)) cancelPress();
     });
 
     crow.addEventListener('pointerup', (e) => {
         e.stopPropagation();
-        if (!e.isPrimary || e.button !== 0) return;
-        holdTimer = clear(holdTimer);
+        if (!press || press.id !== e.pointerId) return;
+        if (!live || !e.isPrimary || e.button !== 0 || movedAway(e, press)) return cancelPress();
         const started = press;
-        press = null;
-        if (!started || held) return;
-        if (Math.hypot(e.clientX - started.x, e.clientY - started.y) < 10 && performance.now() - started.at < HOLD_MS) {
+        endPress();
+        // The composer now owns any final recognition result, even if the
+        // garden redraws and disposes this crow during the next frame.
+        if (started.held) return started.speech?.release();
+        const at = performance.now();
+        if (at - started.at >= HOLD_MS) return cancelPress();
+        if (lastTap && lastTap.type === started.type && at - lastTap.at <= DOUBLE_MS &&
+            Math.hypot(started.x - lastTap.x, started.y - lastTap.y) <= 28) {
+            lastTap = null;
             onTap(x);
-        }
+        } else lastTap = { x: started.x, y: started.y, at, type: started.type };
     });
 
-    crow.addEventListener('pointercancel', () => {
-        holdTimer = clear(holdTimer);
-        press = null;
+    crow.addEventListener('pointercancel', cancelPress);
+    crow.addEventListener('lostpointercapture', e => {
+        if (press?.id === e.pointerId) cancelPress();
     });
 
     crow.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.stopPropagation();
+            if (e.repeat || e.isComposing || press) e.preventDefault();
+        }
     });
 
     place(x, y);
@@ -425,8 +469,7 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
             stopFrames();
             stopMoving();
             nextTimer = clear(nextTimer);
-            holdTimer = clear(holdTimer);
-            press = null;
+            cancelPress();
             return { x, facing };
         },
     };

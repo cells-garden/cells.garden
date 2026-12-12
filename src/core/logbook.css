@@ -39,12 +39,21 @@
     padding: 4px 10px;
 }
 .logbook-menu { position: relative; margin-right: auto; }
+.logbook-menu > summary {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 20px;
+    list-style: none;
+}
+.logbook-menu > summary::-webkit-details-marker { display: none; }
 .logbook-menu summary {
-    padding: 10px 0;
     color: var(--text-muted);
     cursor: pointer;
-    font-size: 13px;
 }
+.logbook-full summary { padding: 10px 0; font-size: 13px; }
 .logbook-menu summary:hover, .logbook-menu[open] summary { color: var(--text-normal); }
 .logbook-menu-items {
     position: absolute;
@@ -99,7 +108,6 @@
     scrollbar-width: thin;
 }
 .logbook-shelf img { width: 68px; height: auto; image-rendering: pixelated; }
-.logbook-shelf > img { width: 136px; margin: 18px auto; }
 .logbook-shelf button:first-child { margin-left: auto; }
 .logbook-shelf button:last-child { margin-right: auto; }
 .logbook-shelf button {
@@ -119,9 +127,9 @@
 .logbook-shelf button[aria-pressed=true] { color: var(--interactive-accent); }
 .logbook-shelf button[aria-pressed=true] img { transform: perspective(245px) rotateY(-17deg); }
 .logbook-shelf button:is(:hover, :focus-visible) img { transform: perspective(245px) translateZ(20px) rotateY(0deg); }
-/* The reader alone fills the screen. A spread is always available to assistive
+/* The cover and reader fill the screen. A spread is always available to assistive
    technology, and doubles as the portrait and non-WebGL reading surface. */
-.garden-logbook.is-reading.modal {
+.garden-logbook:is(.is-reading, .is-empty, .is-writing).modal {
     position: fixed;
     inset: 0;
     width: 100%;
@@ -135,13 +143,45 @@
     background: linear-gradient(#0006, #0006), url('../assets/ground_tile.png') center / 48px 48px;
     background-color: var(--background-primary);
 }
-.garden-logbook.is-reading .modal-close-button {
+.garden-logbook:is(.is-reading, .is-empty) .modal-close-button {
     top: max(4px, env(safe-area-inset-top));
     right: max(8px, env(safe-area-inset-right));
     width: 44px;
     height: 44px;
     color: var(--text-muted);
     z-index: 1;
+}
+.garden-logbook.is-empty .modal-content {
+    container-type: size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr auto 1fr;
+    height: 100%;
+    place-items: center;
+}
+.garden-logbook.is-empty .logbook-cover {
+    grid-row: 2;
+    width: min(84cqw, 74cqh, max(32px, calc(95cqh - 108px)));
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    cursor: pointer;
+    touch-action: none;
+}
+.logbook-cover img {
+    display: block;
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    pointer-events: none;
+}
+.garden-logbook.is-empty select {
+    grid-row: 3;
+    align-self: start;
+    margin-top: 8px;
+    width: min(100%, 340px);
 }
 .is-reading .modal-content {
     display: grid;
@@ -153,7 +193,7 @@
     place-items: center;
     min-height: 0;
     position: relative;
-    touch-action: pan-y pinch-zoom;
+    touch-action: pan-y;
 }
 .is-reading .logbook-viewport {
     width: min(96%, 155dvh);
@@ -171,8 +211,11 @@
 .garden-logbook .logbook-turns[hidden] { display: none; }
 .is-reading .logbook-stage.has-mesh { touch-action: none; user-select: none; -webkit-touch-callout: none; }
 .is-reading .has-mesh .logbook-viewport { opacity: 0; pointer-events: none; }
-.is-reading .has-mesh .logbook-mesh { pointer-events: auto; cursor: zoom-in; }
-.is-reading .is-zoomed .logbook-mesh { cursor: zoom-out; }
+.is-reading .has-mesh .logbook-mesh { pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) {
+    .is-reading .has-mesh .logbook-mesh { cursor: zoom-in; }
+    .is-reading .is-zoomed .logbook-mesh { cursor: zoom-out; }
+}
 .garden-logbook.is-reading .logbook-actions {
     margin: 0;
     display: grid;
@@ -374,16 +417,60 @@
 .logbook-harvest .logbook-right { margin: 0; grid-template-rows: 1fr auto; height: 190px; color: var(--text-muted); }
 .logbook-harvest h3 { margin: 0 0 8px; }
 
-.garden-logbook .logbook-tabs { display: none; }
+.garden-logbook.is-writing .modal-close-button { display: none; }
+.is-writing .modal-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.is-writing .logbook-edit-bar {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.is-writing .logbook-edit-bar button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    color: var(--interactive-accent);
+    font-weight: 600;
+    font-size: 16px;
+}
+.is-writing .logbook-edit-bar button:first-child { font-size: 24px; font-weight: 400; color: var(--text-muted); }
+.is-writing .logbook-stage {
+    width: min(100%, 1050px, 138dvh);
+    margin-block: auto;
+    flex-shrink: 0;
+    touch-action: pan-y;
+}
+.is-writing .logbook-field { width: min(100%, 420px); }
+.is-writing .logbook-spread { font-size: clamp(14px, 2.8cqw, 28px); }
+.is-writing .logbook-left footer input {
+    margin: 0;
+    padding-block: 0;
+    border: none;
+    font-family: inherit;
+    min-height: 36px;
+}
 @container logbook (max-width: 580px) {
-    .garden-logbook .logbook-tabs { display: flex; justify-content: center; margin-top: 4px; }
     .logbook-spread { width: 200%; font-size: clamp(16px, 5cqw, 21px); }
+    .is-writing .logbook-spread { font-size: clamp(16px, 5cqw, 21px); }
     .show-flower .logbook-spread { transform: translateX(-50%); }
     .is-reading .logbook-viewport { width: min(100%, 80dvh); cursor: pointer; }
 }
 @media (orientation: landscape) {
     .is-reading .logbook-viewport { width: min(96%, 152dvh); }
-    .is-reading .logbook-spread { width: 100%; font-size: clamp(12px, 2.8cqw, 22px); }
+    .is-writing .logbook-stage { width: min(100%, 1050px, 136dvh); }
+    :is(.is-reading, .is-writing) .logbook-spread { width: 100%; transform: none; font-size: clamp(12px, 2.8cqw, 22px); }
 }
 @container logbook (max-width: 385px) {
     .garden-logbook .logbook-actions button { padding-inline: 9px; }

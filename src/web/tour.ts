@@ -11,7 +11,7 @@ const chapters = [
     ['Sketch the cover', 'Tasks start as Minerals. Drag this one to Stem or tap to finish.', 'Finish task'],
     ['Watch it grow', 'Finished tasks grow the stem. Add your sketch to Flowers.', 'Add flower'],
     ['Your first flower', 'Hold or right-click a flower, then press it into your logbook.', 'Press flower'],
-    ['A page to keep', 'Your logbook stays on this device. Tap Pip the crow to write a private note.', 'Enter garden'],
+    ['A page to keep', 'Private notes live in your logbook. Double-tap Pip to type, or hold to speak.', 'Enter garden'],
 ];
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

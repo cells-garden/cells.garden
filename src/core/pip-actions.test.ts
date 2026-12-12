@@ -42,7 +42,7 @@ function setup() {
     const state = {
         store: { key: 'garden' }, account: null as { userId: string } | null,
         gardenData: [project, other], ready: true, archived: false, resting: false, privateSave: true,
-        focusId: null as string | null, saves: 0, renders: 0, saved: true, note: '',
+        focusId: null as string | null, focusTask: null as string | null, saves: 0, renders: 0, saved: true, note: '',
         screens: [] as string[],
         view: { scheduleRender() { state.renders++; } },
         assetManager: { assignRandomImage: (zone: string, type: string) => type + '/' + zone },
@@ -61,7 +61,8 @@ function setup() {
         },
         setFocus(p: ProjectData, item?: LayerItem) { state.open('focus', p, item); },
     };
-    const plan = (actions: PipAction[], shared = true) => pipPlan(state as unknown as GardenApp, project, actions, shared);
+    const plan = (actions: PipAction[], shared: boolean | 'local' = true) =>
+        pipPlan(state as unknown as GardenApp, project, actions, shared);
     return { state, project, plan, other };
 }
 
@@ -219,4 +220,140 @@ test('failed private writes and pending garden saves are never reported as succe
     await assert.rejects(add.apply(), /could not save/);
     await assert.rejects(add.apply(), /already used/);
     assert.equal(state.saves, 1);
+});
+
+test('new task actions require an exact local match or shared index and no supplied text', () => {
+    const { state, project, plan } = setup();
+    project.minerals[1].highlighted = false;
+    const changes = [action('prioritize_task', 2), action('highlight_task', 2), action('reopen_task', 1)];
+    for (const permission of [false, 'true' as unknown as boolean, 1 as unknown as boolean]) {
+        assert.deepEqual(plan(changes, permission), []);
+    }
+    for (const permission of [true, 'local'] as const) {
+        assert.equal(plan(changes, permission).length, 3);
+        for (const change of changes) {
+            for (const index of [0, -1, 1.5, 6, NaN, Infinity]) {
+                assert.deepEqual(plan([{ ...change, index }], permission), []);
+            }
+            for (const text of [' ', 'Cover', 'do something else']) {
+                assert.deepEqual(plan([{ ...change, text }], permission), []);
+            }
+        }
+    }
+    project.minerals.push(...Array.from({ length: 30 }, (_, i) => ({ ...cell('Task ' + i), highlighted: false })));
+    project.stem.push(...Array.from({ length: 6 }, (_, i) => cell('Old ' + i)));
+    assert.deepEqual(plan([action('prioritize_task', 26), action('highlight_task', 26), action('reopen_task', 6)]), []);
+    assert.equal(state.saves, 0);
+});
+
+test('one click per change uses the original row, preserving live metadata and restoring the current sprite', async () => {
+    const { state, project, plan, other } = setup();
+    project.sharedPlantId = 'shared';
+    project.minerals.unshift({ ...cell('Already done'), isComplete: true });
+    delete project.minerals[2].highlighted;
+    const done = { ...cell('Ink study'), isComplete: true, extra: { custom: 1 } };
+    project.stem = [cell('Old'), cell('Older'), done, cell('Line'), cell('Color'), cell('Light'), cell('Final')];
+    assert.deepEqual(pipContext(project).finished, ['Ink study', 'Line', 'Color', 'Light', 'Final']);
+    const before = structuredClone(state.gardenData);
+    const changes = [action('prioritize_task', 2), action('highlight_task', 2), action('reopen_task', 1)];
+    const buttons = plan([...changes, ...changes]);
+    assert.equal(buttons.length, 3);
+    assert.deepEqual(state.gardenData, before);
+    assert.equal(state.saves, 0);
+    for (const [i, name] of ['Prioritize', 'Highlight', 'Reopen'].entries()) {
+        assert.equal(buttons[i].opensView, false);
+        assert.ok(buttons[i].label.startsWith(name));
+        assert.match(buttons[i].label, /“(Sketch|Ink study)” in Picture book.*everyone with access/);
+        assert.doesNotMatch(buttons[i].label, /secret/);
+    }
+    const live = state.gardenData[0] = structuredClone(project);
+    const sketch = live.minerals[2];
+    sketch.note = 'Updated in a second window';
+    const sketchBefore = structuredClone(sketch);
+    live.plantType = 'plant_2';
+    await buttons[0].apply();
+    assert.deepEqual(live.minerals.map(row => row.content), ['Sketch', 'Already done', 'Cover', 'Ink']);
+    assert.deepEqual(live.minerals[0], sketchBefore);
+    assert.equal(live.stem.length, 7);
+    await buttons[1].apply();
+    assert.deepEqual(live.minerals[0], { ...sketchBefore, highlighted: true });
+    await buttons[2].apply();
+    assert.deepEqual(live.minerals[0], { ...done, imagePath: 'plant_2/minerals', isComplete: false });
+    assert.deepEqual(live.stem, before[0].stem.filter(row => row.id !== done.id));
+    for (const button of buttons) await assert.rejects(button.apply(), /already used/);
+    assert.equal(state.saves, 3);
+    assert.equal(state.renders, 3);
+    assert.deepEqual(other, before[1]);
+});
+
+test('duplicate proposals and existing titles are ignored, including changes while awaiting confirmation', async () => {
+    const { project, plan, state } = setup();
+    const add = (text: string) => action('add_task', 0, text);
+    assert.deepEqual(plan([
+        add('  ＣOVER '), add('First   draft'), action('add_root', 0, 'DRAW Together'), action('add_flower', 0, 'First print'),
+        action('prioritize_task', 1), action('highlight_task', 1),
+    ]), []);
+    const pending = plan([add('Choose paper'), add('Choose   Paper'), add('  choose PAPER  ')], false);
+    assert.equal(pending.length, 1);
+    const [other] = plan([add('CHOOSE paper')]);
+    await pending[0].apply();
+    await assert.rejects(other.apply(), /changed/);
+    assert.deepEqual(plan([add('choose paper')]), []);
+    assert.equal(state.saves, 1);
+    assert.equal(project.minerals.length, 4);
+    project.minerals.push({ ...cell('Other id'), content: 'first Draft' });
+    assert.deepEqual(plan([action('reopen_task', 1)]), []);
+    state.focusId = project.id;
+    assert.deepEqual(plan([action('focus')]), []);
+    state.focusTask = project.minerals[0].id;
+    assert.deepEqual(plan([action('focus', 1)]), []);
+});
+
+test('incomplete or ambiguous titles, switched accounts and stale targets are rejected without writes', async () => {
+    const cases: [PipAction, (p: ProjectData) => void][] = [
+        [action('prioritize_task', 2), p => { p.minerals.shift(); }],
+        [action('prioritize_task', 2), p => { p.minerals[1].content = 'x'.repeat(181); }],
+        [action('prioritize_task', 2), p => { p.minerals[1].isComplete = true; }],
+        [action('highlight_task', 2), p => { p.minerals[1].highlighted = true; }],
+        [action('highlight_task', 2), p => { p.minerals.push({ ...cell('Another'), content: '  SKETCH  ' }); }],
+        [action('highlight_task', 2), p => { p.roots.push({ ...p.minerals[1] }); }],
+        [action('reopen_task', 1), p => { p.stem[0].content = 'x'.repeat(179) + '🌱'; }],
+        [action('reopen_task', 1), p => { p.stem.push({ ...cell('Other'), content: 'First Draft' }); }],
+        [action('reopen_task', 1), p => { p.minerals.push({ ...cell('Other'), content: 'FIRST DRAFT' }); }],
+    ];
+    for (const [change, mutate] of cases) {
+        const { state, project, plan } = setup();
+        project.minerals.pop();
+        project.minerals[1].highlighted = false;
+        const [button] = plan([change]);
+        mutate(project);
+        const snapshot = structuredClone(project);
+        await assert.rejects(button.apply(), /changed/);
+        assert.deepEqual(project, snapshot);
+        assert.equal(state.saves, 0);
+        assert.deepEqual(plan([change]), []);
+    }
+    const { state, project, plan } = setup();
+    project.minerals[1].highlighted = false;
+    const buttons = plan([action('prioritize_task', 2), action('reopen_task', 1), action('highlight_task', 2)], 'local');
+    state.account = { userId: 'another' };
+    for (const button of buttons) await assert.rejects(button.apply(), /changed/);
+    assert.equal(state.saves, 0);
+});
+
+test('a stale finished index cannot reopen a newer item and a failed save cannot be repeated', async () => {
+    const { state, project, plan } = setup();
+    const change = action('reopen_task', 1);
+    const [old] = plan([change]);
+    project.stem.push(...Array.from({ length: 5 }, (_, i) => cell('Study ' + i)));
+    await assert.rejects(old.apply(), /changed/);
+    assert.equal(state.saves, 0);
+    const [live] = plan([change]);
+    state.saved = false;
+    await assert.rejects(live.apply(), /could not save/);
+    await assert.rejects(live.apply(), /already used/);
+    assert.equal(state.saves, 1);
+    assert.equal(project.stem.length, 5);
+    assert.equal(project.minerals[0].content, 'Study 0');
+    assert.deepEqual(plan([action('add_task', 0, 'Study 0')]), []);
 });

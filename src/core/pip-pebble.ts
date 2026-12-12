@@ -1,4 +1,5 @@
-import { openPip, visits } from './pip';
+import { openPip } from './pip';
+import { openNotes } from './logbook';
 import { changedMoment, mayLeavePebble, projectMoment } from './pip-journal';
 import type { GardenApp } from './app';
 import { mountCrow } from './crow';
@@ -7,10 +8,6 @@ import { readPrivate, writePrivate } from './private-garden';
 
 type Snapshot = { store: GardenApp['store']; moments: Map<string, ReturnType<typeof projectMoment>> };
 const previous = new WeakMap<GardenApp, Snapshot>();
-
-export function forgetMoments(app: GardenApp) {
-    previous.delete(app);
-}
 
 /** Compare only worlds that reached the screen, never a discarded render stage. */
 function changedProject(app: GardenApp) {
@@ -31,11 +28,16 @@ export function mountPip(layer: HTMLElement, scene: PetScene, spot: PetSpot | nu
     let pending = false;
     let destination: string | undefined;
     const plants = () => Array.from(layer.parentElement?.querySelectorAll<HTMLElement>('.garden-plant-wrapper') ?? []);
-    const crow = mountCrow(layer, scene, spot, x => {
-        if (app.store !== store || app.focusId) return;
-        const nearest = plants().sort((a, b) => Math.abs(a.offsetLeft - x) - Math.abs(b.offsetLeft - x))[0];
-        openPip(app, app.visibleProjects.find(p => p.id === (destination || nearest?.dataset.projectId)));
-    });
+    // Pip stays quietly at home during Focus, still available on tap.
+    const focused = !!app.focusId;
+    const crow = mountCrow(layer, focused ? { ...scene, reducedMotion: true } : scene,
+        focused ? { x: scene.shelterX, facing: 1 } : spot, (x, voice) => {
+            if (app.store !== store) return;
+            const nearest = plants().sort((a, b) => Math.abs(a.offsetLeft - x) - Math.abs(b.offsetLeft - x))[0];
+            const id = app.focusId || destination || nearest?.dataset.projectId;
+            dismiss();
+            return openPip(app, app.visibleProjects.find(p => p.id === id), voice, layer.querySelector('.garden-pet-crow') ?? undefined);
+        });
 
     const dismiss = () => {
         window.clearTimeout(timer);
@@ -44,10 +46,9 @@ export function mountPip(layer: HTMLElement, scene: PetScene, spot: PetSpot | nu
         pebble?.remove();
         pebble = undefined;
     };
-    const visit = { dismiss, flyHome: () => crow.visit(scene.shelterX) };
     const busy = () => doc.hidden || !layer.isConnected || app.store !== store ||
         !!doc.activeElement?.closest('input, textarea, select, [contenteditable="true"]') ||
-        !!doc.querySelector('.modal-container, .garden-context-menu, .garden-notifications-panel, .sortable-drag');
+        !!doc.querySelector('.modal-container, .pip-composer, .garden-context-menu, .garden-notifications-panel, .sortable-drag');
     const allowed = () => mayLeavePebble(
         readPrivate(app, 'pip-hints', true), readPrivate(app, 'pip-day', ''), !!app.focusId, busy(),
     );
@@ -78,7 +79,8 @@ export function mountPip(layer: HTMLElement, scene: PetScene, spot: PetSpot | nu
             }
             pebble.onclick = e => {
                 e.stopPropagation();
-                if (app.store === store && !app.focusId) openPip(app, project);
+                dismiss();
+                if (app.store === store && !app.focusId) openNotes(app, project);
             };
             timer = window.setTimeout(() => {
                 if (!scene.reducedMotion) pebble?.addClass('is-fading');
@@ -90,13 +92,15 @@ export function mountPip(layer: HTMLElement, scene: PetScene, spot: PetSpot | nu
     return {
         start() {
             crow.start();
-            visits.set(app, visit);
+            if (focused) {
+                previous.delete(app);
+                return;
+            }
             const project = changedProject(app);
             if (project) timer = window.setTimeout(() => invite(project.id), 4000);
         },
         stop() {
             dismiss();
-            if (visits.get(app) === visit) visits.delete(app);
             return crow.stop();
         },
     };

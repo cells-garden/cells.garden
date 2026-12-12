@@ -68,8 +68,8 @@ function boardPair(host: HTMLElement, event: TouchEvent, firstAt: number | undef
             }
         },
         select() {
-            // End before the board's 250 ms drag delay. Leave page pinch zoom
-            // available by suppressing the compatibility click only on release.
+            // End before the board's 250 ms drag delay. A pinch or a change
+            // in browser scale must never count as a two-finger tap.
             if (!valid || Date.now() - began >= 240 || scale !== doc.defaultView?.visualViewport?.scale || blocked() ||
                 !list?.isConnected || from.parentElement !== list || to.parentElement !== list) return;
             if (from === to) mouse('click', a, from, { ctrlKey: true });

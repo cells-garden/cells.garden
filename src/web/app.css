@@ -29,6 +29,19 @@ html, body {
 
 html.native-page-zoom, .native-page-zoom body { touch-action: auto; }
 
+/* Keep focus and dragging from scrolling the shell. The board and dialogs
+   scroll independently inside the existing safe-area and Home Screen bounds. */
+.ios-garden body, .ios-garden #app { overflow: clip; }
+
+/* iPad can report a fine pointer. Cover editors outside modals too, without
+   changing the metrics of range controls or the size of larger text. */
+:root.ios-garden :is(
+    textarea, select, [contenteditable]:not([contenteditable="false"]),
+    input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="button"], [type="submit"])
+) {
+    font-size: max(16px, 1em);
+}
+
 .garden-problem {
     position: fixed;
     left: 12px;
@@ -170,6 +183,8 @@ button {
     z-index: 50;
     pointer-events: none;
 }
+/* Leave room for the Garden menu in place of the narrower Files button. */
+.local-navigation.has-garden-menu { left: calc(92px + env(safe-area-inset-left, 0px)); }
 .local-navigation > * { pointer-events: auto; }
 .local-navigation button {
     font: inherit;

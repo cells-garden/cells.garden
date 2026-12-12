@@ -4,6 +4,7 @@ import { clip } from './assign';
 import { PLANT_TYPES, plantTypeName } from './assets';
 import { EXTRAS } from './extras';
 import { BookView } from './logbook-view';
+import { privateNotes } from './logbook-notes';
 import { localDate, pressing, recordsFrom, replaceRecord, volumes, type Harvest, type Pressing, type Spread } from './logbook-data';
 import { FIXED_STACK_STEP, PIXEL_SCALE, type LayerItem, type ProjectData } from './model';
 import { PrivateModal, privateReady, readPrivate, writePrivate } from './private-garden';
@@ -37,6 +38,14 @@ export function openLogbook(app: GardenApp, project?: ProjectData) {
     book.browse(project?.id);
 }
 
+export function openNotes(app: GardenApp, project?: ProjectData) {
+    if (!EXTRAS || !privateReady(app)) return;
+    const book = new Logbook(app);
+    book.open();
+    book.browse(project?.id);
+    book.showNotes?.();
+}
+
 /** A rotation owns only the reader that it opened. Never discard an editor. */
 export function openCollection(app: GardenApp): (() => void) | undefined {
     if (!EXTRAS || !privateReady(app) || !app.logbookEntries().length) return;
@@ -44,7 +53,8 @@ export function openCollection(app: GardenApp): (() => void) | undefined {
     book.open();
     book.browse();
     return () => {
-        if (book.modalEl.hasClass('is-reading') && book.containerEl.isConnected) book.close();
+        if (book.modalEl.hasClass('is-reading') && book.containerEl.isConnected &&
+            !book.modalEl.querySelector('.logbook-notes[open], .logbook-notes.has-draft')) book.close();
     };
 }
 
@@ -91,9 +101,9 @@ function removeButton(parent: HTMLElement, text: string, remove: () => void) {
 
 function menu(parent: HTMLElement) {
     const details = parent.createEl('details', { cls: 'logbook-menu' });
-    const summary = details.createEl('summary', { text: 'Menu' });
+    const summary = details.createEl('summary', { text: '⋯', attr: { 'aria-label': 'Menu', title: 'Menu' } });
     details.addEventListener('keydown', e => {
-        if (e.key !== 'Escape' || !details.open) return;
+        if (e.key !== 'Escape' || !details.open || isComposing(e)) return;
         e.preventDefault();
         details.open = false;
         summary.focus();
@@ -104,6 +114,7 @@ function menu(parent: HTMLElement) {
 /** Neither private notes nor feedback is written into a plant, including shared plants. */
 class Logbook extends PrivateModal {
     private view?: BookView;
+    showNotes?: () => void;
 
     constructor(private readonly garden: GardenApp) {
         super(garden);
@@ -114,24 +125,78 @@ class Logbook extends PrivateModal {
     close() {
         this.view?.dispose();
         this.view = undefined;
+        this.showNotes = undefined;
         super.close();
     }
 
-    private page(title: string, icon?: string) {
+    private clear(title: string) {
         this.view?.dispose();
         this.view = undefined;
-        this.modalEl.removeClass('is-reading');
+        this.showNotes = undefined;
+        this.modalEl.removeClass('is-reading', 'is-empty', 'is-writing');
         this.modalEl.onkeydown = null;
         const el = this.contentEl;
         el.empty();
         this.modalEl.setAttribute('aria-label', title);
+        this.modalEl.scrollTop = 0;
+        return el;
+    }
+
+    private page(title: string, icon?: string) {
+        const el = this.clear(title);
         const header = el.createEl('header', { cls: 'logbook-row logbook-head' });
         const head = header.createEl('h2', { text: title, attr: { tabindex: '-1' } });
         if (icon) head.prepend(createEl('img', { attr: { src: icon, alt: '' } }));
         header.createEl('small', { text: 'Private on this device' });
         head.focus();
-        this.modalEl.scrollTop = 0;
         return el;
+    }
+
+    private cover(projectId?: string) {
+        const el = this.clear('Logbook');
+        this.modalEl.addClass('is-empty');
+        let chooser: HTMLSelectElement | undefined;
+        const cover = button(el, '', () => {
+            const open = el.querySelector<HTMLDetailsElement>('.logbook-menu[open]');
+            if (open) {
+                open.open = false;
+                return;
+            }
+            const projects = this.garden.gardenData;
+            if (!projects.length) {
+                this.close();
+                void this.garden.view?.createNewProject();
+                return;
+            }
+            const otherEntries = this.entries().length > 0;
+            if (projects.length === 1 && !otherEntries) return this.press(projects[0]);
+            if (!chooser) {
+                const choices: [string, string][] = [['', 'Choose a project']];
+                if (otherEntries) choices.push(['*', 'All projects']);
+                for (const project of projects) {
+                    choices.push([project.id, clip(project.seed, 55) + (this.garden.isArchived(project) ? ' · Archived' : '')]);
+                }
+                chooser = picker(el, 'Project', choices, '', id => {
+                    const project = this.garden.gardenData.find(p => p.id === id);
+                    if (project) this.press(project);
+                    else this.browse();
+                });
+                chooser.options[0].disabled = true;
+            }
+            chooser.focus({ preventScroll: true });
+        }, 'logbook-cover');
+        cover.setAttribute('aria-label', this.garden.gardenData.length ? 'Press flower' : 'New project');
+        cover.createEl('img', { attr: { src: bookUrl, alt: '', draggable: 'false' } });
+        const more = menu(el);
+        this.showNotes = privateNotes(more, this.garden, projectId);
+        this.modalEl.onkeydown = event => {
+            if (!this.acceptsKey(event) || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat ||
+                event.key.toLowerCase() !== 'm' || more.contains(event.target as Node) || event.target instanceof HTMLSelectElement) return;
+            event.preventDefault();
+            more.parentElement?.querySelector('summary')?.click();
+            more.parentElement?.querySelector('summary')?.focus();
+        };
+        cover.focus({ preventScroll: true });
     }
 
     private actions() {
@@ -158,7 +223,7 @@ class Logbook extends PrivateModal {
             if (key === 'logbook') this.garden.refreshLogbook();
             return true;
         }
-        const error = this.contentEl.querySelector('[role="alert"]') ?? this.contentEl.createEl('p', { attr: { role: 'alert' } });
+        const error = this.contentEl.querySelector(':scope > [role="alert"]') ?? this.contentEl.createEl('p', { attr: { role: 'alert' } });
         error.setText('Could not save on this device. Check your storage and try again.');
         return false;
     }
@@ -179,19 +244,40 @@ class Logbook extends PrivateModal {
         left.createEl('h3', { text: cutting.title });
         const right = spread.createEl('figure', { cls: 'logbook-right' });
         this.specimen(right, cutting);
-        const toggle = reading ? null : button(this.contentEl.createDiv('setting-item-control logbook-tabs'),
-            'View flower', () => showFlower(!viewport.classList.contains('show-flower')));
-        const showFlower = (show: boolean) => {
-            viewport.toggleClass('show-flower', show);
-            toggle?.setText(show ? 'Write note' : 'View flower');
-        };
-        if (!reading) left.addEventListener('focusin', () => showFlower(false));
+        const showFlower = (show: boolean) => viewport.toggleClass('show-flower', show);
+        if (!reading) {
+            left.addEventListener('focusin', () => showFlower(false));
+            let start: PointerEvent | undefined;
+            stage.onpointerdown = e => {
+                start = e.isPrimary && e.button === 0 ? e : undefined;
+            };
+            stage.onpointercancel = () => { start = undefined; };
+            stage.onpointerup = e => {
+                const origin = start;
+                start = undefined;
+                if (!origin || origin.pointerId !== e.pointerId || viewport.clientWidth >= spread.clientWidth) return;
+                const dx = e.clientX - origin.clientX, dy = e.clientY - origin.clientY;
+                if (Math.abs(dx) > Math.max(38, Math.abs(dy) * 1.5)) {
+                    const editing = left.querySelector<HTMLTextAreaElement>('textarea:focus');
+                    if (editing && editing === origin.target) return;
+                    editing?.blur();
+                    showFlower(dx < 0);
+                } else if (Math.hypot(dx, dy) < 10 && right.contains(origin.target as Node)) showFlower(false);
+            };
+        }
         showFlower(false);
         return { left, right, showFlower, stage, viewport };
     }
 
     browse(projectId?: string, year?: string, pageId?: string, direction?: 1 | -1, startOnFlower = !!pageId && direction === -1) {
         const entries = this.entries();
+        const projects = this.garden.gardenData;
+        const options = new Map(projects.map(p => [p.id, clip(p.seed, 55) + (this.garden.isArchived(p) ? ' · Archived' : '')]));
+        for (const { cutting } of entries) {
+            if (!options.has(cutting.projectId)) options.set(cutting.projectId, clip(cutting.title, 55));
+        }
+        // Deleting the last entry for a removed project can also remove its filter.
+        if (projectId && !options.has(projectId)) projectId = undefined;
         const books = volumes(entries, projectId);
         const pages = [...books.values()].flat();
         const selected = year && books.has(year) ? year : [...books.keys()][0];
@@ -199,23 +285,18 @@ class Logbook extends PrivateModal {
         const index = target ? pages.indexOf(target) : 0;
         const page = pages[index];
         const el = this.contentEl;
-        if (!page) this.page('Logbook');
-        else {
-            el.empty();
-            this.modalEl.addClass('is-reading');
-            this.modalEl.setAttribute('aria-label', 'Logbook');
-            this.modalEl.focus({ preventScroll: true });
-        }
+        if (!page) return this.cover(projectId);
+        el.empty();
+        this.modalEl.removeClass('is-empty', 'is-writing');
+        this.modalEl.onkeydown = null;
+        this.modalEl.addClass('is-reading');
+        this.modalEl.setAttribute('aria-label', 'Logbook');
+        this.modalEl.focus({ preventScroll: true });
         const nav = createDiv('setting-item-control logbook-row logbook-actions');
         const more = menu(nav);
-        const projects = this.garden.gardenData;
-        const project = projects.find(p => p.id === projectId);
-        const options = new Map(projects.map(p => [p.id, clip(p.seed, 55) + (this.garden.isArchived(p) ? ' · Archived' : '')]));
-        for (const { cutting } of entries) {
-            if (!options.has(cutting.projectId)) options.set(cutting.projectId, clip(cutting.title, 55));
-        }
+        this.showNotes = privateNotes(more, this.garden, page.cutting.projectId);
         if (options.size > 1 || projectId) {
-            picker(page ? more : el, 'Project', [['', 'All projects'], ...options], projectId ?? '', id => this.browse(id || undefined));
+            picker(more, 'Project', [['', 'All projects'], ...options], projectId ?? '', id => this.browse(id || undefined));
         }
         if (books.size > 1) {
             const shelf = more.createDiv({ cls: 'logbook-shelf', attr: { role: 'group', 'aria-label': 'Years' } });
@@ -314,16 +395,12 @@ class Logbook extends PrivateModal {
                 counter.setText(String(position + 1) + ' / ' + String(count));
                 viewport.setAttribute('aria-label', single ? flower ? 'Flower' : 'Note' : 'Open spread');
             }, startOnFlower);
-        } else {
-            el.createDiv('logbook-shelf').createEl('img', { attr: { src: bookUrl, alt: '' } });
-            el.createEl('p', { text: projects.length ? 'Press a flower to start your collection.' : 'Start a project first.' });
-            el.append(nav);
         }
-        const current = page ? projects.find(p => p.id === page.cutting.projectId) : project ?? this.garden.visibleProjects[0] ?? projects[0];
+        const current = projects.find(p => p.id === page.cutting.projectId);
         if (current) {
-            button(more, 'Harvest basket', () => this.basket(current, page?.cutting.flowerId));
-            button(page ? more : nav, 'Press flower', () => this.press(current), page ? '' : 'mod-cta');
-        } else if (!page) nav.remove();
+            button(more, 'Harvest basket', () => this.basket(current, page.cutting.flowerId));
+            button(more, 'Press flower', () => this.press(current));
+        }
     }
 
     press(project: ProjectData, flower?: LayerItem) {
@@ -339,7 +416,14 @@ class Logbook extends PrivateModal {
     }
 
     private write(choices: Pressing[], projectId?: string, entry?: Spread, index = 0) {
-        const el = this.page(entry ? 'Edit entry' : 'Press flower');
+        const el = this.clear(entry ? 'Edit entry' : 'New entry');
+        this.modalEl.addClass('is-writing');
+        const bar = el.createEl('header', { cls: 'logbook-edit-bar' });
+        const cancel = () => this.browse(projectId, entry?.date.slice(0, 4), entry?.id);
+        const back = button(bar, '×', cancel);
+        back.setAttribute('aria-label', 'Cancel');
+        bar.setAttribute('aria-label', 'Private on this device');
+        this.modalEl.focus({ preventScroll: true });
         const cutting = choices[index];
         const { left, right, showFlower } = this.spread(cutting);
         const note = left.createEl('textarea', {
@@ -355,12 +439,11 @@ class Logbook extends PrivateModal {
                     this.specimen(right, choices[index]);
                     showFlower(true);
                 });
-            } else if (cutting.result) el.createEl('p', { cls: 'logbook-result', text: cutting.result });
-            if (cutting.flowerId) el.createEl('p', { cls: 'logbook-hint', text: 'The flower moves here. Its result stays on the board.' });
+            } else if (cutting.result && cutting.result !== cutting.title) {
+                el.createEl('p', { cls: 'logbook-result', text: cutting.result });
+            }
         }
-        const actions = this.actions();
-        button(actions, 'Cancel', () => this.browse(projectId, entry?.date.slice(0, 4), entry?.id));
-        const save = button(actions, entry ? 'Save changes' : 'Press flower', () => {
+        const save = button(bar, entry ? 'Done' : 'Press flower', () => {
             if (!note.value.trim() || !date.reportValidity()) return;
             const spread: Spread = {
                 id: entry?.id ?? crypto.getRandomValues(new Uint32Array(4)).join('-'),
@@ -368,16 +451,24 @@ class Logbook extends PrivateModal {
             };
             const next = replaceRecord(this.entries(), spread);
             if (this.save('logbook', next)) this.browse(projectId, spread.date.slice(0, 4), spread.id);
-        }, 'mod-cta');
+        });
+        if (!entry && cutting.flowerId) save.title = 'Moves the flower from the canvas into your logbook';
         save.disabled = !note.value.trim();
         note.addEventListener('input', () => { save.disabled = !note.value.trim(); });
-        note.addEventListener('keydown', event => {
-            if (event.key !== 'Enter' || !this.acceptsKey(event) ||
-                event.repeat || event.shiftKey || event.ctrlKey === event.metaKey) return;
-            event.preventDefault();
-            event.stopPropagation();
-            save.click();
-        });
+        this.modalEl.onkeydown = event => {
+            if (!this.acceptsKey(event) || event.repeat || event.shiftKey) return;
+            if (event.key === 'Enter' && event.ctrlKey !== event.metaKey) {
+                event.preventDefault();
+                save.click();
+            } else if (entry && event.key === 'Escape') {
+                event.preventDefault();
+                cancel();
+            } else if ((event.target === this.modalEl || bar.contains(event.target as Node))
+                && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+                event.preventDefault();
+                showFlower(event.key === 'ArrowRight');
+            }
+        };
     }
 
     basket(project: ProjectData, flowerId?: string, status = '') {
@@ -387,7 +478,7 @@ class Logbook extends PrivateModal {
         for (const h of saved) choices.set(h.id, clip(h.cutting.result, 60) + ' · Saved');
         const id = flowerId && choices.has(flowerId) ? flowerId : [...choices.keys()][0];
         if (!id) {
-            el.createEl('p', { text: 'No flowers yet.' });
+            el.createEl('p', { text: 'No results yet.' });
             button(this.actions(), 'Press flower', () => this.press(project));
             return;
         }
@@ -399,7 +490,7 @@ class Logbook extends PrivateModal {
         const panel = el.createDiv('logbook-harvest');
         const info = panel.createDiv();
         info.createEl('h3', { text: cutting.title });
-        if (!select || cutting.result.length > 60) info.createEl('p', { text: cutting.result });
+        if ((!select || cutting.result.length > 60) && cutting.result !== cutting.title) info.createEl('p', { text: cutting.result });
         const when = info.createEl('label', { cls: 'logbook-field', text: 'Date completed' });
         const date = dateField(when, 'Date completed', record?.date ?? localDate());
         this.specimen(panel.createEl('figure', { cls: 'logbook-right' }), cutting);
@@ -410,15 +501,14 @@ class Logbook extends PrivateModal {
         const notice = el.createEl('p', { text: status, attr: { role: 'status' } });
         const actions = this.actions();
         const more = menu(actions);
-        button(more, 'Logbook', () => this.browse(project.id));
+        const page = this.garden.pressedPage(project.id, id);
+        if (page) button(more, 'View pressed flower', () => this.browse(project.id, page.date.slice(0, 4), page.id));
+        else button(more, 'Logbook', () => this.browse(project.id));
         if (flower) button(more, 'Save seeds', () => { this.close(); saveSeed(this.garden, project, flower); });
         if (record) removeButton(more, 'Remove from basket', () => {
             if (this.save('harvest', replaceRecord(this.harvest(), record, true))) this.basket(project, id);
         });
-        const page = this.garden.pressedPage(project.id, id);
-        const link = page
-            ? button(actions, 'View pressed flower', () => this.browse(project.id, page.date.slice(0, 4), page.id))
-            : button(actions, 'Press flower', () => this.write([cutting], project.id));
+        const press = page ? null : button(actions, 'Press flower', () => this.write([cutting], project.id));
         button(actions, record ? 'Save changes' : 'Add to basket', () => {
             if (!date.reportValidity()) return;
             const harvest: Harvest = { id, date: date.value, cutting, people: people.value.trim(), feedback: feedback.value.trim() };
@@ -430,7 +520,7 @@ class Logbook extends PrivateModal {
             notice.setText(changed ? 'Save or discard changes first.' : '');
             if (select) select.disabled = changed;
             more.parentElement!.hidden = changed;
-            link.hidden = changed;
+            if (press) press.hidden = changed;
             reset.hidden = !changed;
         };
         const reset = button(actions, 'Discard changes', () => this.basket(project, id));

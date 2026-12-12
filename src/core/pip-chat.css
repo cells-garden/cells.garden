@@ -1,51 +1,94 @@
-.pip-modes .pip-clear {
-    margin-left: auto;
+.pip-composer {
+    position: fixed;
+    z-index: 19000;
+    top: var(--pip-y);
+    left: var(--pip-x);
+    transform: translateY(-100%);
+    display: flex;
+    flex-direction: column;
+    width: min(276px, calc(100vw - 24px));
+    max-height: var(--pip-room);
+    overflow: hidden;
+    background: var(--background-primary);
+    color: var(--text-normal);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 14px;
+    box-sizing: border-box;
+    box-shadow: 0 4px 14px #0003;
+    font: 14px/1.4 var(--font-ui, system-ui);
+    overflow-wrap: anywhere;
 }
-.pip-chat .pip-check {
-    margin: 0;
+.pip-composer [hidden],
+.pip-composer .pip-results > :empty,
+.pip-composer.is-speaking .pip-chat-input { display: none; }
+.pip-chat-input {
+    display: flex;
+    align-items: flex-end;
+    flex-shrink: 0;
 }
-.pip-chat-log {
-    position: relative;
-    max-height: min(32dvh, 280px);
+.pip-chat-input textarea {
+    min-width: 0;
+    min-height: 44px;
+    max-height: min(24dvh, 132px);
+    box-sizing: border-box;
+    padding: 11px 0 11px 14px;
+    border-radius: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    resize: none;
+    outline: none;
+    font: inherit;
+    font-size: 16px;
+    line-height: 22px;
+    flex: 1;
+}
+.pip-composer .pip-chat-input button {
+    flex: none;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    color: var(--interactive-accent);
+    background: none;
+    box-shadow: none;
+    border: 0;
+    font-size: 23px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.pip-composer .pip-chat-input button:disabled { cursor: default; color: var(--text-muted); }
+.pip-composer .pip-chat-input button[aria-label="Stop"] { font-size: 14px; }
+.pip-composer :is(button, select):focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: -3px;
+}
+.pip-results {
+    max-height: min(34dvh, 270px);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     white-space: pre-wrap;
-    line-height: 1.45;
 }
-.pip-chat-log:empty,
-.pip-chat .pip-suggestions:empty {
-    display: none;
+.pip-results > :not([hidden], :empty) { margin: 10px 12px; }
+.pip-results .pip-status { color: var(--text-muted); }
+.pip-results :is(.pip-suggestions, .pip-options):not([hidden], :empty) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
 }
-.pip-question {
-    width: fit-content;
-    max-width: 90%;
-    margin: 12px 0 8px auto;
+.pip-results :is(button, select) {
+    color: inherit;
+    font: inherit;
+    min-height: 40px;
     padding: 6px 10px;
-    border-radius: 10px 10px 2px 10px;
     background: var(--background-primary-alt);
-    color: var(--text-muted);
-}
-.pip-answer {
-    padding: 2px 4px 4px 0;
-}
-.pip-journal .pip-suggestions button:not(.mod-cta) {
-    padding: 6px 10px;
-    border-radius: 8px;
     border: 1px solid var(--background-modifier-border);
-    color: var(--text-normal);
-    line-height: 1.4;
+    border-radius: 8px;
     text-align: left;
     white-space: normal;
     overflow-wrap: anywhere;
-    max-width: 100%;
+    cursor: pointer;
 }
-.pip-chat button:disabled,
-.pip-modes .pip-clear:disabled {
-    opacity: 0.55;
-    cursor: default;
-}
-.pip-chat .pip-hint:not(:empty) {
-    margin-top: 6px;
-    line-height: 1.4;
-}
+.pip-options label { display: flex; align-items: center; gap: 6px; min-height: 38px; }
+.pip-composer.is-speaking { width: max-content; max-width: calc(100vw - 24px); }
+.pip-composer.is-speaking .pip-status { color: var(--text-normal); }

@@ -27,7 +27,7 @@ import { SharePlantModal } from './share-plant';
 import { FriendsModal } from './friends';
 import { EXTRAS } from './extras';
 import { ItemsModal, offeredItems, shownItems } from './items';
-import { PetsModal, activePetCount } from './pets';
+import { PetsModal } from './pets';
 import { applyScene } from './scene';
 import { SettingsModal, type SettingsAccount } from './settings';
 import { gardenPath, parseRoute, userPath } from './routes';
@@ -153,6 +153,11 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     // Always start local so the garden shows instantly, signed in or not.
     const anonymous = new LocalStore(LOCAL_KEY, tutorialGarden);
     const app = new GardenApp(anonymous);
+    const appearanceInSettings = EXTRAS && routes ? options.openAppearance : undefined;
+    const settingsItem = (account: SettingsAccount | null): MenuItem => ({
+        label: 'Settings',
+        onClick: () => new SettingsModal(account, app, appearanceInSettings).open(),
+    });
     const practice = { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') };
     const quick = EXTRAS ? [{
         label: 'Quick actions', sub: matchMedia('(pointer: coarse)').matches ? undefined : modifier() + ' K',
@@ -190,7 +195,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 ...quick,
                 ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
                 ...tour,
-                { label: 'Pets', onClick: () => new PetsModal(app).open() },
+                ...(appearanceInSettings ? [settingsItem(null)] : []),
                 { label: 'Export or import', onClick: () => openGardenFiles(app) },
             ], menu);
         } else new GardenFilesButton(app, host);
@@ -533,7 +538,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
 
     pill.setMenu(async (): Promise<MenuItem[]> => {
         const uid = currentUser;
-        const petCount = activePetCount(app.settings);
         const itemCount = shownItems(app.settings).length;
         const itemsMenu = EXTRAS && offeredItems().length > 0 ? [{
             label: 'Items',
@@ -548,16 +552,15 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         // Export or import is among the rest, so the guide and the about page
         // say a backup on the website comes with signing in; a new account
         // starts with this browser's garden (the seed in openGarden above).
-        const appearance = options.openAppearance ? [{ label: 'Appearance', onClick: options.openAppearance }] : [];
+        const appearance = !appearanceInSettings && options.openAppearance ? [{ label: 'Appearance', onClick: options.openAppearance }] : [];
         if (!uid && routes) {
             return [
                 ...quick,
                 ...(tour.length ? tour : [practice]),
                 ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
-                ...(EXTRAS ? [{ label: 'Pets', onClick: () => new PetsModal(app).open() }] : []),
                 ...itemsMenu,
                 ...appearance,
-                { label: 'Settings', onClick: () => new SettingsModal(null, app).open() },
+                settingsItem(null),
                 about,
                 ...tagsMenu(app),
             ];
@@ -586,14 +589,14 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
                 : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
             ...itemsMenu,
-            {
+            ...(!EXTRAS ? [{
                 label: 'Pets',
-                sub: petCount ? petCount + ' on' : 'Off',
-                onClick: () => new PetsModal(app).open(),
-            },
+                sub: 'Off',
+                onClick: () => new PetsModal().open(),
+            }] : []),
             ...tagsMenu(app),
             ...appearance,
-            { label: 'Settings', onClick: () => new SettingsModal(account, app).open() },
+            settingsItem(account),
             { label: 'Export or import', onClick: () => openGardenFiles(app) },
             helpItem(openAbout),
         ];

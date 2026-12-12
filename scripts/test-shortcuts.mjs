@@ -193,8 +193,8 @@ async function check(base, phone) {
     await tools.getByText('One new shoot', { exact: true }).waitFor();
     await close(tools);
     await press('p');
-    const pip = page.locator('.pip-journal');
-    await pip.getByLabel('Private note').waitFor();
+    const pip = page.locator('.pip-composer');
+    await pip.getByLabel('Message Pip').waitFor();
     await close(pip);
     await press('l');
     const book = page.locator('.garden-logbook');

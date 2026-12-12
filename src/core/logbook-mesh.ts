@@ -95,8 +95,7 @@ void main() {
     p.xy = mat2(cos(roll), -sin(roll), sin(roll), cos(roll)) * p.xy;
     p.y -= pan.z;
     gl_Position = vec4(scale * p.xy, -0.5 * p.z, 1.0 - p.z / 5.8);
-    // Pan after projection so the point between two fingers stays under them
-    // regardless of perspective or the local curvature of the paper.
+    // Apply the close-up after projection, independent of the paper's curl.
     gl_Position.xy += gl_Position.w * scale * vec2(-2.0, 2.0) * pan.xy;
 }
 `;

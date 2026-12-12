@@ -7,12 +7,185 @@ const near = (a, b, label) => assert.ok(Math.abs(a - b) < 2, label + ' expected 
 const phone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const tablet = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 
+// Never invoke a real recognizer or request microphone access. Control the
+// final result and end separately, as either can arrive after finger release.
+function mockSpeech(prefixed) {
+    const speech = window.speech = { calls: [] };
+    class Recognition {
+        start() {
+            speech.active = this;
+            speech.calls.push('start');
+            this.onstart?.();
+        }
+        stop() { speech.calls.push('stop'); }
+        abort() { speech.calls.push('abort'); }
+        result(transcript, isFinal) {
+            const result = Object.assign([{ transcript }], { isFinal });
+            this.onresult?.({ resultIndex: 0, results: [result] });
+        }
+    }
+    Object.defineProperties(window, {
+        SpeechRecognition: { configurable: true, value: prefixed ? undefined : Recognition },
+        webkitSpeechRecognition: { configurable: true, value: prefixed ? Recognition : undefined },
+    });
+    if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => {
+        speech.calls.push('unexpected microphone access');
+        throw new Error('Tests never use a microphone');
+    };
+}
+
+async function checkPip(page, { start, move, end, cancel, sky, frame }, prefixed) {
+    const pip = page.locator('.garden-pet-crow');
+    const composer = page.locator('.pip-composer');
+    const field = composer.getByLabel('Message Pip', { exact: true });
+    const send = composer.getByRole('button', { name: 'Send', exact: true });
+    const log = composer.locator('.pip-chat-log');
+    const tasks = log.filter({ hasText: /#1 Water the rose/ });
+    const flowers = log.filter({ hasText: /#1 Painting/ });
+    const status = composer.locator('.pip-status');
+    const open = async () => {
+        await field.waitFor();
+        assert.equal(await composer.count(), 1);
+        assert.equal(await page.locator('.modal-container, .pip-journal, .garden-context-menu').count(), 0);
+    };
+    const closed = async () => {
+        await composer.waitFor({ state: 'hidden' });
+        assert.equal(await page.locator('.modal-container, .pip-journal, .garden-context-menu').count(), 0);
+    };
+    const escape = async () => {
+        await page.keyboard.press('Escape');
+        await closed();
+    };
+    const point = async () => {
+        const box = await pip.boundingBox();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 0 };
+    };
+    const calls = () => page.evaluate(() => window.speech.calls);
+    const hold = async () => {
+        const origin = await point();
+        await start([origin]);
+        await status.filter({ hasText: /Listening/i }).waitFor();
+        return origin;
+    };
+    await pip.waitFor();
+    await pip.tap();
+    await page.waitForTimeout(460);
+    await closed();
+    const tap = await point();
+    for (let i = 0; i < 2; i++) {
+        await start([tap]);
+        await end();
+    }
+    await open();
+    await field.fill('list flowers');
+    await send.tap();
+    await flowers.waitFor();
+    // On a phone the reply can cover the middle of the sky.
+    const box = await composer.boundingBox();
+    const { width } = page.viewportSize();
+    const side = box.x + box.width / 2 > width / 2 ? 20 : width - 20;
+    await page.touchscreen.tap(side, (await sky()).y);
+    await closed();
+    await pip.dblclick();
+    await open();
+    await escape();
+    for (const key of ['Enter', 'Space']) {
+        await pip.press(key);
+        await open();
+        await escape();
+    }
+    assert.deepEqual(await calls(), [], 'quick gestures never start voice input');
+
+    await hold();
+    // Pip replaces the previous reply. Count actual writes to detect a
+    // duplicate submission even when both replies would contain the same text.
+    await log.evaluate(el => {
+        window.speech.replies = [];
+        new MutationObserver(records => {
+            for (const record of records) {
+                for (const node of record.addedNodes) window.speech.replies.push(node.textContent);
+            }
+        }).observe(el, { childList: true });
+    });
+    await page.evaluate(() => window.speech.active.result('list', false));
+    if (!prefixed) await page.evaluate(() => window.speech.active.result('list tasks', true));
+    assert.equal(await tasks.count(), 0, 'no submission before release');
+    await end();
+    await status.filter({ hasText: /Finishing/i }).waitFor();
+    assert.deepEqual(await calls(), ['start', 'stop']);
+    await page.evaluate(late => {
+        const active = window.speech.active;
+        if (late) active.result('list tasks', true);
+        active.onend();
+        active.onend?.();
+    }, prefixed);
+    await open();
+    await tasks.waitFor();
+    await frame();
+    assert.deepEqual(await page.evaluate(() => window.speech.replies), [await log.textContent()]);
+    assert.equal(await field.inputValue(), '');
+    await escape();
+
+    const origin = await hold();
+    await page.evaluate(() => window.speech.active.result('list tasks', true));
+    await move([{ ...origin, y: origin.y - 78 }]);
+    await end();
+    await page.evaluate(() => window.speech.active.onend?.());
+    await frame();
+    assert.deepEqual(await calls(), ['start', 'stop', 'start', 'abort']);
+    assert.equal(await tasks.count(), 0, 'sliding away cancels even a final result');
+    await closed();
+
+    await hold();
+    await cancel();
+    await page.evaluate(() => window.speech.active.onend?.());
+    assert.deepEqual(await calls(), ['start', 'stop', 'start', 'abort', 'start', 'abort']);
+    await closed();
+    if (prefixed) {
+        await page.evaluate(() => {
+            Object.defineProperties(window, {
+                SpeechRecognition: { value: undefined },
+                webkitSpeechRecognition: { value: undefined },
+            });
+        });
+        await start([await point()]);
+        await status.filter({ hasText: /voice input/i }).waitFor();
+        await end();
+    } else {
+        await hold();
+        await page.evaluate(() => {
+            const active = window.speech.active;
+            active.onerror({ error: 'not-allowed' });
+            active.onend?.();
+        });
+        await end();
+        await status.filter({ hasText: /microphone access/i }).waitFor();
+    }
+    await open();
+    assert.equal(await tasks.count(), 0);
+    await field.fill('list flowers');
+    await field.press('Enter');
+    await flowers.waitFor();
+    await escape();
+}
+
 async function check(browser, base, userAgent, width, height) {
-    const page = await browser.newPage({ viewport: { width, height }, userAgent, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+    const page = await browser.newPage({
+        viewport: { width, height }, userAgent, hasTouch: true, isMobile: true, serviceWorkers: 'block',
+        reducedMotion: 'reduce', // Keep Pip perched while testing gestures and the camera separately.
+    });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.setDefaultTimeout(8000);
-    await page.route('**/*', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
+    await page.route('**/*', route => {
+        const url = new URL(route.request().url());
+        if (url.pathname.startsWith('/api/')) {
+            errors.push('Unexpected online request');
+            return route.abort();
+        }
+        return url.origin === base.origin ? route.continue() : route.abort();
+    });
+    await page.addInitScript(mockSpeech, userAgent === tablet);
     await page.addInitScript(() => {
         Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
     });
@@ -20,12 +193,13 @@ async function check(browser, base, userAgent, width, height) {
     await page.waitForFunction(() => window.garden?.view);
     await page.evaluate(async () => {
         const app = window.garden;
-        if (app.account) throw new Error('Tests require an anonymous garden');
+        if (app.account || app.askPip) throw new Error('Tests require an anonymous, local garden');
         await app.replaceGarden({
             ...app.toGarden(),
             projects: [{
                 id: 'one', name: 'Spring', seed: 'Spring', standby: false, hue: 0, order: 0, plantType: 'plant_1',
-                minerals: [], flowers: [{ id: 'bell', content: 'Painting', isComplete: true }], roots: [],
+                minerals: [{ id: 'rose', content: 'Water the rose', isComplete: false }],
+                flowers: [{ id: 'bell', content: 'Painting', isComplete: true }], roots: [],
                 stem: Array.from({ length: 5 }, (_, i) => ({ id: 'leaf-' + i, content: 'Sketch ' + i, isComplete: false })),
             }],
         });
@@ -45,13 +219,17 @@ async function check(browser, base, userAgent, width, height) {
     const move = fingers => touch('touchMove', fingers);
     const end = () => touch('touchEnd');
     const cancel = () => touch('touchCancel');
-    const center = async () => {
+    const sky = async () => {
         const box = await viewport.boundingBox();
-        return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+        return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height * 0.3) };
     };
+    const perched = await camera();
+    await checkPip(page, { start, move, end, cancel, sky, frame }, userAgent === tablet);
+    assert.deepEqual(await camera(), perched, 'Pip interactions do not move the garden');
+    assert.equal(await snapshot(), original, 'local read commands do not change the garden');
     const pair = ({ x, y }, radius = 52) => [{ x: x - radius, y, id: 0 }, { x: x + radius, y, id: 1 }];
     const fit = async () => {
-        await start(pair(await center()));
+        await start(pair(await sky()));
         await end();
         const box = await viewport.boundingBox();
         const view = await camera();
@@ -92,12 +270,13 @@ async function check(browser, base, userAgent, width, height) {
             await frame();
         }
         await fit();
-        const origin = await center();
+        const origin = await sky();
         const before = await camera();
         await start(pair(origin, 36));
         await move(pair(origin, 90));
         const enlarged = await camera();
         near(enlarged.width, before.width * 2.5, 'pinch scale');
+        assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'a pinch zooms only the garden');
         const shifted = { x: origin.x + 30, y: origin.y - 20 };
         await move(pair(shifted, 90));
         const panned = await camera();
@@ -215,6 +394,7 @@ async function check(browser, base, userAgent, width, height) {
     await move(pinch.map(p => ({ ...p, x: p.x + (p.id ? 20 : -20) })));
     await end();
     await expectSelection();
+    assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'a board pinch leaves the page at native scale');
     assert.equal(await snapshot(), original);
     assert.deepEqual(errors, []);
     await page.close();

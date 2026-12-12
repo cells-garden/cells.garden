@@ -22,6 +22,7 @@ const project = {
 const question = { messages: [{ role: 'user', text: 'What could I do next?' }] };
 const reply = 'What would you like to draw?';
 const diagnostic = 'upstream-only-diagnostic';
+const action = (kind, index = 0, text = '') => ({ kind, text, index });
 
 before(() => {
     mock.method(globalThis, 'fetch', () => { throw new Error('Tests must use the injected transport'); });
@@ -95,6 +96,8 @@ test('a question returns the reply and keeps the two sets of credentials separat
     const payload = JSON.parse(generation.body);
     assert.equal(payload.model, config.model);
     assert.equal(payload.store, false);
+    assert.equal(payload.max_output_tokens, 2048);
+    assert.deepEqual(payload.reasoning, { effort: 'low' });
     assert.equal(payload.text.format.type, 'json_schema');
     assert.equal(payload.text.format.strict, true);
     assert.equal(payload.text.format.schema.additionalProperties, false);
@@ -121,6 +124,95 @@ test('the selected project travels as user data and valid suggestions retain one
     }
     assert.ok(!JSON.stringify({ ...sent, input: undefined }).includes('PROJECT_MARKER'));
     assert.equal(sent.input.at(-1).content.at(-1).text, question.messages[0].text);
+});
+
+test('a follow-up keeps the conversation and grounds distinct proposals in the current title lists', async () => {
+    const shared = { ...project, tasks: ['Sketch the robin', 'Choose colours'], finished: ['Read', 'Draft', 'Ink'] };
+    const messages = [
+        { role: 'user', text: 'I only have ten minutes.' },
+        { role: 'model', text: 'Try one colour sample.\nGarden update: Task completed.' },
+        { role: 'user', text: 'Move colours to the front, highlight the sketch and reopen my last task.' },
+    ];
+    const actions = [action('prioritize_task', 2), action('highlight_task', 1), action('reopen_task', 3)];
+    const { service, calls } = fixture({ generate: () => candidate(actions) });
+    const response = await service(request({ messages, project: shared }));
+    assert.deepEqual(await response.json(), { reply, actions });
+    const sent = JSON.parse(calls.at(-1).body);
+    assert.deepEqual(sent.input.slice(0, 2), [
+        { role: 'user', content: messages[0].text }, { role: 'assistant', content: messages[1].text },
+    ]);
+    assert.equal(sent.input[2].content.length, 2);
+    assert.ok(sent.input[2].content[0].text.endsWith(JSON.stringify(shared)));
+    assert.equal(sent.input[2].content[1].text, messages[2].text);
+    const schema = sent.text.format.schema.properties.actions;
+    assert.equal(schema.maxItems, 4);
+    for (const { kind } of actions) assert.ok(schema.items.properties.kind.enum.includes(kind));
+    assert.equal(sent.tools, undefined);
+});
+
+test('turning off the outline leaves no retained titles or permission to reference previous rows', async () => {
+    const indexed = [action('prioritize_task', 2), action('reopen_task', 1), action('highlight_task', 1)];
+    const addition = action('add_task', 0, 'Draw one page');
+    const { service, calls } = fixture({ generate: () => candidate([...indexed, addition]) });
+    const shared = { ...project, tasks: ['FIRST_TITLE', 'SECOND_TITLE'] };
+    const first = await service(request({ ...question, project: shared }));
+    assert.deepEqual((await first.json()).actions, [...indexed, addition]);
+    const quoted = 'These JSON titles were pasted in chat: {"tasks":["A","B"]}';
+    const second = await service(request({ messages: [{ role: 'user', text: quoted }] }));
+    assert.deepEqual((await second.json()).actions, [addition]);
+    const body = calls.at(-1).body;
+    assert.deepEqual(JSON.parse(body).input, [{ role: 'user', content: quoted }]);
+    for (const title of [shared.name, ...shared.tasks, ...shared.finished, ...shared.roots, ...shared.flowers]) {
+        assert.ok(!body.includes(title));
+    }
+});
+
+test('each indexed command requires empty text and an unambiguous title in the correct list', async () => {
+    const shared = { ...project, tasks: ['One', 'Two', 'Three'], finished: ['Draft', 'Read'] };
+    for (const kind of ['prioritize_task', 'highlight_task', 'reopen_task']) {
+        const actions = [action(kind), action(kind, 1.5), action(kind, 2, 'extra text'),
+            action(kind, kind === 'reopen_task' ? 3 : 4)];
+        const { service } = fixture({ generate: () => candidate(actions) });
+        const result = await service(request({ ...question, project: shared }));
+        assert.deepEqual(await result.json(), { reply, actions: [] }, kind);
+    }
+    const unsafe = { ...project, tasks: ['Twin', ' TWIN ', '   ', 'Hidden\u202e'], finished: ['Twin'] };
+    const { service } = fixture({ generate: () => candidate([
+        action('prioritize_task', 2), action('highlight_task', 3), action('complete_task', 4), action('reopen_task', 1),
+    ]) });
+    assert.deepEqual((await (await service(request({ ...question, project: unsafe }))).json()).actions, []);
+});
+
+test('avoid re-adding shared titles and offer each new step at most once in the proposed order', async () => {
+    const first = action('add_task', 0, 'Test the ink');
+    const next = action('add_task', 0, 'Trace the wing');
+    for (const [proposed, expected] of [
+        [[action('add_task', 0, 'Sketch  the ROBIN'), action('add_task', 0, ' Visit the library '),
+            action('add_root', 0, project.roots[0]), action('add_flower', 0, project.flowers[0])], []],
+        [[first, action('add_task', 0, '  Ｔest   the ink  '), next, next], [first, next]],
+        [[action('prioritize_task', 1), action('highlight_task', 1), action('highlight_task', 1),
+            action('complete_task', 1)], [action('highlight_task', 1)]],
+        [[action('rest', 0, 'Try again Friday'), action('rest'), action('resume'), action('focus')],
+            [action('rest', 0, 'Try again Friday')]],
+    ]) {
+        const { service } = fixture({ generate: () => candidate(proposed) });
+        const result = await service(request({ ...question, project }));
+        assert.deepEqual((await result.json()).actions, expected);
+    }
+});
+
+test('do not pass hidden instructions or malformed fields through the confirmation labels', async () => {
+    for (const actions of [
+        [action('add_task', 0, 'two\nlines'), action('add_root', 0, '   '),
+            action('add_flower', 0, 'Result\u2028next'), action('rest', 0, 'Back\u202e')],
+        [action('focus', 0, 'extra'), action('press_flower', 1, 'extra'), action('resume', 0, 'extra'),
+            { ...action('highlight_task', 1), approve: true }],
+        [null, action('add_task', 0, 'a'.repeat(181)), action('review', 1), { kind: 'rest', text: '' }],
+    ]) {
+        const { service } = fixture({ generate: () => candidate(actions) });
+        const response = await service(request({ ...question, project }));
+        assert.deepEqual(await response.json(), { reply, actions: [] });
+    }
 });
 
 test('only the dev origin can ask a question', async () => {

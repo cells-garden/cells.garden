@@ -120,20 +120,10 @@ async function pinch(page, mesh, cancel) {
                 pointerId: 3 + id, pointerType: 'touch', isPrimary: id === -1, clientX: point(id, 1).x, clientY: point(id, 1).y,
             });
         }
-        // A compatibility click following multi-touch must not reset the view.
+        // A pinch and the compatibility click it may produce must do nothing.
         await mesh.dispatchEvent('click');
-        const end = await camera(mesh);
-        assert.ok(Math.abs(end.width / initial.width - 2) < .05, 'pinch doubles book size');
-        assert.ok(Math.abs(end.pan[0] + .165 / 2 - .12) < .01, 'horizontal pinch anchor');
-        assert.ok(Math.abs(end.pan[1] - .03 / 2 - .04) < .01, 'vertical pinch anchor');
+        assert.deepEqual(await camera(mesh), initial, 'the book stays fitted during multitouch');
         assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'pinch leaves browser scale unchanged');
-        await page.keyboard.press('0');
-        await page.waitForFunction(width => {
-            const canvas = document.querySelector('canvas.logbook-mesh');
-            const gl = canvas.getContext('webgl');
-            const program = gl.getParameter(gl.CURRENT_PROGRAM);
-            return Math.abs(canvas.clientWidth * gl.getUniform(program, gl.getUniformLocation(program, 'scale'))[0] - width) < .1;
-        }, initial.width);
     } finally {
         await session?.detach();
     }
@@ -164,6 +154,21 @@ async function check(browser, base, device, width, height) {
     }, { touches: desktop ? 0 : 5, native: useWebKit });
     await page.goto(new URL('/garden/local', base).href);
     await seed(page);
+    const shell = await page.evaluate(() => {
+        const root = document.querySelector('#app').getBoundingClientRect();
+        const gesture = new Event('gesturestart', { cancelable: true, bubbles: true });
+        document.body.dispatchEvent(gesture);
+        return {
+            locked: gesture.defaultPrevented,
+            fitted: Math.abs(root.width - innerWidth) < 1 && Math.abs(root.height - innerHeight) < 1,
+            viewport: document.querySelector('meta[name=viewport]').content,
+        };
+    });
+    assert.equal(shell.locked, !desktop, 'suppress page gestures on iOS only');
+    if (!desktop) {
+        assert.equal(shell.fitted, true);
+        assert.match(shell.viewport, /maximum-scale=1/);
+    }
 
     const reader = page.locator('.garden-logbook.is-reading');
     const mesh = reader.locator('canvas.logbook-mesh');
@@ -266,10 +271,12 @@ async function check(browser, base, device, width, height) {
             const box = await mesh.boundingBox();
             await page.touchscreen.tap(box.x + box.width * 0.65, box.y + box.height * 0.5);
         };
+        const fitted = await camera(mesh);
         await tap();
-        await zoom.waitFor();
         await tap();
-        await zoom.waitFor({ state: 'detached' });
+        assert.equal(await zoom.count(), 0, 'touching a landscape spread must not zoom it');
+        assert.deepEqual(await camera(mesh), fitted, 'book stays at full spread');
+        assert.equal(await page.evaluate(() => visualViewport.scale), 1);
         if (useWebKit) await page.keyboard.press('ArrowRight');
         else await swipe(page, mesh);
         await note(second);
@@ -295,6 +302,10 @@ async function check(browser, base, device, width, height) {
         await closed('rotation with the editor open');
         assert.equal(await draft.inputValue(), 'An unfinished entry.');
         await page.keyboard.press('Escape');
+        // Cancel returns to the saved page. An earlier rotation already released
+        // this reader when the editor was open, so close the book explicitly.
+        await note(first);
+        await click('Close');
         await rotate(0);
 
         // Opening the book by hand leaves the decision to close it with the reader.
@@ -413,10 +424,10 @@ async function checkPages(browser, base, flat) {
         await page.keyboard.press('Home');
         await show(0);
 
-        // Tap the blossom, measured in book coordinates rather than screen fractions.
+        // Only a deliberate mouse click opens the desktop close-up.
         const initial = await camera(mesh);
         const box = await mesh.boundingBox();
-        await page.touchscreen.tap(box.x + box.width / 2 + initial.width * .24, box.y + box.height / 2 - initial.width * .16);
+        await page.mouse.click(box.x + box.width / 2 + initial.width * .24, box.y + box.height / 2 - initial.width * .16);
         await reader.locator('.logbook-stage.is-zoomed').waitFor();
         await page.waitForFunction(width => {
             const canvas = document.querySelector('canvas.logbook-mesh');

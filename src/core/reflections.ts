@@ -1,7 +1,7 @@
 import type { GardenApp } from './app';
-import { keptLine, openPip } from './pip';
+import { keptLine } from './pip';
 import { EXTRAS } from './extras';
-import { openHarvest, openLogbook, pressFlower } from './logbook';
+import { openHarvest, openLogbook, openNotes, pressFlower } from './logbook';
 import type { MenuItem } from './menu';
 import type { LayerItem, LayerName, ProjectData } from './model';
 import { PrivateModal, privateReady } from './private-garden';
@@ -23,8 +23,7 @@ export function reflectionKey(event: KeyboardEvent, container: HTMLElement) {
     if (!(target instanceof HTMLElement) || target.closest('details, [role="menu"], [contenteditable="true"]')) return false;
     if (event.repeat) {
         // Holding Enter on the primary button must not advance several steps.
-        if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || target.closest('button')
-            || (!event.shiftKey && target.matches('.pip-chat textarea'))))) {
+        if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || target.closest('button')))) {
             event.preventDefault();
         }
         return false;
@@ -56,7 +55,7 @@ export function reflectionMenu(app: GardenApp): MenuItem[] {
             label: 'Logbook', onClick: () => openLogbook(app),
             actionsLabel: 'More logbook options',
             actions: [
-                { label: 'Pip', sub: 'Private journal', onClick: () => openPip(app) },
+                { label: 'Private notes', onClick: () => openNotes(app) },
                 { label: 'Project archive', onClick: () => openArchive(app) },
                 { label: 'Seeds and drafts', onClick: () => openIdea(app) },
             ],
@@ -71,7 +70,7 @@ export function projectMenu(app: GardenApp, project: ProjectData): MenuItem[] {
         actionsLabel: 'More project options',
         actions: [
             { label: 'Review', onClick: () => openReview(app, project) },
-            { label: 'Private journal', onClick: () => openPip(app, project) },
+            { label: 'Private notes', onClick: () => openNotes(app, project) },
             { label: 'Press flower', onClick: () => pressFlower(app, project) },
             { label: 'Project history', sub: app.isResting(project) ? 'Resting' : undefined,
                 onClick: () => openProjectHistory(app, project) },
@@ -202,7 +201,7 @@ class Review extends PrivateModal {
         this.modalEl.scrollTop = 0;
         el.scrollTop = 0;
         const label = el.createDiv('review-head');
-        label.createSpan({ text: subtitle });
+        if (subtitle) label.createSpan({ text: subtitle });
         label.createEl('h2', { text: title, attr: { tabindex: '-1' } }).focus({ preventScroll: true });
         this.status = el.createDiv({ cls: 'review-error', attr: { role: 'alert' } });
         return el;
@@ -228,14 +227,15 @@ class Review extends PrivateModal {
         const remaining = queue.filter(id => app.gardenData.some(p => p.id === id && !app.isArchived(p)));
         const p = app.gardenData.find(p => p.id === remaining[0]);
         if (!p) {
-            const el = this.head(this.count ? 'Review complete' : 'No active projects', 'Review with Pip', true);
+            const el = this.head(this.count ? 'Review complete' : 'No active projects', '', true);
             const row = el.createDiv('review-actions');
             action(row, 'Project archive', () => this.archive());
             action(row, 'Back to garden', () => this.close(), true);
             return;
         }
         const next = () => this.next(remaining.slice(1));
-        const el = this.head(nameOf(p), 'Review with Pip · ' + (this.count - remaining.length + 1) + ' / ' + this.count, true);
+        const progress = this.count > 1 ? 'Review · ' + (this.count - remaining.length + 1) + ' / ' + this.count : '';
+        const el = this.head(nameOf(p), progress, true);
         const line = app.decision(p)?.note || keptLine(app, p) || p.roots.find(r => r.content)?.content || p.description;
         if (line) el.createEl('blockquote', { text: line });
         el.createEl('h3', { text: app.isResting(p) ? 'Ready to return?' : 'Keep working on this?' });
@@ -314,7 +314,7 @@ class Review extends PrivateModal {
         const more = el.createEl('details');
         more.createEl('summary', { text: 'More options' });
         const tools = more.createDiv('review-list');
-        action(tools, 'Private journal', () => openPip(app, p));
+        action(tools, 'Private notes', () => openNotes(app, p));
         action(tools, 'Logbook', () => openLogbook(app, p));
         action(tools, 'Harvest basket', () => openHarvest(app, p));
         action(tools, 'Project tools', () => { this.close(); openProjectTools(app, p); });

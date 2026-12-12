@@ -132,11 +132,7 @@ export interface GardenSettings {
     /** '#rrggbb' for the stem and flowers of a plant in standby; '' is the usual dark green. */
     silhouetteColor: string;
     standbyHidesMinerals: boolean;
-    /**
-     * Pets are switched on per garden, one `pet<Name>` flag each; a pet's key
-     * is its entry in pets.ts. The gnome is an item now, so nothing reads its
-     * flag, but gardens in the wild still carry it.
-     */
+    /** Legacy flags retained for older gardens. Pip now lives in every dev garden. */
     petGnome: boolean;
     petCrow: boolean;
     /** What stands in the garden, back to front. */

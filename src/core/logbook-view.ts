@@ -89,73 +89,30 @@ export class BookView {
     }
 
     private bindGestures(stage: HTMLElement, turn: (step: Direction) => void) {
-        const pointers = new Map<number, PointerEvent>();
         let start: PointerEvent | undefined;
-        let pinch: { distance: number; zoom: number; x: number; y: number } | undefined;
         let moved = false;
-        const pair = () => {
-            const [a, b] = pointers.values();
-            const box = stage.getBoundingClientRect();
-            const width = bookWidth(box.width, box.height);
-            return {
-                x: ((a.clientX + b.clientX - box.width) / 2 - box.left) / width,
-                y: ((a.clientY + b.clientY - box.height) / 2 - box.top) / width,
-                distance: Math.max(12, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
-            };
-        };
+        let mouseClick = false;
         this.cancelTouches = () => {
-            pointers.clear();
-            pinch = start = undefined;
+            start = undefined;
             moved = true;
+            mouseClick = false;
         };
         stage.onpointerdown = e => {
-            if (e.button !== 0) return;
-            pointers.set(e.pointerId, e);
-            if (pointers.size === 1 && e.isPrimary) {
-                start = e;
-                moved = false;
-                if (e.pointerType === 'mouse' && e.target === this.canvas) stage.setPointerCapture(e.pointerId);
-                return;
-            }
-            start = undefined;
-            moved = true;
-            if (pointers.size !== 2 || this.canvas.hidden || stage.hasClass('is-turning') ||
-                stage.parentElement?.querySelector('.logbook-menu[open]')) return;
-            cancelAnimationFrame(this.frame);
-            this.targetZoom = this.zoom;
-            stage.toggleClass('is-zoomed', this.zoom > 1);
-            const { distance, x, y } = pair();
-            pinch = { distance, zoom: this.zoom, x: this.pan.x + x / this.zoom, y: this.pan.y + y / this.zoom };
-        };
-        stage.onpointermove = e => {
-            if (!pointers.has(e.pointerId)) return;
-            pointers.set(e.pointerId, e);
-            if (!pinch || pointers.size !== 2) return;
-            const { distance, x, y } = pair();
-            this.zoom = this.targetZoom = magnification(pinch.zoom * distance / pinch.distance);
-            this.pan = constrain(this.zoom, pinch.x - x / this.zoom, pinch.y - y / this.zoom);
-            stage.toggleClass('is-zoomed', this.zoom > 1);
-            cancelAnimationFrame(this.frame);
-            this.frame = window.requestAnimationFrame(() => this.draw(1, 1));
-        };
-        const release = (e: PointerEvent) => {
-            if (!pointers.delete(e.pointerId)) return;
-            const origin = start;
-            start = undefined;
-            if (pinch) {
-                pinch = undefined;
-                if (this.zoom < 1.04) this.moveTo(1);
-            }
-            return origin;
+            // A second finger cancels the gesture. Lifting either finger must
+            // never turn a page or generate a close-up via a compatibility click.
+            if (e.button !== 0 || !e.isPrimary || start) return this.cancelTouches?.();
+            start = e;
+            moved = false;
+            mouseClick = e.pointerType === 'mouse';
+            if (mouseClick && e.target === this.canvas) stage.setPointerCapture(e.pointerId);
         };
         stage.onpointercancel = stage.onlostpointercapture = e => {
-            if (!pointers.has(e.pointerId)) return;
-            moved = true;
-            release(e);
+            if (start?.pointerId === e.pointerId) this.cancelTouches?.();
         };
         stage.onpointerup = e => {
-            const origin = release(e);
+            const origin = start;
             if (origin?.pointerId !== e.pointerId) return;
+            start = undefined;
             const dx = e.clientX - origin.clientX;
             const dy = e.clientY - origin.clientY;
             moved = Math.hypot(dx, dy) > 10;
@@ -166,7 +123,7 @@ export class BookView {
             if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); return; }
             if (moved || window.getSelection()?.type === 'Range') return;
             if (this.single) this.flipSide(this.flower ? -1 : 1);
-            else if (!this.canvas.hidden && !stage.hasClass('is-turning')) {
+            else if (mouseClick && !this.canvas.hidden && !stage.hasClass('is-turning')) {
                 stage.closest<HTMLElement>('.garden-logbook')?.focus({ preventScroll: true });
                 const box = stage.getBoundingClientRect();
                 const width = bookWidth(box.width, box.height);

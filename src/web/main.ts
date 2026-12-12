@@ -68,28 +68,36 @@ window.addEventListener('unhandledrejection', (e) => {
     if (!/fetch|network|load failed/i.test(text)) showProblem(text);
 });
 
-// The canvas and 3D reader handle their own pinches. Keep Safari's native zoom
-// everywhere else, including text, menus, forms and the flat reader.
-if (EXTRAS) {
+const extensionOAuthHandoff = Boolean(
+    (window as Window & { __CELLS_EXTENSION_OAUTH_HANDOFF__?: boolean })
+        .__CELLS_EXTENSION_OAUTH_HANDOFF__
+);
+const route = extensionOAuthHandoff ? undefined : parseRoute(location.pathname);
+const iosGarden = EXTRAS && IOS && !!route && ['home', 'garden', 'invite'].includes(route.kind);
+
+// Keep the initial fixed-scale viewport throughout the iOS garden, including
+// dialogs outside #app. Safari can still start a pinch in a nested scroller.
+if (iosGarden) {
+    document.documentElement.classList.add('ios-garden');
+    // Board selection stops propagation. Cancel only the browser's default,
+    // leaving the contacts for selection, drawing and the garden camera.
+    document.addEventListener('touchmove', event => {
+        if (event.cancelable && event.touches.length > 1) event.preventDefault();
+    }, { capture: true, passive: false });
+} else if (EXTRAS) {
     const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
     if (viewport) viewport.content = 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content';
     document.documentElement.classList.add('native-page-zoom');
 }
 for (const type of ['gesturestart', 'gesturechange']) {
     document.addEventListener(type, (e) => {
-        if (!EXTRAS || (e.target instanceof Element && e.target.closest('.garden-canvas-viewport, .logbook-stage.has-mesh'))) {
+        if (!EXTRAS || iosGarden || (e.target instanceof Element && e.target.closest('.garden-canvas-viewport, .logbook-stage.has-mesh'))) {
             e.preventDefault();
         }
-    }, { passive: false });
+    }, { capture: iosGarden, passive: false });
 }
 
-const extensionOAuthHandoff = Boolean(
-    (window as Window & { __CELLS_EXTENSION_OAUTH_HANDOFF__?: boolean })
-        .__CELLS_EXTENSION_OAUTH_HANDOFF__
-);
-
-if (!extensionOAuthHandoff) {
-    const route = parseRoute(location.pathname);
+if (route) {
     if (route.kind === 'about') location.replace('/about/');
     else if (route.kind === 'tutorial') void tutorialPage(host);
     else if (route.kind === 'user') profilePage(host, route.id);

@@ -6,7 +6,8 @@ import { privateReady } from './private-garden';
 import { openReview } from './reflections';
 
 export type PipAction = {
-    kind: 'add_task' | 'add_root' | 'add_flower' | 'complete_task' | 'focus' | 'rest' | 'resume' | 'review' | 'press_flower';
+    kind: 'add_task' | 'add_root' | 'add_flower' | 'complete_task' | 'prioritize_task' | 'reopen_task'
+        | 'highlight_task' | 'focus' | 'rest' | 'resume' | 'review' | 'press_flower';
     text: string;
     index: number;
 };
@@ -29,9 +30,15 @@ export function directAction(message: string): PipAction | undefined {
 }
 
 const openTasks = (project: ProjectData) => project.minerals.filter(task => !task.isComplete).slice(0, 25);
+const finished = (project: ProjectData) => project.stem.slice(-5);
 const flowers = (project: ProjectData) => project.flowers.slice(0, 10);
 const title = (text: string, limit: number) => text.trim().slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
 const cellTitle = (cell: LayerItem) => title(cell.content, 180);
+const normalized = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const containsTitle = (items: LayerItem[], text: string) => {
+    const key = normalized(text);
+    return items.some(item => normalized(item.content) === key);
+};
 
 /** Only these titles may leave the garden when the gardener opts in. */
 export function pipContext(project: ProjectData) {
@@ -39,22 +46,27 @@ export function pipContext(project: ProjectData) {
         name: title(project.seed.trim() || project.name, 150),
         tasks: openTasks(project).map(cellTitle),
         roots: project.roots.slice(0, 5).map(cellTitle),
-        finished: project.stem.slice(-5).map(cellTitle),
+        finished: finished(project).map(cellTitle),
         flowers: flowers(project).map(cellTitle),
     };
 }
 
-/** Resolve a previously offered title by its original ID, even after earlier actions or a sync. */
-function resolveTarget(project: ProjectData, layer: 'minerals' | 'flowers', id: string, content: string) {
-    const item = project[layer].find(cell => cell.id === id);
-    if (!item || item.content !== content || (layer === 'minerals' && item.isComplete)) return;
+const targets = { minerals: openTasks, stem: finished, flowers };
+
+/** Reordering is safe only while the original item still has a unique, complete title in the outline. */
+function resolveTarget(project: ProjectData, layer: keyof typeof targets, id: string, content: string) {
+    const rows = targets[layer](project);
+    const item = rows.find(cell => cell.id === id);
+    if (!item || item.content !== content || !id.trim() || !content.trim() || cellTitle(item) !== content.trim()) return;
+    const key = normalized(content);
+    if (rows.some(cell => cell !== item && normalized(cellTitle(cell)) === key)) return;
     const matches = [project.minerals, project.roots, project.stem, project.flowers, project.setAside ?? []]
         .reduce((count, items) => count + items.filter(cell => cell.id === id).length, 0);
     if (matches === 1) return item;
 }
 
 /** Suggestions carry no authority. Each button captures one local operation and its scope. */
-export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction[], shared: boolean): Confirmation[] {
+export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction[], shared: boolean | 'local'): Confirmation[] {
     if (!EXTRAS || !privateReady(app) || !Array.isArray(actions)) return [];
     const { store, account } = app;
     const key = store.key;
@@ -85,21 +97,27 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
     }
 
     const plan: Confirmation[] = [];
-    const tasks = openTasks(project);
-    const results = flowers(project);
     for (const action of actions) {
         if (!action || typeof action.text !== 'string' || action.text.length > 180 || !Number.isSafeInteger(action.index)) continue;
         const { kind, index } = action;
-        if (index < 0 || (index > 0 && shared !== true)) continue;
-        const layer = kind === 'press_flower' ? 'flowers' : 'minerals';
-        const target = (layer === 'flowers' ? results : tasks)[index - 1];
-        if (index && kind !== 'focus' && kind !== 'complete_task' && kind !== 'press_flower') continue;
-        if (index && (!target?.id || !target.content.trim() || !resolveTarget(project, layer, target.id, target.content))) continue;
+        if (index < 0 || (index > 0 && shared !== true && shared !== 'local')) continue;
+        const taskChange = kind === 'prioritize_task' || kind === 'reopen_task' || kind === 'highlight_task';
+        if (taskChange && (!index || action.text !== '')) continue;
+        if (index && !taskChange && kind !== 'focus' && kind !== 'complete_task' && kind !== 'press_flower') continue;
+        const layer = kind === 'press_flower' ? 'flowers' : kind === 'reopen_task' ? 'stem' : 'minerals';
+        const target = index ? targets[layer](project)[index - 1] : undefined;
+        if (index && (!target?.id || !resolveTarget(project, layer, target.id, target.content))) continue;
         const targetId = target?.id;
         const content = target?.content;
         const text = action.text.trim();
         const subject = target ? '“' + content + '” in ' + projectTitle : projectTitle;
-        const offer = (label: string, run: (live: ProjectData, item?: LayerItem) => string | Promise<string>) => {
+        const offer = (
+            label: string,
+            run: (live: ProjectData, item?: LayerItem) => string | Promise<string>,
+            available?: (live: ProjectData, item?: LayerItem) => boolean,
+        ) => {
+            if (plan.some(button => normalized(button.label) === normalized(label))) return;
+            if (available && !available(project, target)) return;
             let used = false;
             plan.push({
                 label,
@@ -109,8 +127,9 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
                     used = true;
                     const live = current();
                     if (!live) throw new Error(stale);
-                    const item = targetId ? resolveTarget(live, layer, targetId, content) : undefined;
+                    const item = targetId && content ? resolveTarget(live, layer, targetId, content) : undefined;
                     if (targetId && !item) throw new Error('That task or flower changed. Ask Pip again.');
+                    if (available && !available(live, item)) throw new Error(stale);
                     return run(live, item);
                 },
             });
@@ -128,9 +147,34 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
                         imagePath: app.assetManager.assignRandomImage(zone, live.plantType) || undefined,
                     });
                     return save('Added the ' + noun + '.');
-                });
+                }, live => !containsTitle(live[zone], text) && (zone !== 'minerals' || !containsTitle(finished(live), text)));
                 break;
             }
+            case 'prioritize_task':
+                offer('Prioritize ' + subject + audience, (live, item) => {
+                    if (!item) throw new Error(stale);
+                    live.minerals.splice(live.minerals.indexOf(item), 1);
+                    live.minerals.unshift(item);
+                    return save('Task moved to the top.');
+                }, (live, item) => openTasks(live)[0] !== item);
+                break;
+            case 'highlight_task':
+                offer('Highlight ' + subject + audience, (_live, item) => {
+                    if (!item) throw new Error(stale);
+                    item.highlighted = true;
+                    return save('Task highlighted.');
+                }, (_live, item) => !item?.highlighted);
+                break;
+            case 'reopen_task':
+                offer('Reopen ' + subject + audience, (live, item) => {
+                    if (!item) throw new Error(stale);
+                    item.imagePath = app.assetManager.assignRandomImage('minerals', live.plantType) || undefined;
+                    item.isComplete = false;
+                    live.stem.splice(live.stem.indexOf(item), 1);
+                    live.minerals.unshift(item);
+                    return save('Task reopened.');
+                }, (live, item) => !!item && !containsTitle(live.minerals, item.content));
+                break;
             case 'complete_task':
                 if (target) offer('Complete ' + subject + audience, (live, item) => {
                     if (!item) throw new Error(stale);
@@ -146,19 +190,17 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
                     if (app.isResting(live)) throw new Error('Resume this project before focusing.');
                     app.setFocus(live, item);
                     return 'Focus started.';
-                });
+                }, (live, item) => app.focusId !== live.id || app.focusTask !== (item?.id ?? null));
                 break;
             case 'rest':
             case 'resume': {
                 const rest = kind === 'rest';
-                if (app.isResting(project) === rest) break;
                 const note = rest && text ? text : undefined;
                 const label = (rest ? 'Rest ' : 'Resume ') + projectTitle + (note ? ' · Private note “' + note + '”' : '');
                 offer(label, live => {
-                    if (app.isResting(live) === rest) throw new Error(stale);
                     if (!app.decide(live, rest ? 'rest' : 'active', note)) throw new Error('Could not save on this device.');
                     return rest ? 'Project resting.' : 'Project resumed.';
-                });
+                }, live => app.isResting(live) !== rest);
                 break;
             }
             case 'review':

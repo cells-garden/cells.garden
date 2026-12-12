@@ -3541,8 +3541,8 @@ export class GardenView extends View {
                 onDrag: (item) => { this._itemDrag = item; },
             });
             const shelterX = plantCentre(0) - PLANT_SPACING;
-            if (this.app.settings.petCrow) drawShelter(world, this.app, shelterX, drawnOn);
-            const pets = renderGardenPets(world, this.app.settings, {
+            drawShelter(world, this.app, shelterX, drawnOn);
+            const pets = renderGardenPets(world, {
                 app: this.app, shelterX,
                 width: calculatedWidth,
                 horizon: skyHeight,
@@ -4255,7 +4255,7 @@ export class GardenView extends View {
         const target = this.boardHidden() ? (this._peekPinned ? this._peek?.itemId : undefined)
             : document.activeElement?.closest<HTMLElement>('.garden-item')?.dataset.id ?? this.selectedLocations().pop()?.item.id;
         const actions: QuickAction[] = [
-            { label: 'Pip', key: 'P', detail: 'Private journal', run: () => openPip(app, this.shownPlants().find(p => p.id === current?.id)) },
+            { label: 'Ask Pip', key: 'P', run: () => openPip(app, this.shownPlants().find(p => p.id === current?.id)) },
             { label: 'Logbook', key: 'L', run: () => openLogbook(app) },
             { label: 'Review', key: 'Shift R', run: () => openReview(app, this.shownPlants().find(p => p.id === current?.id)) },
             { label: 'Shortcuts & gestures', key: '?', run: () => new ShortcutsModal().open() },

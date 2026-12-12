@@ -337,7 +337,7 @@ export function mountCrow(
     const next = () => {
         nextTimer = null;
         if (!live) return;
-        if (press || privateComposer.has(scene.app)) return rest();
+        if (press || privateComposer.get(scene.app)?.visible()) return rest();
         if (!seen()) return fly(spotIn(inView(), 0));
         const roll = Math.random();
         if (roll < 0.36) walk();

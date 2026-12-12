@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+
+const server = await createServer({ server: { host: '127.0.0.1', port: 5196, watch: { ignored: ['**/*'] } } });
+let browser;
+try {
+    await server.listen();
+    browser = await chromium.launch();
+    const shots = process.env.SCREENSHOTS;
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const width of [1240, 390, 320]) {
+        const page = await browser.newPage({ viewport: { width, height: width === 320 ? 568 : 844 }, hasTouch: width < 500, serviceWorkers: 'block' });
+        page.setDefaultTimeout(7000);
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await page.goto(new URL('/garden/local', server.resolvedUrls.local[0]).href);
+        await page.waitForFunction(() => window.garden?.view);
+        await page.evaluate(() => {
+            const app = window.garden;
+            window.requests = [];
+            app.askPip = (request, signal) => new Promise((resolve, reject) => {
+                window.requests.push({ text: request.messages.at(-1).text, resolve, signal });
+                signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')));
+            });
+            app.view.flyPip = async () => true;
+        });
+        const composer = page.locator('.pip-composer');
+        const bell = page.getByRole('button', { name: 'Notifications', exact: true });
+        await bell.click();
+        const panel = page.getByRole('dialog', { name: 'Notifications', exact: true });
+        assert.equal(await composer.count(), 0);
+        assert.match(await panel.innerText(), /Queued messages \(0\)/);
+        if (shots) await page.screenshot({ path: `${shots}/pip-empty-${width}.png` });
+        const queue = async text => {
+            await panel.getByLabel('Queued message', { exact: true }).fill(text);
+            await panel.getByRole('button', { name: 'Queue', exact: true }).click();
+        };
+        await queue('Help me reflect on this project.');
+        await page.waitForFunction(() => window.requests.length === 1);
+        assert.match(await panel.innerText(), /Help me reflect/);
+        assert.equal(await composer.count(), 1);
+        assert.equal(await page.evaluate(() => window.requests[0].signal.aborted), false);
+        await queue('What should I consider next?');
+        await queue('Help me review the milestones.');
+        await queue('This message should be removed.');
+        await panel.getByRole('button', { name: 'Remove queued message 3', exact: true }).click();
+        assert.match(await panel.innerText(), /Queued messages \(2\)/);
+        assert.equal(await page.evaluate(() => window.requests.length), 1);
+        if (shots) await page.screenshot({ path: `${shots}/pip-queue-${width}.png` });
+        await page.keyboard.press('Escape');
+        await composer.waitFor({ state: 'visible' });
+        await page.mouse.click(6, 280);
+        await composer.waitFor({ state: 'hidden' });
+        await bell.click();
+        assert.match(await panel.innerText(), /Queued messages \(2\)/);
+        assert.equal(await page.evaluate(() => window.requests[0].signal.aborted), false);
+        await page.evaluate(() => window.requests[0].resolve({ reply: 'Start with one observation.', actions: [] }));
+        await page.waitForFunction(() => window.requests.length === 2);
+        assert.equal(await page.evaluate(() => window.requests[1].text), 'What should I consider next?');
+        await page.evaluate(() => window.requests[1].resolve({ reply: 'Here is a possible next step.', actions: [{ kind: 'add_task', text: 'Gather the favourite passages', index: 0 }] }));
+        await panel.getByText(/Review:.*Gather the favourite passages/).waitFor();
+        assert.equal(await page.evaluate(() => window.requests.length), 2);
+        assert.match(await panel.innerText(), /Queued messages \(1\)/);
+        if (shots) await page.screenshot({ path: `${shots}/pip-plan-${width}.png` });
+        await panel.getByRole('button', { name: 'Open Pip' }).click();
+        await panel.waitFor({ state: 'detached' });
+        assert.equal(await composer.count(), 1);
+        await composer.locator('.pip-suggestions button').click();
+        await page.waitForFunction(() => window.requests.length === 3);
+        assert.equal(await page.evaluate(() => window.requests[2].text), 'Help me review the milestones.');
+        await bell.click();
+        await queue('Do not send this after stopping.');
+        await panel.getByRole('button', { name: 'Stop and clear queue', exact: true }).click();
+        await page.waitForFunction(() => window.requests[2].signal.aborted && !window.garden.pipActivity.state.message);
+        assert.deepEqual(await page.evaluate(() => window.garden.pipActivity.state.queued), []);
+        assert.equal(await page.evaluate(() => window.requests.length), 3);
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await composer.waitFor({ state: 'detached' });
+        assert.deepEqual(await page.evaluate(() => window.garden.pipActivity.state), { message: '', status: '', queued: [], planned: [] });
+        await page.evaluate(async core => {
+            const { NotificationBell } = await import(core + 'notify-panel.ts');
+            const activity = window.garden.pipActivity;
+            const inbox = new NotificationBell(document.body, () => undefined, () => {}, { activity, open: () => {} });
+            const list = Array.from({ length: 30 }, (_, index) => ({
+                id: String(index), title: 'Assignment ' + index, body: 'Sketch the cover', createdAt: new Date().toISOString(),
+            }));
+            inbox.show({ unread: 30, list, canDismiss: true, watch: () => () => {} });
+            activity.update({ queued: ['One more question', 'Very long '.repeat(140)], message: 'Working through the outline.' });
+            inbox.el.click();
+        }, '/@fs/' + fileURLToPath(new URL('../src/core/', import.meta.url)).replaceAll('\\', '/'));
+        const count = panel.getByRole('heading', { name: 'Queued messages (2)' });
+        const before = await count.boundingBox();
+        for (const selector of ['.garden-notifications', '.garden-pip-details']) {
+            const bounds = await panel.locator(selector).evaluate(el => {
+                el.scrollTop = el.scrollHeight;
+                return { height: el.clientHeight, scroll: el.scrollTop, overflow: el.scrollWidth - el.clientWidth };
+            });
+            assert.ok(bounds.height >= 38 && bounds.scroll > 0 && bounds.overflow <= 1, JSON.stringify({ selector, width, bounds }));
+            assert.deepEqual(await count.boundingBox(), before);
+        }
+        if (shots) await page.screenshot({ path: `${shots}/pip-inbox-${width}.png` });
+        assert.deepEqual(errors, []);
+        console.log(`${width}px: empty queue, send without chat, dismiss, resume, FIFO, review pause, remove, stop and inbox scrolling passed`);
+        await page.close();
+    }
+} finally {
+    await browser?.close();
+    await server.close();
+}

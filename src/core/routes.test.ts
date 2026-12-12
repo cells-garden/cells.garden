@@ -8,7 +8,7 @@ test('garden and profile addresses support reloads, trailing slashes, and upperc
     assert.deepEqual(parseRoute(gardenPath(ID)), { kind: 'garden', id: ID });
     assert.deepEqual(parseRoute(userPath(ID.toUpperCase()) + '/'), { kind: 'user', id: ID });
     assert.deepEqual(parseRoute('/garden/local'), { kind: 'garden', id: 'local' });
-    for (const kind of ['about', 'tutorial']) assert.deepEqual(parseRoute(`/${kind}/`), { kind });
+    for (const kind of ['about', 'tutorial', 'examples']) assert.deepEqual(parseRoute(`/${kind}/`), { kind });
 });
 
 test('unknown paths and malformed IDs are not interpreted as garden or invite access', () => {

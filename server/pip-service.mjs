@@ -245,10 +245,41 @@ function payload({ messages, project, projectCount, recipe, page, knowledge, att
     };
 }
 
-async function generate(input, { key, endpoint, model }, transport, signal) {
-    const response = await transport(endpoint, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-        redirect: 'error', body: JSON.stringify(payload(input, model)),
+function agentPayload({ instructions, input, text }) {
+    return {
+        systemInstruction: { parts: [{ text: instructions }] },
+        contents: input.map(({ role, content }) => ({
+            role: role === 'assistant' ? 'model' : 'user',
+            parts: typeof content === 'string' ? [{ text: content }] : content.map(part => ({ text: part.text })),
+        })),
+        generationConfig: {
+            thinkingConfig: { thinkingLevel: 'HIGH' },
+            maxOutputTokens: 32768,
+            responseMimeType: 'application/json',
+            responseJsonSchema: text.format.schema,
+        },
+    };
+}
+
+function agentReply(result) {
+    if (result?.promptFeedback?.blockReason) return answer(422);
+    if (result?.error || result?.candidates?.length !== 1) return answer(502);
+    const candidate = result.candidates[0];
+    if (['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'RECITATION'].includes(candidate?.finishReason)) return answer(422);
+    const parts = candidate?.content?.parts;
+    if (candidate?.finishReason !== 'STOP' || candidate.content?.role !== 'model' || !Array.isArray(parts)) return answer(502);
+    const visible = parts.filter(part => part?.thought !== true);
+    if (visible.length !== 1 || typeof visible[0]?.text !== 'string' || visible[0].functionCall) return answer(502);
+    return { text: visible[0].text };
+}
+
+async function generate(input, { key, endpoint, model, agentEndpoint, agentKey }, transport, signal) {
+    const agent = agentEndpoint && !input.web && !input.reference && !input.attachments;
+    const data = payload(input, model);
+    const auth = agent ? { 'x-goog-api-key': agentKey } : { Authorization: 'Bearer ' + key };
+    const response = await transport(agent ? agentEndpoint : endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...auth },
+        redirect: 'error', body: JSON.stringify(agent ? agentPayload(data) : data),
         signal,
     });
     if (response.status === 429) {
@@ -258,6 +289,7 @@ async function generate(input, { key, endpoint, model }, transport, signal) {
     if (input.attachments && response.status === 400) return answer(415);
     if (!response.ok) return answer([402, 503].includes(response.status) ? response.status : 502);
     const result = await response.json();
+    if (agent) return agentReply(result);
     if (result?.incomplete_details?.reason === 'content_filter') return answer(422);
     if (result?.status !== 'completed' || result.error || !Array.isArray(result.output)) return answer(502);
     // Reasoning items can precede the answer. Never forward them or execute tool calls.
@@ -336,7 +368,7 @@ async function connectedRequest(input, id, config, transport, signal) {
 
 // A short per-instance burst limit supplements account authentication. No chat or project data is retained.
 export function createPipService(config, transport = fetch) {
-    const { endpoint, key, model, authUrl, publicKey, origin } = config;
+    const { endpoint, key, model, authUrl, publicKey, origin, agentEndpoint, agentKey } = config;
     const recent = new Map();
     const busy = new Set();
     return async request => {
@@ -344,6 +376,7 @@ export function createPipService(config, transport = fetch) {
         if (!origin || request.headers.get('origin') !== origin) return answer(403);
         if (!endpoint?.startsWith('https://') || !endpoint.endsWith('/v1/responses') || !key || !model
             || !authUrl?.startsWith('https://') || !publicKey) return answer(503);
+        if ((agentEndpoint || agentKey) && (!agentKey || !/^https:\/\/[a-z0-9.-]+\/v1beta\/models\/[\w.-]+:generateContent$/.test(agentEndpoint))) return answer(503);
         const authorization = request.headers.get('authorization');
         if (!authorization || !/^Bearer [\w.-]{1,8192}$/.test(authorization)) return answer(401);
         if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return answer(415);

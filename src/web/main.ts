@@ -10,7 +10,7 @@ import { bootGarden } from '../core/boot';
 import { local } from '../core/local';
 import { isIos } from '../core/notify-core';
 import { parseRoute } from '../core/routes';
-import { localNavigation, missingPage, profilePage, tutorialPage } from './pages';
+import { examplesPage, localNavigation, missingPage, profilePage, tutorialPage } from './pages';
 import { hadGardenBefore, showChangelog } from './changelog';
 import { appearanceAction, openAppearance, startAppearance } from './appearance';
 import { EXTRAS } from '../core/extras';
@@ -104,6 +104,7 @@ for (const type of ['gesturestart', 'gesturechange']) {
 if (route) {
     if (route.kind === 'about') location.replace('/about/');
     else if (route.kind === 'tutorial') void tutorialPage(host);
+    else if (route.kind === 'examples') void examplesPage(host);
     else if (route.kind === 'user') profilePage(host, route.id);
     else if (route.kind === 'missing') missingPage(host);
     else {

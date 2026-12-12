@@ -86,6 +86,12 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     let timer: number | undefined;
     let sentProject = false;
     let applying = false;
+    let processing = false;
+    let cancelled = false;
+    let workingMessage = '';
+    let planned: string[] = [];
+    const queue: { text: string; projectId?: string; include: boolean }[] = [];
+    const activity = app.pipActivity;
     let dismissNotion: (() => void) | undefined;
     const current = () => host.isConnected && privateReady(app) && store === app.store
         && user === app.account?.userId && ask === app.askPip;
@@ -96,6 +102,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     const focus = () => field.focus({ preventScroll: true });
 
     function update() {
+        if (!current()) return;
         const busy = !!pending || applying;
         log.hidden = !options.hidden;
         host.setAttribute('aria-busy', String(busy));
@@ -113,6 +120,58 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         button.setAttribute('aria-label', stopping ? 'Stop' : 'Send');
         button.setAttribute('aria-keyshortcuts', stopping ? 'Escape' : 'Enter');
         button.disabled = !stopping && (applying || (!field.value.trim() && !files.length) || field.value.trim() === '/');
+        activity.update({
+            message: workingMessage,
+            status: status.textContent ?? '',
+            queued: queue.map(item => item.text),
+            planned: planned.length ? [...planned] : Array.from(choices.querySelectorAll<HTMLElement>('[data-pip-task]'), item => item.dataset.pipTask!),
+        });
+        queueMicrotask(drainQueue);
+    }
+
+    function drainQueue() {
+        if (!current() || processing || pending || applying || flight || choices.childElementCount || field.value.trim() || files.length || !queue.length) return;
+        const next = queue.shift()!;
+        const target = next.projectId ? app.visibleProjects.find(p => p.id === next.projectId) : undefined;
+        if (next.projectId && !target) {
+            queue.length = 0;
+            status.setText('The queued project is no longer available. Queue cleared.');
+            update();
+            return;
+        }
+        if (target && project?.id !== target.id) select(target);
+        else if (!target && project) {
+            project = identity = undefined;
+            scope.hidden = label.hidden = true;
+            picker.value = '';
+            reset();
+        }
+        include.checked = next.include;
+        field.value = next.text;
+        void send();
+    }
+
+    activity.enqueue = text => {
+        if (!current() || !text.trim() || text.length > limit || queue.length >= 20) return false;
+        queue.push({ text: text.trim(), projectId: project?.id, include: include.checked });
+        update();
+        return true;
+    };
+    activity.remove = index => {
+        queue.splice(index, 1);
+        update();
+    };
+    activity.stop = () => { cancelWork(); };
+
+    function cancelWork() {
+        const busy = processing || !!pending || applying || !!flight || queue.length > 0;
+        cancelled = true;
+        queue.length = 0;
+        planned = [];
+        stopPending();
+        if (busy) status.setText('Stopped. Queued messages cleared.');
+        update();
+        return busy;
     }
 
     function showFiles() {
@@ -276,18 +335,23 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         }
     }
 
-    async function run(plans: Pick<PipOption, 'apply'>[], target?: ProjectData) {
+    async function run(plans: Pick<PipOption, 'apply' | 'label' | 'items'>[], target?: ProjectData) {
         applying = true;
         field.value = '';
+        planned = plans.flatMap(plan => plan.items ?? [plan.label]);
         update();
         let done = 0;
         try {
             if (target && !await visit(target.seed || target.name, target.id)) return false;
             let result = '';
             for (const plan of plans) {
-                if (!current()) return false;
+                if (!current() || cancelled) return false;
+                status.setText(plan.label);
+                update();
                 result = await plan.apply();
                 done++;
+                planned.splice(0, plan.items?.length ?? 1);
+                update();
             }
             if (!current()) return false;
             if (!liveProject() || picker.options.length !== app.visibleProjects.length) refreshSelection();
@@ -298,12 +362,14 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             return false;
         } finally {
             applying = false;
+            planned = [];
             if (current()) update();
         }
     }
 
     function offer(option: PipOption, target?: ProjectData, reply?: PipTurn) {
         const choice = choices.createEl('button', { type: 'button', text: option.label });
+        choice.dataset.pipTask = 'Review: ' + (option.items?.join('; ') || option.label);
         if (option.items) choice.createEl('small', { text: option.items.join('\n') });
         if (option.swatch?.length) {
             const stops = option.swatch;
@@ -313,6 +379,8 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         choice.onclick = async () => {
             if (!current() || host.hidden || applying || pending || !choice.isConnected || choice.disabled) return;
             applying = true;
+            cancelled = false;
+            workingMessage = option.label;
             choice.disabled = true;
             update();
             try {
@@ -339,6 +407,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             } finally {
                 choice.remove();
                 applying = false;
+                workingMessage = '';
                 if (current()) update();
             }
         };
@@ -429,6 +498,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             }
         }
         const plant = choices.createEl('button', { type: 'button', text: caption });
+        plant.dataset.pipTask = 'Review: ' + ideas.map(idea => 'Plant ' + idea.title).join('; ');
         if (store.key.includes('/garden/')) plant.setText(caption + ' · Shared garden');
         const create = async () => {
             if (!current() || !plant.isConnected || applying || pending || host.hidden || app.requirePlantSignIn?.()) return;
@@ -438,6 +508,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             }
             applying = true;
             plant.disabled = true;
+            planned = ideas.map(idea => 'Plant ' + idea.title);
             update();
             try {
                 const batch = ideas.map(({ title, task, minerals, method }) => {
@@ -498,6 +569,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                 if (current()) status.setText(error instanceof Error && /assign|access|full name/.test(error.message) ? error.message : 'Check the board before retrying.');
             } finally {
                 applying = false;
+                planned = [];
                 choices.empty();
                 if (!sources?.length) log.empty();
                 if (current()) update();
@@ -510,6 +582,22 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     }
 
     async function send(suggested = false) {
+        if (!current() || processing || pending || applying) return;
+        processing = true;
+        cancelled = false;
+        workingMessage = field.value.trim() || 'Attached files';
+        update();
+        try {
+            return await sendNow(suggested);
+        } finally {
+            processing = false;
+            workingMessage = '';
+            planned = [];
+            if (current()) update();
+        }
+    }
+
+    async function sendNow(suggested = false) {
         if (!current() || host.hidden || pending || applying || field.value.length > limit) return;
         const text = field.value.trim();
         if (ask?.notion && !files.length && notionRequest(text)) {
@@ -545,7 +633,9 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         if (!list) return dispatch(suggested, false);
         let done = 0;
         for (const command of list) {
-            if (!current() || host.hidden) return;
+            if (!current() || host.hidden || cancelled) return;
+            planned = list.slice(done);
+            update();
             field.value = command;
             if (!await dispatch(false, true)) {
                 if (current() && done) status.prepend(done + ' of ' + list.length + ' done. ');
@@ -601,13 +691,13 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                 }
                 if (command.kind === 'grow' || command.kind === 'remove') {
                     const plan = plantOperation(app, command, target);
-                    return run([plan], plan.target);
+                    return run([{ ...plan, label: text }], plan.target);
                 }
                 const manage = app.pipTools?.manage;
                 if (!manage || !app.account) return status.setText('Open a synced garden first.');
                 const plant = command.kind === 'move' && !command.from ? resolvePlant(app.gardenData, command.plant, target) : undefined;
                 if (command.kind === 'move' && plant) command.plant = plant.seed || plant.name;
-                return run([{ apply: () => manage(command, current) }], plant);
+                return run([{ label: text, apply: () => manage(command, current) }], plant);
             } catch (e) {
                 return status.setText(e instanceof Error ? e.message : 'Could not apply that change.');
             }
@@ -748,7 +838,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                 ...(recipe ? { recipe: true } : {}),
                 ...(shared && target ? { project: pipContext(target) } : {}),
             }, controller.signal, text => {
-                if (pending === controller && current()) status.setText(text);
+                if (pending === controller && current()) { status.setText(text); update(); }
             });
             if (controller.signal.aborted || !current()) return;
             const live = liveProject();
@@ -823,7 +913,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         reset();
         focus();
     };
-    clear.onclick = () => { reset(); focus(); };
+    clear.onclick = () => { queue.length = 0; reset(); focus(); };
     if (notion) notion.onclick = () => openNotion();
     examples.onclick = () => {
         field.value = 'Show examples';
@@ -857,13 +947,13 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         if (!event.repeat) void send();
     };
     button.onclick = () => {
-        if (stopPending()) return;
+        if (pending || flight || processing) { cancelWork(); return; }
         focus();
         void send();
     };
     update();
     return {
-        focus, status, stopPending, openNotion, pickingFiles: () => picking,
+        focus, status, stopPending: cancelWork, openNotion, pickingFiles: () => picking,
         transcript(text: string) {
             if (!current()) return;
             field.value = text.trim();
@@ -871,6 +961,6 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             if (field.value.length > limit) status.setText('Shorten your message to send it.');
             else void send();
         },
-        dispose: reset,
+        dispose: () => { queue.length = 0; reset(); activity.clear(); },
     };
 }

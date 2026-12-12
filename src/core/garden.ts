@@ -1505,6 +1505,7 @@ export class GardenView extends View {
         super(host);
         this.app = app;
         if (app.store.key.endsWith('/tutorial')) this._viewStateKey += '/tutorial';
+        if (app.store.key.includes('/examples/')) this._viewStateKey += app.store.key.slice(app.store.key.indexOf('/examples/'));
         this.notes = new PinnedNotes(app, {
             jump: ({ project, item }) => {
                 if (this.panView.active) this.panView.exit();

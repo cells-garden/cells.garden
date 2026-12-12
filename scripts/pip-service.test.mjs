@@ -15,6 +15,7 @@ const config = {
     origin: 'https://dev.cells.garden',
 };
 const authEndpoint = config.authUrl + '/auth/v1/user';
+const agent = { agentEndpoint: 'https://agent.example.test/v1beta/models/test-model:generateContent', agentKey: 'test-agent-secret' };
 const project = {
     name: 'Picture book',
     tasks: ['Sketch the robin'],
@@ -58,14 +59,14 @@ function request(data = question, overrides = {}) {
 }
 
 /** Both services are in memory. An unexpected destination is always a test failure. */
-function fixture({ authenticate, generate } = {}) {
+function fixture({ authenticate, generate, settings } = {}) {
     const user = { id: randomUUID(), role: 'authenticated', is_anonymous: false };
     const calls = [];
-    const service = createPipService({ ...config }, async (url, init) => {
+    const service = createPipService({ ...config, ...settings }, async (url, init) => {
         const destination = String(url);
         calls.push({ destination, headers: new Headers(init.headers), body: init.body, redirect: init.redirect });
         if (destination === authEndpoint) return authenticate ? authenticate(user) : Response.json(user);
-        if (destination === config.endpoint) return generate ? generate() : candidate();
+        if (destination === config.endpoint || destination === agent.agentEndpoint) return generate ? generate() : candidate();
         throw new Error('Unexpected destination');
     });
     return { calls, service };
@@ -288,7 +289,7 @@ test('connection commands stay authenticated and cannot select arbitrary externa
 async function checkFailure(response, statuses) {
     assert.ok(statuses.includes(response.status), 'Unexpected status ' + response.status);
     const output = await response.text();
-    for (const value of [diagnostic, config.key, config.publicKey, 'test-token', config.endpoint]) {
+    for (const value of [diagnostic, config.key, config.publicKey, 'test-token', config.endpoint, agent.agentKey]) {
         assert.ok(!output.includes(value), 'Internal details escaped in the response');
     }
 }
@@ -360,6 +361,66 @@ test('a question returns the reply and keeps the two sets of credentials separat
     assert.equal(payload.text.format.schema.properties.actions.items.additionalProperties, false);
     assert.match(payload.instructions, /Pip, the crow/);
     assert.equal(payload.tools, undefined);
+});
+
+test('the optional agent uses high reasoning, keeps history and returns only validated suggestions', async () => {
+    const task = action('add_task', 0, 'Sketch the bird');
+    let data = { reply, actions: [task, action('complete_task', 42)], choices: [] };
+    const { service, calls } = fixture({ settings: agent, generate: () => Response.json({ candidates: [{
+        finishReason: 'STOP', content: { role: 'model', parts: [{ thought: true, text: diagnostic }, { text: JSON.stringify(data) }] },
+    }] }) });
+    const messages = [...question.messages, { role: 'model', text: reply }, { role: 'user', text: 'A bird.' }];
+    const response = await service(request({ messages, project }));
+    assert.deepEqual(await response.json(), { reply, actions: [task] });
+    assert.deepEqual(calls.map(c => c.destination), [authEndpoint, agent.agentEndpoint]);
+    const [auth, generation] = calls;
+    assert.equal(auth.headers.get('x-goog-api-key'), null);
+    assert.equal(generation.headers.get('x-goog-api-key'), agent.agentKey);
+    assert.equal(generation.headers.get('authorization'), null);
+    assert.equal(generation.redirect, 'error');
+    const { systemInstruction, contents, generationConfig } = JSON.parse(generation.body);
+    assert.match(systemInstruction.parts[0].text, /Pip, the crow/);
+    assert.deepEqual(contents.map(c => c.role), ['user', 'model', 'user']);
+    assert.match(contents[2].parts[0].text, /Picture book/);
+    assert.equal(contents[2].parts.at(-1).text, 'A bird.');
+    assert.equal(generationConfig.thinkingConfig.thinkingLevel, 'HIGH');
+    assert.equal(generationConfig.responseMimeType, 'application/json');
+    assert.equal(generationConfig.responseJsonSchema.properties.actions.items.additionalProperties, false);
+    data = { projects: [{ title: 'Birds', task: 'Find a robin' }] };
+    assert.deepEqual((await (await service(request({ ...question, projectCount: 1 }))).json()).projects, data.projects);
+    assert.equal(JSON.parse(calls.at(-1).body).generationConfig.responseJsonSchema.properties.projects.maxItems, 1);
+});
+
+test('blocked, incomplete and ambiguous agent replies fail without retrying with another model', async () => {
+    const content = { role: 'model', parts: [{ text: JSON.stringify({ reply, actions: [] }) }] };
+    for (const [result, status] of [
+        [{ promptFeedback: { blockReason: 'SAFETY' } }, 422],
+        [{ candidates: [{ finishReason: 'SAFETY', content }] }, 422],
+        [{ candidates: [{ finishReason: 'MAX_TOKENS', content }] }, 502],
+        [{ candidates: [{ finishReason: 'STOP', content: { ...content, parts: [...content.parts, { functionCall: {} }] } }] }, 502],
+        [{ candidates: [{ finishReason: 'STOP', content: { ...content, parts: [{ thought: true, text: diagnostic }] } }] }, 502],
+        [{ error: { message: diagnostic } }, 429],
+    ]) {
+        const { service, calls } = fixture({ settings: agent, generate: () => Response.json(result, { status: status === 429 ? 429 : 200 }) });
+        await checkFailure(await service(request()), [status]);
+        assert.deepEqual(calls.map(c => c.destination), [authEndpoint, agent.agentEndpoint]);
+    }
+    for (const settings of [{ agentKey: agent.agentKey }, { agentEndpoint: agent.agentEndpoint },
+        { ...agent, agentEndpoint: agent.agentEndpoint.replace('https:', 'http:') }]) {
+        const { service, calls } = fixture({ settings });
+        await checkFailure(await service(request()), [503]);
+        assert.equal(calls.length, 0);
+    }
+});
+
+test('search and attachments keep using the existing model with the optional agent configured', async () => {
+    const { service, calls } = fixture({ settings: agent });
+    const attachments = [{ name: 'notes.md', data: Buffer.from('Sketch the bird.').toString('base64') }];
+    assert.equal((await service(request({ ...question, attachments }))).status, 200);
+    await checkFailure(await service(request({ ...question, web: true })), [502]);
+    assert.deepEqual(calls.map(c => c.destination), [authEndpoint, config.endpoint, authEndpoint, config.endpoint]);
+    assert.ok(calls.every(c => !c.headers.has('x-goog-api-key')));
+    assert.equal(JSON.parse(calls.at(-1).body).tools[0].type, 'web_search');
 });
 
 test('garden excerpts are bounded reference data and cannot authorize indexed actions', async () => {

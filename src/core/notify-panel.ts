@@ -7,6 +7,9 @@ import { ICONS, setIcon } from './icons';
 import type { NotificationCenter } from './notifications';
 import { badgeText, timeAgo, type CellTarget } from './notify-core';
 import { NOBODY_AVATAR, type Person } from './people';
+import type { PipActivity } from './pip-activity';
+
+type PipPanel = { activity: PipActivity; open: () => void };
 
 /** Leave vertical gestures to the scrolling list. A horizontal drag must
  * never follow the cell link, even when it falls short of a full swipe. */
@@ -50,6 +53,7 @@ export class NotificationBell {
         host: HTMLElement,
         private readonly person: (id: string) => Person | undefined,
         private readonly openTarget: (target: CellTarget) => void,
+        private readonly pip?: PipPanel,
     ) {
         this.el = host.createEl('button', {
             cls: 'garden-bell-toggle', attr: { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
@@ -58,7 +62,7 @@ export class NotificationBell {
         this.el.addEventListener('click', e => {
             e.stopPropagation();
             if (this.close) this.close();
-            else if (this.center) this.open(this.center);
+            else if (this.center || this.pip) this.open(this.center);
         });
         this.show(null);
     }
@@ -66,8 +70,8 @@ export class NotificationBell {
     show(center: NotificationCenter | null) {
         if (this.center !== center) this.close?.();
         this.center = center;
-        this.el.hidden = !center;
-        this.el.ownerDocument.documentElement.toggleAttribute('data-bell', !!center);
+        this.el.hidden = !center && !this.pip;
+        this.el.ownerDocument.documentElement.toggleAttribute('data-bell', !this.el.hidden);
         const count = badgeText(center?.unread ?? 0);
         const badge = this.el.querySelector('.garden-bell-badge');
         if (count) (badge ?? this.el.createSpan('garden-bell-badge')).setText(count);
@@ -77,7 +81,7 @@ export class NotificationBell {
         this.el.setAttribute('aria-label', label);
     }
 
-    private open(center: NotificationCenter) {
+    private open(center: NotificationCenter | null) {
         const doc = this.el.ownerDocument;
         const win = doc.defaultView ?? window;
         const host = this.el.closest('.cells-garden-host') ?? doc.body;
@@ -86,8 +90,10 @@ export class NotificationBell {
         });
         panel.toggleClass('is-pan', !!this.el.closest('.garden-pan-layer'));
         this.el.setAttribute('aria-expanded', 'true');
+        let unwatch: (() => void) | undefined;
         const close = this.close = () => {
-            unwatch();
+            unwatch?.();
+            unwatchPip?.();
             win.removeEventListener('keydown', onEscape, true);
             win.removeEventListener('pointerdown', outside, true);
             win.removeEventListener('focusin', outside, true);
@@ -114,16 +120,23 @@ export class NotificationBell {
         const head = panel.createDiv('garden-notifications-head');
         head.createEl('h2', { text: 'Notifications' });
         const read = head.createEl('button', { cls: 'garden-notifications-read', type: 'button', text: 'Mark all read' });
-        read.onclick = () => void markRead(null, read);
         const clear = head.createEl('button', { cls: 'garden-notifications-clear', type: 'button', text: 'Clear all' });
-        clear.onclick = () => void dismiss(null, clear);
         const exit = head.createEl('button', {
             cls: 'garden-notifications-close', type: 'button', attr: { 'aria-label': 'Close notifications' },
         });
         setIcon(exit, ICONS.close);
         exit.onclick = close;
-        const message = panel.createDiv({ cls: 'garden-notifications-message', attr: { role: 'status' } });
-        const list = panel.createDiv({ cls: 'garden-notifications', attr: { role: 'list' } });
+        const unwatchPip = this.pip ? pipActivityPanel(panel, this.pip, close) : undefined;
+        panel.focus({ preventScroll: true });
+        if (!center) {
+            read.hidden = clear.hidden = true;
+            return;
+        }
+        read.onclick = () => void markRead(null, read);
+        clear.onclick = () => void dismiss(null, clear);
+        const body = panel.createDiv('garden-notifications');
+        const message = body.createDiv({ cls: 'garden-notifications-message', attr: { role: 'status' } });
+        const list = body.createDiv({ attr: { role: 'list' } });
         const update = async (control: HTMLElement, action: () => Promise<boolean>, failure: string) => {
             if (control.hasAttribute('aria-busy')) return;
             control.setAttribute('aria-busy', 'true');
@@ -140,7 +153,7 @@ export class NotificationBell {
             const focus = doc.activeElement;
             const selected = focus?.closest<HTMLElement>('.garden-notification-item');
             const index = selected ? Array.from(list.children).indexOf(selected) : -1;
-            const scroll = list.scrollTop;
+            const scroll = body.scrollTop;
             read.hidden = !center.unread;
             clear.hidden = !center.canDismiss || !center.list.length;
             list.empty();
@@ -179,7 +192,7 @@ export class NotificationBell {
                 remove.onclick = () => void dismiss(n.id, item);
                 swipeToDismiss(item, () => void dismiss(n.id, item));
             }
-            list.scrollTop = scroll;
+            body.scrollTop = scroll;
             // Realtime can add a row above the focused one. After dismissal
             // move to the same control on the next row, or back to the header.
             if (index >= 0) {
@@ -192,8 +205,66 @@ export class NotificationBell {
                 exit.focus();
             }
         };
-        const unwatch = center.watch(render);
+        unwatch = center.watch(render);
         render();
-        panel.focus({ preventScroll: true });
     }
+}
+
+function pipActivityPanel(host: HTMLElement, { activity, open }: PipPanel, close: () => void) {
+    const section = host.createEl('section', { cls: 'garden-pip-work', attr: { 'aria-label': 'Pip activity' } });
+    const head = section.createDiv('garden-notifications-head');
+    const count = head.createEl('h2', { attr: { 'aria-live': 'polite' } });
+    const chat = head.createEl('button', { type: 'button', text: 'Open Pip' });
+    chat.onclick = () => { close(); open(); };
+    const stop = head.createEl('button', { type: 'button', text: 'Stop', attr: { 'aria-label': 'Stop and clear queue' } });
+    stop.onclick = () => activity.stop?.();
+    const details = section.createDiv('garden-pip-details');
+    const waiting = details.createDiv();
+    const current = details.createDiv({ cls: 'garden-pip-current', attr: { role: 'status' } });
+    const planned = details.createDiv();
+    const form = section.createEl('form', { cls: 'garden-pip-queue' });
+    const field = form.createEl('textarea', { attr: { 'aria-label': 'Queued message', placeholder: 'Message Pip…', rows: '1', maxlength: '1600' } });
+    form.createEl('button', { type: 'submit', text: 'Queue' });
+    const feedback = section.createEl('p', { attr: { role: 'status' } });
+    form.onsubmit = event => {
+        event.preventDefault();
+        const message = field.value.trim();
+        if (!message) return;
+        if (!activity.enqueue) open();
+        if (activity.enqueue?.(message)) { field.value = ''; feedback.empty(); }
+        else feedback.setText('Could not queue this message. Keep it here and try after the queue advances.');
+    };
+    field.onkeydown = event => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !event.repeat) {
+            event.preventDefault();
+            form.requestSubmit();
+        }
+    };
+    const render = () => {
+        const { message, status, queued, planned: tasks } = activity.state;
+        count.setText(`Queued messages (${queued.length})`);
+        current.empty();
+        if (message || tasks.length) current.createEl('strong', { text: message ? 'Working on' : 'Waiting for your review' });
+        if (message) current.createEl('p', { text: message });
+        if (status) current.createEl('p', { text: status });
+        stop.hidden = !activity.stop || (!message && !queued.length);
+        waiting.empty();
+        queued.forEach((text, index) => {
+            const row = waiting.createDiv('garden-pip-row');
+            row.createSpan({ text });
+            const remove = row.createEl('button', { cls: 'garden-pip-remove', type: 'button',
+                attr: { 'aria-label': `Remove queued message ${index + 1}`, title: 'Remove queued message' } });
+            setIcon(remove, ICONS.close);
+            remove.onclick = () => activity.remove?.(index);
+        });
+        planned.empty();
+        if (tasks.length) {
+            planned.createEl('h3', { text: `Next tasks (${tasks.length})` });
+            const list = planned.createEl('ol');
+            for (const task of tasks) list.createEl('li', { text: task });
+        }
+    };
+    const unwatch = activity.watch(render);
+    render();
+    return unwatch;
 }

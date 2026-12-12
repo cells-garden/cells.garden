@@ -15,6 +15,7 @@ import { linkFlowers, pressedFlowers, recordsFrom } from './logbook-data';
 import type { AskPip } from './pip-request';
 import type { PipTools } from './pip-controls';
 import { upgradeLegacyTutorial } from './tutorial';
+import { PipActivity } from './pip-activity';
 
 export type SyncState = 'local' | 'syncing' | 'synced' | 'error';
 
@@ -92,6 +93,7 @@ export class GardenApp {
     account: Account | null = null;
     /** Only the signed-in dev web shell provides an online connection. */
     askPip?: AskPip;
+    readonly pipActivity = new PipActivity();
     pipTools?: PipTools;
     requirePlantSignIn?: () => boolean;
     signInForPip?: () => void;

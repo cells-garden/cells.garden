@@ -2272,6 +2272,48 @@
     --inbox-top: calc(var(--corner-top) + 48px);
 }
 
+.garden-pip-work {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-bottom: 1px solid var(--background-modifier-border);
+    font-size: 13px;
+}
+.pip-composer.is-minimized { display: none; }
+body:has(.garden-notifications-panel) .pip-composer { visibility: hidden; }
+.garden-pip-details {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+}
+.garden-pip-current:not(:empty), .garden-pip-work h3, .garden-pip-work ol, .garden-pip-work > p { margin: 8px 12px; }
+.garden-pip-work p:empty { display: none; }
+.garden-pip-current p { margin: 6px 0; }
+.garden-pip-work h3 { font-size: 13px; }
+.garden-pip-work ol { padding-left: 20px; }
+.garden-pip-work li { margin-bottom: 6px; }
+.garden-pip-row { display: flex; align-items: center; padding: 0 4px 0 12px; }
+.garden-pip-row span { flex: 1; padding: 6px 0; white-space: pre-wrap; }
+.garden-pip-queue { display: flex; align-items: stretch; gap: 6px; padding: 8px 12px; }
+.garden-pip-queue textarea {
+    flex: 1;
+    min-width: 0;
+    resize: none;
+    padding: 9px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 6px;
+    background: var(--background-primary-alt);
+    color: inherit;
+    font: inherit;
+}
+.garden-pip-queue textarea::placeholder { color: var(--text-muted); }
+.garden-pip-work + .garden-notifications { flex: none; max-height: clamp(50px, 54dvh - 275px, 144px); }
+@media (max-height: 620px) {
+    .garden-notifications-panel:has(.garden-pip-work) {
+        max-height: min(360px, calc(100dvh - var(--inbox-top) - env(safe-area-inset-bottom, 0px) - 8px));
+    }
+}
+
 .garden-notifications-head {
     display: flex;
     align-items: center;
@@ -2287,6 +2329,7 @@
 }
 
 .garden-notifications-head button,
+.garden-pip-row .garden-pip-remove,
 .garden-notifications .garden-notification-read,
 .garden-notifications .garden-notification-dismiss {
     flex-shrink: 0;
@@ -2309,6 +2352,7 @@
 
 .garden-notifications-panel button[hidden] { display: none; }
 .garden-notifications-panel [aria-busy] { opacity: 0.6; }
+.garden-pip-remove svg,
 .garden-notification-dismiss svg,
 .garden-notifications-close svg { display: block; width: 16px; height: 16px; margin: auto; }
 
@@ -2363,13 +2407,17 @@
 }
 
 @media (pointer: coarse) {
+    .garden-pip-queue textarea { font-size: 16px; }
     .garden-notifications-head button,
+    .garden-pip-row .garden-pip-remove,
+    .garden-pip-queue button,
     .garden-notifications .garden-notification-read,
     .garden-notifications .garden-notification-dismiss {
         min-height: 44px;
     }
 
     .garden-notifications .garden-notification-read,
+    .garden-pip-row .garden-pip-remove,
     .garden-notifications .garden-notification-dismiss,
     .garden-notifications-head .garden-notifications-close {
         min-width: 44px;

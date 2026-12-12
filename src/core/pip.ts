@@ -10,7 +10,12 @@ import { privateComposer, privateReady } from './private-garden';
 /** A garden prompt belongs to one store. It never mounts a modal or reads a note. */
 export function openPip(app: GardenApp, project?: ProjectData, voice = false, anchor?: Element, notionNotice?: string): SpeechCapture | undefined {
     if (!EXTRAS || !privateReady(app)) return;
-    privateComposer.get(app)?.();
+    const session = privateComposer.get(app);
+    if (session && !notionNotice) {
+        session.resume();
+        return;
+    }
+    session?.close();
     let bird = anchor instanceof HTMLElement ? anchor : document.querySelector<HTMLElement>('.garden-pet-crow');
     const host = document.body.createDiv({ cls: 'pip-composer', attr: { role: 'group', 'aria-label': 'Ask Pip' } });
     const abort = new AbortController();
@@ -52,32 +57,53 @@ export function openPip(app: GardenApp, project?: ProjectData, voice = false, an
     };
 
     let speech: SpeechCapture | undefined;
+    const unpin = () => {
+        window.cancelAnimationFrame(frame);
+        bird?.style.removeProperty('translate');
+        lift = 0;
+    };
     const close = () => {
         if (signal.aborted) return;
         abort.abort();
-        window.cancelAnimationFrame(frame);
-        bird?.style.removeProperty('translate');
+        unpin();
         speech?.cancel();
         chat.dispose();
         host.remove();
-        if (privateComposer.get(app) === close) privateComposer.delete(app);
+        privateComposer.delete(app);
     };
     const chat = pipChat(host, app, project ?? app.visibleProjects[0], close);
-    privateComposer.set(app, close);
+    const visible = () => !host.hasClass('is-minimized');
+    const dismiss = () => {
+        if (!visible()) return;
+        const { message, queued, planned } = app.pipActivity.state;
+        if (!message && !queued.length && !planned.length) return close();
+        host.addClass('is-minimized');
+        unpin();
+    };
+    const resume = () => {
+        if (!visible()) {
+            host.removeClass('is-minimized');
+            place();
+        }
+        chat.focus();
+    };
+    privateComposer.set(app, { close, dismiss, resume, visible });
     document.addEventListener('pointerdown', event => {
-        if (!event.composedPath().includes(host)) close();
+        if (event.target instanceof Element && event.target.closest('.garden-bell-toggle, .garden-notifications-panel')) return;
+        if (!event.composedPath().includes(host)) dismiss();
     }, { signal, capture: true });
     document.addEventListener('keydown', event => {
+        if (!visible() || document.querySelector('.garden-notifications-panel')) return;
         if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return;
         event.preventDefault();
         event.stopPropagation();
-        if (!chat.stopPending()) {
-            close();
+        if (app.pipActivity.state.queued.length || !chat.stopPending()) {
+            dismiss();
             if (bird instanceof HTMLElement && bird.isConnected) bird.focus({ preventScroll: true });
         }
     }, { signal, capture: true });
     window.addEventListener('pagehide', close, { signal });
-    document.addEventListener('visibilitychange', () => { if (document.hidden && !chat.pickingFiles()) close(); }, { signal });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && !chat.pickingFiles()) dismiss(); }, { signal });
     place();
     if (notionNotice) {
         chat.openNotion(notionNotice);

@@ -164,10 +164,11 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     const practice = { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') };
     const openAbout = () => routes ? location.assign('/about/') : new AboutModal().open();
     const tour = EXTRAS && options.openTour;
-    const help = helpItem(openAbout, tour ? [
-        ['Garden tour', () => tour(app)],
-        [practice.label, practice.onClick],
-    ] : []);
+    const guides: [string, () => void][] = tour ? [
+        ['Garden tour', () => tour(app)], [practice.label, practice.onClick],
+    ] : [];
+    if (routes) guides.push(['Example gardens', () => location.assign('/examples')]);
+    const help = helpItem(openAbout, guides);
 
     try {
         await app.mount(host);
@@ -185,6 +186,9 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     // which rebuilds itself.
     new BoardToggleButton(host);
     if (routes && EXTRAS) installLogbookOrientation(app);
+    let people: People | null = null;
+    const bell = new NotificationBell(host, id => people?.get(id), target => void openCell(target),
+        EXTRAS ? { activity: app.pipActivity, open: () => openPip(app) } : undefined);
 
     // M1: when the build has Supabase config, offer sign-in and sync.
     const supabase = createSupabase();
@@ -229,13 +233,10 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     let shared: OpenGarden | null = null;
     /** Keeps collaborative plants in step while someone is signed in. */
     let plants: PlantSync | null = null;
-    /** Who people are and who can see what, while someone is signed in. */
-    let people: People | null = null;
     /** The signed-in user's notifications. */
     let center: NotificationCenter | null = null;
     /** The row id of the signed-in user's own garden, once asked; it never changes. */
     let ownId: string | null = null;
-    const bell = new NotificationBell(host, (id) => people?.get(id), (target) => void openCell(target));
 
     const ownGardenRow = async (uid: string): Promise<string | null> => {
         ownId ??= (await ownGardenId(supabase, uid).catch(() => null))?.id ?? null;

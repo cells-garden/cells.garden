@@ -9,6 +9,8 @@
   },
   "rewrites": [
     { "source": "/tutorial", "destination": "/index.html" },
+    { "source": "/examples", "destination": "/index.html" },
+    { "source": "/examples/", "destination": "/index.html" },
     { "source": "/garden/:path*", "destination": "/index.html" },
     { "source": "/user/:path*", "destination": "/index.html" },
     { "source": "/invite/:path*", "destination": "/index.html" }

@@ -9,6 +9,8 @@ const handle = createPipService({
     endpoint: process.env.PIP_ENDPOINT,
     key: process.env.PIP_KEY,
     model: process.env.PIP_MODEL,
+    agentEndpoint: process.env.PIP_AGENT_ENDPOINT,
+    agentKey: process.env.PIP_AGENT_KEY,
     authUrl: process.env.PIP_AUTH_URL,
     publicKey: process.env.PIP_PUBLIC_KEY,
 });

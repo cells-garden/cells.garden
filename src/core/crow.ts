@@ -128,18 +128,32 @@ export function mountCrow(
         return !view || (x > view.left && x < view.right);
     };
 
+    // Walk past stems freely, but stop in the gaps. In a narrow view
+    // use the edge with the most clearance if neither gap fits.
+    const clearing = (target: number, range: Range) => {
+        const at = clamp(target, range.min, range.max);
+        const gap = 28 * PIXEL_SCALE;
+        const stem = scene.plants.find(center => Math.abs(center - at) < gap);
+        if (stem === undefined) return at;
+        const left = Math.max(range.min, stem - gap);
+        const right = Math.min(range.max, stem + gap);
+        if (stem - left < right - stem) return right;
+        if (stem - left > right - stem) return left;
+        return at < stem ? left : right;
+    };
+
     /** A spot in `range` at least `away` from the crow, when the range has room for one. */
     const spotIn = (range: Range, away: number) => {
         for (let tries = 0; tries < 8; tries++) {
-            const at = range.min + Math.random() * (range.max - range.min);
+            const at = clearing(range.min + Math.random() * (range.max - range.min), range);
             if (Math.abs(at - x) >= away) return at;
         }
-        return x - range.min > range.max - x ? range.min : range.max;
+        return clearing(x - range.min > range.max - x ? range.min : range.max, range);
     };
 
     // The world's middle is the middle plant, so a crow new to this garden
     // starts beside it rather than out in the padding where the camera never looks.
-    let x = clamp(spot?.x ?? scene.width / 2 + 70, world.min, world.max);
+    let x = clearing(spot?.x ?? scene.width / 2 + 70, world);
     let y = scene.horizon;
     let facing: 1 | -1 = spot?.facing ?? 1;
     let mode: CrowMode = 'resting';
@@ -238,8 +252,8 @@ export function mountCrow(
     const walk = () => {
         const range = inView();
         const way = Math.random() < 0.5 ? -1 : 1;
-        let target = clamp(x + way * (40 + Math.random() * 100), range.min, range.max);
-        if (Math.abs(target - x) < 16) target = clamp(x - way * 60, range.min, range.max);
+        let target = clearing(x + way * (40 + Math.random() * 100), range);
+        if (Math.abs(target - x) < 16) target = clearing(x - way * 60, range);
         if (Math.abs(target - x) < 4) return rest();
         mode = 'walking';
         face(target - x);
@@ -252,7 +266,8 @@ export function mountCrow(
     const hop = () => {
         const range = inView();
         const distance = 24 + Math.random() * 40;
-        const target = clamp(x + (Math.random() < 0.5 ? -distance : distance), range.min, range.max);
+        const target = clearing(x + (Math.random() < 0.5 ? -distance : distance), range);
+        if (Math.abs(target - x) < 4) return rest();
         mode = 'hopping';
         face(target - x);
         play('walk');
@@ -437,7 +452,7 @@ export function mountCrow(
                 peck();
                 drop();
             };
-            const to = clamp(target, world.min, world.max);
+            const to = clearing(target, world);
             const from = x;
             const distance = Math.abs(to - from);
             if (distance >= MIN_FLIGHT) return fly(to, arrived);

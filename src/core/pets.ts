@@ -24,6 +24,8 @@ export interface PetScene {
     width: number;
     /** The ground line, down from the top of the world: where feet go. */
     horizon: number;
+    /** Plant centres in world coordinates, in left-to-right order. */
+    plants: number[];
     /** The slice of the world the camera shows now, or null while nothing is laid out. */
     view(): { left: number; right: number } | null;
     /** The viewer asked for less motion: pets hold still. */

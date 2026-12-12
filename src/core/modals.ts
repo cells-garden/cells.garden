@@ -41,6 +41,32 @@ export class CreateProjectModal extends Modal {
     onOpen() {
         const { contentEl } = this;
         this.modalEl.addClass('garden-seed-modal');
+        if (EXTRAS) {
+            this.modalEl.addClass('compact-seed');
+            this.modalEl.setAttribute('aria-label', 'Plant seed');
+            const name = contentEl.createEl('textarea', {
+                attr: { rows: '1', placeholder: 'Seed name', 'aria-label': 'Seed name', enterkeyhint: 'done' },
+            });
+            const plant = contentEl.createEl('button', { type: 'button', text: '↑', attr: { 'aria-label': 'Plant seed' } });
+            plant.disabled = true;
+            name.oninput = () => {
+                plant.disabled = !name.value.trim();
+                name.setCssStyles({ height: 'auto' });
+                name.setCssStyles({ height: Math.min(96, name.scrollHeight) + 'px' });
+            };
+            plant.onclick = () => {
+                if (!name.value.trim() || !this.modalEl.isConnected) return;
+                this.close();
+                this.onSubmit(name.value.trim());
+            };
+            name.onkeydown = e => {
+                if (e.key !== 'Enter' || e.shiftKey || e.defaultPrevented || isComposing(e)) return;
+                e.preventDefault();
+                if (!e.repeat) plant.click();
+            };
+            name.focus({ preventScroll: true });
+            return;
+        }
         contentEl.createEl("h2", { text: "Plant a new seed" });
         contentEl.createEl('p', { text: 'Give an idea, project or goal a place to grow. Add its next steps as cells.' });
 

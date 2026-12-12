@@ -122,13 +122,17 @@ export class BookView {
             const menu = stage.parentElement?.querySelector<HTMLDetailsElement>('.logbook-menu[open]');
             if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); return; }
             if (moved || window.getSelection()?.type === 'Range') return;
-            if (this.single) this.flipSide(this.flower ? -1 : 1);
-            else if (mouseClick && !this.canvas.hidden && !stage.hasClass('is-turning')) {
+            const bounds = stage.getBoundingClientRect();
+            const side = (e.clientX - bounds.left) / bounds.width;
+            if (this.single) {
+                if (side < .18 || side > .82) turn(side < .5 ? -1 : 1);
+                else this.flipSide(this.flower ? -1 : 1);
+            } else if (mouseClick && (e.altKey || stage.hasClass('is-zoomed')) && !this.canvas.hidden && !stage.hasClass('is-turning')) {
                 stage.closest<HTMLElement>('.garden-logbook')?.focus({ preventScroll: true });
                 const box = stage.getBoundingClientRect();
                 const width = bookWidth(box.width, box.height);
                 this.focus((e.clientX - box.left - box.width / 2) / width, (e.clientY - box.top - box.height / 2) / width);
-            }
+            } else turn(side < .5 ? -1 : 1);
         };
     }
 

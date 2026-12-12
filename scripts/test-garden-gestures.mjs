@@ -246,6 +246,8 @@ async function check(browser, base, userAgent, width, height) {
         await page.touchscreen.tap(worm.x + worm.width / 2, worm.y + worm.height / 2);
         const toolbar = page.locator('.drawing-toolbar');
         const tool = name => toolbar.getByRole('button', { name }).tap();
+        // The worm paints tunnels on the same tiles as the pen.
+        await page.evaluate(() => clearInterval(window.garden.view.wormInterval));
         await tool('Clear canvas');
         const soil = await page.locator('.garden-worm-trail-layer').boundingBox();
         const box = await viewport.boundingBox();

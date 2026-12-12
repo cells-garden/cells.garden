@@ -78,12 +78,20 @@ function button(parent: HTMLElement, text: string, click: () => void, cls = '') 
     return el;
 }
 
-function picker(parent: HTMLElement, label: string, choices: [string, string][], value: string, change: (key: string) => void) {
-    const select = parent.createEl('select', { attr: { 'aria-label': label } });
-    for (const [key, name] of choices) select.createEl('option', { text: name, attr: { value: key } });
-    select.value = value;
-    select.addEventListener('change', () => change(select.value));
-    return select;
+function shelf(parent: HTMLElement, label: string, choices: [string, string][], value: string, change: (key: string) => void) {
+    const row = parent.createDiv({ cls: 'logbook-shelf logbook-books', attr: { role: 'group', 'aria-label': label } });
+    for (const [key, name] of choices) {
+        const book = button(row, '', () => change(key));
+        book.createEl('img', { attr: { src: bookUrl, alt: '', draggable: 'false' } });
+        book.createSpan({ text: name });
+        book.setAttribute('aria-pressed', String(key === value));
+    }
+    row.onwheel = e => {
+        if (e.ctrlKey || !e.deltaY || row.scrollWidth <= row.clientWidth) return;
+        e.preventDefault();
+        row.scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1);
+    };
+    return row;
 }
 
 function dateField(parent: HTMLElement, label: string, value: string) {
@@ -115,6 +123,20 @@ function menu(parent: HTMLElement) {
 class Logbook extends PrivateModal {
     private view?: BookView;
     showNotes?: () => void;
+    private lastTurn = -Infinity;
+
+    private scrollPages(stage: HTMLElement, turn: (step: 1 | -1) => void) {
+        stage.onwheel = e => {
+            if (e.ctrlKey || e.metaKey || (e.target instanceof Element && e.target.closest('input, textarea'))) return;
+            const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+            if (!delta) return;
+            e.preventDefault();
+            const now = performance.now();
+            if (now - this.lastTurn < 320 || (!e.deltaMode && Math.abs(delta) < 4)) return;
+            this.lastTurn = now;
+            turn(delta > 0 ? 1 : -1);
+        };
+    }
 
     constructor(private readonly garden: GardenApp) {
         super(garden);
@@ -155,7 +177,6 @@ class Logbook extends PrivateModal {
     private cover(projectId?: string) {
         const el = this.clear('Logbook');
         this.modalEl.addClass('is-empty');
-        let chooser: HTMLSelectElement | undefined;
         const cover = button(el, '', () => {
             const open = el.querySelector<HTMLDetailsElement>('.logbook-menu[open]');
             if (open) {
@@ -170,20 +191,18 @@ class Logbook extends PrivateModal {
             }
             const otherEntries = this.entries().length > 0;
             if (projects.length === 1 && !otherEntries) return this.press(projects[0]);
-            if (!chooser) {
-                const choices: [string, string][] = [['', 'Choose a project']];
-                if (otherEntries) choices.push(['*', 'All projects']);
-                for (const project of projects) {
-                    choices.push([project.id, clip(project.seed, 55) + (this.garden.isArchived(project) ? ' · Archived' : '')]);
-                }
-                chooser = picker(el, 'Project', choices, '', id => {
-                    const project = this.garden.gardenData.find(p => p.id === id);
-                    if (project) this.press(project);
-                    else this.browse();
-                });
-                chooser.options[0].disabled = true;
+            const choices: [string, string][] = [];
+            if (otherEntries) choices.push(['*', 'All projects']);
+            for (const project of projects) {
+                choices.push([project.id, clip(project.seed, 55) + (this.garden.isArchived(project) ? ' · Archived' : '')]);
             }
-            chooser.focus({ preventScroll: true });
+            cover.remove();
+            const books = shelf(el, 'Project', choices, projectId ?? '', id => {
+                const project = this.garden.gardenData.find(p => p.id === id);
+                if (project) this.press(project);
+                else this.browse();
+            });
+            books.querySelector('button')?.focus({ preventScroll: true });
         }, 'logbook-cover');
         cover.setAttribute('aria-label', this.garden.gardenData.length ? 'Press flower' : 'New project');
         cover.createEl('img', { attr: { src: bookUrl, alt: '', draggable: 'false' } });
@@ -262,7 +281,7 @@ class Logbook extends PrivateModal {
                     if (editing && editing === origin.target) return;
                     editing?.blur();
                     showFlower(dx < 0);
-                } else if (Math.hypot(dx, dy) < 10 && right.contains(origin.target as Node)) showFlower(false);
+                } else if (Math.hypot(dx, dy) < 10 && !right.hasAttribute('role') && right.contains(origin.target as Node)) showFlower(false);
             };
         }
         showFlower(false);
@@ -296,7 +315,7 @@ class Logbook extends PrivateModal {
         const more = menu(nav);
         this.showNotes = privateNotes(more, this.garden, page.cutting.projectId);
         if (options.size > 1 || projectId) {
-            picker(more, 'Project', [['', 'All projects'], ...options], projectId ?? '', id => this.browse(id || undefined));
+            shelf(more, 'Project', [['', 'All projects'], ...options], projectId ?? '', id => this.browse(id || undefined));
         }
         if (books.size > 1) {
             const shelf = more.createDiv({ cls: 'logbook-shelf', attr: { role: 'group', 'aria-label': 'Years' } });
@@ -326,6 +345,7 @@ class Logbook extends PrivateModal {
                 const to = pages[index + step];
                 if (to) this.browse(projectId, to.date.slice(0, 4), to.id, step);
             };
+            this.scrollPages(stage, turn);
             const back = button(turns, '‹', () => turn(-1));
             back.setAttribute('aria-label', 'Previous');
             const counter = turns.createSpan({ attr: { 'aria-live': 'polite' } });
@@ -425,25 +445,33 @@ class Logbook extends PrivateModal {
         bar.setAttribute('aria-label', 'Private on this device');
         this.modalEl.focus({ preventScroll: true });
         const cutting = choices[index];
-        const { left, right, showFlower } = this.spread(cutting);
+        const { left, right, showFlower, stage } = this.spread(cutting);
         const note = left.createEl('textarea', {
-            value: entry?.note ?? '', attr: { 'aria-label': 'Memory', placeholder: 'Write a memory…', required: '' },
+            value: entry?.note ?? '', attr: { 'aria-label': 'Memory', required: '' },
         });
         const footer = left.createEl('footer');
         const date = dateField(footer, 'Entry date', entry?.date ?? localDate());
         if (!entry) {
             if (choices.length > 1) {
-                const field = el.createDiv('logbook-field');
-                picker(field, 'Flower', choices.map((c, i) => [String(i), clip(c.result, 100) || plantTypeName(c.type)]), String(index), value => {
-                    index = Number(value);
+                const cycle = (step: number) => {
+                    index = (index + step + choices.length) % choices.length;
                     this.specimen(right, choices[index]);
+                    right.setAttribute('aria-label', choices[index].result || plantTypeName(choices[index].type));
                     showFlower(true);
-                });
-            } else if (cutting.result && cutting.result !== cutting.title) {
-                el.createEl('p', { cls: 'logbook-result', text: cutting.result });
+                };
+                right.setAttribute('role', 'button');
+                right.tabIndex = 0;
+                right.setAttribute('aria-label', cutting.result || plantTypeName(cutting.type));
+                right.onclick = () => cycle(1);
+                right.onkeydown = e => {
+                    if (!['Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+                    e.preventDefault();
+                    cycle(e.key === 'ArrowLeft' ? -1 : 1);
+                };
+                this.scrollPages(stage, cycle);
             }
         }
-        const save = button(bar, entry ? 'Done' : 'Press flower', () => {
+        const save = button(bar, '✓', () => {
             if (!note.value.trim() || !date.reportValidity()) return;
             const spread: Spread = {
                 id: entry?.id ?? crypto.getRandomValues(new Uint32Array(4)).join('-'),
@@ -452,6 +480,7 @@ class Logbook extends PrivateModal {
             const next = replaceRecord(this.entries(), spread);
             if (this.save('logbook', next)) this.browse(projectId, spread.date.slice(0, 4), spread.id);
         });
+        save.setAttribute('aria-label', entry ? 'Done' : 'Press flower');
         if (!entry && cutting.flowerId) save.title = 'Moves the flower from the canvas into your logbook';
         save.disabled = !note.value.trim();
         note.addEventListener('input', () => { save.disabled = !note.value.trim(); });
@@ -486,11 +515,11 @@ class Logbook extends PrivateModal {
         const record = saved.find(h => h.id === id);
         const cutting = record ? { ...record.cutting, flowerId: id } : pressing(this.garden.assetManager, project, flower);
         const row = el.createDiv('logbook-row');
-        const select = choices.size > 1 ? picker(row, 'Selected result', [...choices], id, key => this.basket(project, key)) : null;
+        const results = choices.size > 1 ? shelf(row, 'Selected result', [...choices], id, key => this.basket(project, key)) : null;
         const panel = el.createDiv('logbook-harvest');
         const info = panel.createDiv();
         info.createEl('h3', { text: cutting.title });
-        if ((!select || cutting.result.length > 60) && cutting.result !== cutting.title) info.createEl('p', { text: cutting.result });
+        if ((!results || cutting.result.length > 60) && cutting.result !== cutting.title) info.createEl('p', { text: cutting.result });
         const when = info.createEl('label', { cls: 'logbook-field', text: 'Date completed' });
         const date = dateField(when, 'Date completed', record?.date ?? localDate());
         this.specimen(panel.createEl('figure', { cls: 'logbook-right' }), cutting);
@@ -518,7 +547,7 @@ class Logbook extends PrivateModal {
             const changed = people.value !== (record?.people ?? '') || feedback.value !== (record?.feedback ?? '')
                 || date.value !== (record?.date ?? localDate());
             notice.setText(changed ? 'Save or discard changes first.' : '');
-            if (select) select.disabled = changed;
+            if (results) results.inert = changed;
             more.parentElement!.hidden = changed;
             if (press) press.hidden = changed;
             reset.hidden = !changed;

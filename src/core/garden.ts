@@ -3436,6 +3436,7 @@ export class GardenView extends View {
         const world = viewport.createDiv("garden-world");
 
         const shown = this.shownPlants();
+        const inset = this.openCell ? Math.max(0, 3 - shown.length) * PLANT_SPACING / 2 : 0;
         const calculatedWidth = Math.max(3, shown.length) * PLANT_SPACING + WORLD_PADDING * 2;
         world.style.width = `${calculatedWidth}px`;
 
@@ -3545,7 +3546,9 @@ export class GardenView extends View {
             const pets = renderGardenPets(world, {
                 app: this.app, shelterX,
                 width: calculatedWidth,
-                horizon: skyHeight,
+                // The snow tile's walking surface is four art pixels above the soil.
+                horizon: skyHeight - 4 * PIXEL_SCALE,
+                plants: shown.map((_, i) => plantCentre(i) + inset),
                 view: () => this.visibleSlice(),
                 reducedMotion,
             }, this._petSpots);
@@ -3634,7 +3637,6 @@ export class GardenView extends View {
         const drawn = shown.map((project, i) => {
             const wrapper = plantsLayer.createDiv("garden-plant-wrapper");
             wrapper.dataset.projectId = project.id;
-            const inset = this.openCell ? Math.max(0, 3 - shown.length) * PLANT_SPACING / 2 : 0;
             wrapper.style.left = `${plantCentre(i) + inset}px`;
             wrapper.style.top = `${skyHeight}px`;
             return this.renderPlantSprite(wrapper, project);

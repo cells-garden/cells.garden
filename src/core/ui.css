@@ -48,6 +48,40 @@
 .modal-close-button::before { content: "×"; }
 .modal-close-button:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 
+.modal-container:has(.compact-seed) {
+    align-items: flex-start;
+    padding-top: max(env(safe-area-inset-top), min(20dvh, 156px));
+}
+.modal-container:has(.compact-seed) .modal-bg { background: transparent; }
+.modal.compact-seed {
+    width: min(100%, 300px);
+    padding: 2px 2px 2px 14px;
+}
+.compact-seed .modal-close-button { display: none; }
+.compact-seed .modal-content { display: flex; align-items: center; }
+.compact-seed textarea {
+    flex: 1;
+    min-width: 0;
+    resize: none;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    font: 16px/24px var(--font-ui, system-ui);
+}
+.compact-seed textarea:focus { outline: none; }
+.modal.compact-seed:has(textarea:focus-visible) { border-color: var(--interactive-accent); }
+.compact-seed button {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--interactive-accent);
+    font-size: 24px;
+    cursor: pointer;
+}
+.compact-seed button:disabled { opacity: .35; cursor: default; }
+
 .modal-content h2 {
     margin: 0 0 12px;
     font-size: 18px;

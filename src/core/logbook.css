@@ -177,12 +177,38 @@
     image-rendering: pixelated;
     pointer-events: none;
 }
-.garden-logbook.is-empty select {
-    grid-row: 3;
-    align-self: start;
-    margin-top: 8px;
-    width: min(100%, 340px);
+.garden-logbook .logbook-books {
+    width: 100%;
+    min-width: 0;
+    touch-action: pan-x;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
 }
+.logbook-books button {
+    width: 106px;
+    scroll-snap-align: center;
+    font-size: 15px;
+    white-space: normal;
+    text-align: center;
+}
+.garden-logbook.is-empty .logbook-books {
+    grid-row: 2;
+    width: min(96cqw, 960px);
+    align-items: flex-start;
+}
+.is-empty .logbook-books button { width: min(42cqw, 43cqh, 220px); }
+.is-empty .logbook-books img { width: 100%; margin-block: 9%; }
+.is-empty .logbook-books button:not(:hover, :focus-visible) img { transform: perspective(580px) rotateY(-32deg); }
+.is-writing .logbook-spread h3 {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    scrollbar-width: none;
+}
+.is-writing .logbook-left textarea { scrollbar-width: none; }
+.is-writing .logbook-right[role="button"] { cursor: pointer; }
+.is-writing input[type="date"]::-webkit-calendar-picker-indicator { display: none; }
 .is-reading .modal-content {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
@@ -213,7 +239,7 @@
 .is-reading .has-mesh .logbook-viewport { opacity: 0; pointer-events: none; }
 .is-reading .has-mesh .logbook-mesh { pointer-events: auto; }
 @media (hover: hover) and (pointer: fine) {
-    .is-reading .has-mesh .logbook-mesh { cursor: zoom-in; }
+    .is-reading .has-mesh .logbook-mesh { cursor: pointer; }
     .is-reading .is-zoomed .logbook-mesh { cursor: zoom-out; }
 }
 .garden-logbook.is-reading .logbook-actions {
@@ -236,7 +262,6 @@
 }
 .is-reading .logbook-menu-items .logbook-shelf { padding: 0; }
 .is-reading .logbook-shelf img { width: 44px; }
-.is-reading .logbook-menu-items select { width: 100%; }
 .is-reading .logbook-full { margin-top: 0; padding: 0 12px; }
 .is-reading .logbook-full summary { color: var(--text-normal); }
 .is-reading .logbook-full small { color: var(--text-muted); }

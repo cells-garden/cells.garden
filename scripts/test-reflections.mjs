@@ -138,6 +138,15 @@ try {
         await page.locator('.pip-shelter[data-day="30"]').waitFor();
         await page.getByRole('button', { name: /^Pip the crow\./ }).waitFor();
         await page.locator('.project-link').waitFor();
+        const placement = await page.locator('.garden-pet-crow').evaluate(crow => {
+            const world = crow.closest('.garden-world');
+            const feet = new DOMMatrix(getComputedStyle(crow).transform);
+            const stems = [...world.querySelectorAll('.garden-plant-wrapper')].map(el => el.offsetLeft);
+            return { depth: world.querySelector('.garden-ground-layer').offsetTop - feet.m42 - 72,
+                clearance: Math.min(...stems.map(x => Math.abs(x - feet.m41 - 40))) };
+        });
+        assert.equal(placement.depth, 16, 'Pip stands on the snow');
+        assert.ok(placement.clearance >= 110, 'Pip starts clear of the stems');
         await shot('garden');
         const projects = () => page.evaluate(() => JSON.stringify(window.garden.toGarden().projects));
         const original = await projects();
@@ -149,7 +158,9 @@ try {
         assert.ok(await cover.evaluate(el => Math.abs(el.clientWidth - innerWidth) < 1 && Math.abs(el.clientHeight - innerHeight) < 1));
         await shot('cover');
         await click('Press flower');
-        await top.getByLabel('Project', { exact: true }).selectOption('plant-0');
+        assert.equal(await top.locator('select').count(), 0);
+        await shot('project-books');
+        await top.getByRole('button', { name: 'Picture book', exact: true }).click();
         await top.getByLabel('Memory').waitFor();
         await shot('new-entry');
         await leave();
@@ -286,10 +297,10 @@ try {
         await readerOnly();
         await openBookMenu();
         assert.equal(await bookMenu.getByRole('button', { name: '2026', exact: true }).count(), 0);
-        const bookProject = bookMenu.getByRole('combobox', { name: 'Project', exact: true });
-        await bookProject.selectOption({ label: 'Picture book' });
+        const bookProject = bookMenu.getByRole('button', { name: 'Picture book', exact: true });
+        await bookProject.click();
         if (!await bookMenu.isVisible()) await openBookMenu();
-        assert.equal(await bookProject.inputValue(), 'plant-0');
+        assert.equal(await bookProject.getAttribute('aria-pressed'), 'true');
         await bookMenu.getByRole('button', { name: 'Press flower', exact: true }).click();
         await top.getByLabel('Memory').fill('Our first sketch.');
         await top.getByLabel('Entry date').fill('2025-11-02');
@@ -324,6 +335,14 @@ try {
             await onPage(specimen);
             await click('Previous');
             await onPage(note);
+        }
+        if (width > 500) {
+            const stage = reader.locator('.logbook-stage');
+            await stage.dispatchEvent('wheel', { deltaY: 100 });
+            await top.getByText('Our first sketch.', { exact: true }).waitFor();
+            const bounds = await stage.boundingBox();
+            await page.mouse.click(bounds.x + bounds.width * .25, bounds.y + bounds.height * .5);
+            await top.getByText('Afternoons together.', { exact: true }).waitFor();
         }
         await shot('years');
         await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -362,7 +381,11 @@ try {
         };
         await flower('bell').waitFor();
         await resultMenu('bell', 'Press flower');
-        assert.equal(await top.locator('select[aria-label="Flower"]').inputValue(), '1');
+        assert.equal(await top.locator('select').count(), 0);
+        const specimenButton = top.locator('.logbook-right[role="button"]');
+        assert.equal(await specimenButton.getAttribute('aria-label'), 'Winter bell');
+        await specimenButton.press('Enter');
+        assert.equal(await specimenButton.getAttribute('aria-label'), 'First snowdrop');
         await click('Cancel');
         await leave();
         await flower('bell').waitFor();
@@ -401,7 +424,7 @@ try {
         await openBookMenu();
         await bookMenu.getByRole('button', { name: /^Edit\b/ }).click();
         assert.equal(await top.getByLabel('Memory').inputValue(), 'The last bell in the snow.');
-        assert.deepEqual(await top.getByRole('button').allTextContents(), ['×', 'Done']);
+        assert.deepEqual(await top.getByRole('button').allTextContents(), ['×', '✓']);
         await shot('edit-entry');
         const memory = top.getByLabel('Memory');
         await memory.fill('An unsaved note.');

@@ -305,6 +305,16 @@ async function canvasPoint(page, selector = '.garden-pin') {
     });
 }
 
+// Measure the whole tab in garden coordinates, including its body and controls.
+async function canvasSize(page, selector) {
+    return page.locator(selector).evaluate(el => {
+        const world = document.querySelector('.garden-world');
+        const scale = world.getBoundingClientRect().width / world.offsetWidth;
+        const rect = el.getBoundingClientRect();
+        return [rect.width / scale, rect.height / scale];
+    });
+}
+
 function samePoint(actual, expected, message) {
     assert(actual.every((value, i) => Math.abs(value - expected[i]) < 0.01),
         `${message}: ${actual} vs ${expected}`);
@@ -1239,6 +1249,16 @@ async function scenario(browser, errors) {
     assert(upper.left === lower.left && upper.bottom <= lower.top, 'the side tabs should stack without overlapping');
     const stack = '.garden-pin-stack';
     const stackAnchor = await canvasPoint(page, stack);
+    const stackSize = await canvasSize(page, stack);
+    const zoomStack = deltaY => page.locator('.garden-canvas-viewport').evaluate((viewport, deltaY) => {
+        const { left, top } = document.querySelector('.garden-pin-stack').getBoundingClientRect();
+        viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY, clientX: left, clientY: top, cancelable: true }));
+    }, deltaY);
+    await zoomStack(-20);
+    assert((await pinFrame(page, stack))[2] > upper.width, 'the stack grows with the garden');
+    samePoint(await canvasSize(page, stack), stackSize, 'stack size in the garden stays fixed');
+    samePoint(await canvasPoint(page, stack), stackAnchor, 'the stack always scales from its anchor');
+    await zoomStack(20);
     const free = await emptySpot(page);
     await page.mouse.move(free.x, free.y);
     await page.mouse.down({ button: 'middle' });
@@ -2202,10 +2222,18 @@ async function scenario(browser, errors) {
     await mpage.waitForTimeout(300);
     samePoint(await canvasPoint(mpage), anchor, 'the panel stays attached through camera settling');
     const beforeZoom = await camera();
+    const sizes = new Map();
+    for (const selector of ['.garden-pin', '.garden-pin-body', '.garden-pin-title', '.garden-pin-remove']) {
+        sizes.set(selector, await canvasSize(mpage, selector));
+    }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pinch(30) });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(45) });
     assert.notEqual((await camera()).zoom, beforeZoom.zoom, 'the garden still zooms with a pinned note');
     samePoint(await canvasPoint(mpage), anchor, 'the title stays at its garden location when zooming');
+    samePoint(await canvasPoint(mpage, '.garden-pin-body'), noteAnchor, 'the note body scales from its title');
+    for (const [selector, size] of sizes) {
+        samePoint(await canvasSize(mpage, selector), size, selector + ' scales with the canvas');
+    }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(30) });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await tapAt('.garden-pin-edit');
@@ -2259,6 +2287,7 @@ async function scenario(browser, errors) {
     await tapAt('.garden-pan-toggle');
     await mpage.waitForSelector('.garden-pan-layer .garden-pin');
     samePoint(await canvasPoint(mpage), anchor, 'the canvas anchor survives reload and a shorter pane');
+    samePoint(await canvasSize(mpage, '.garden-pin'), sizes.get('.garden-pin'), 'the scale survives a reload');
     await tapAt('.garden-pin-remove');
     await mpage.waitForSelector('.garden-pin', { state: 'detached' });
     assert.equal(await mpage.locator(`.garden-item[data-id="${panFlower.itemId}"]`).count(), 1, 'unpinning keeps the task');

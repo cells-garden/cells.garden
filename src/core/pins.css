@@ -107,6 +107,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 :root[data-drawing] .garden-pins { display: none; }
 
+.garden-pins > * { transform-origin: 0 0; }
+
 /* Board pins without a preview share a scrollable column. */
 .garden-pin-stack {
     position: absolute;

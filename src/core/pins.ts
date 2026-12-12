@@ -6,7 +6,7 @@ import { zoneIcon } from './zone-icons';
 import '@fontsource-variable/pixelify-sans';
 import './pins.css';
 
-type Point = { x: number; y: number };
+type Point = { x: number; y: number; placedAtZoom?: number };
 type Frame = { width: number; height: number; above: boolean };
 type Pin = { projectId: string; itemId: string; collapsed: boolean; anchor?: Point; frame?: Frame; detached?: boolean };
 type Cell = { project: ProjectData; item: LayerItem; zone: LayerName };
@@ -24,7 +24,9 @@ function button(parent: HTMLElement, cls: string, label: string, text?: string) 
 
 function isPoint(value: unknown): value is Point {
     return !!value && typeof value === 'object' && 'x' in value && 'y' in value
-        && Number.isFinite(value.x) && Number.isFinite(value.y);
+        && Number.isFinite(value.x) && Number.isFinite(value.y)
+        && (!('placedAtZoom' in value) || (typeof value.placedAtZoom === 'number'
+            && Number.isFinite(value.placedAtZoom) && value.placedAtZoom > 0));
 }
 
 function isPin(pin: unknown): pin is Pin {
@@ -70,17 +72,18 @@ export class PinnedNotes {
 
     // Measure height from the soil. Growing a taller plant can extend the sky
     // without changing where a note belongs in the garden.
-    private anchor(x: number, y: number): Point {
-        return { x: (x - this.left) / this.zoom, y: (y - this.horizon) / this.zoom };
+    private anchor(x: number, y: number, placedAtZoom = this.zoom): Point {
+        return { x: (x - this.left) / this.zoom, y: (y - this.horizon) / this.zoom, placedAtZoom };
     }
 
-    /** Move each tab with the canvas. Only its text and controls stay at UI scale. */
+    /** A new tab replaces the preview at exactly its size, then zooms with the plant. */
     move(left: number, horizon: number, zoom: number) {
         this.left = left;
         this.horizon = horizon;
         this.zoom = zoom;
         for (const [el, point] of this.placed) {
-            el.style.transform = `translate(${left + point.x * zoom}px, ${horizon + point.y * zoom}px)`;
+            const scale = zoom / (point.placedAtZoom ?? zoom);
+            el.style.transform = `translate(${left + point.x * zoom}px, ${horizon + point.y * zoom}px) scale(${scale})`;
         }
     }
 
@@ -90,7 +93,7 @@ export class PinnedNotes {
             const pane = el.parentElement?.getBoundingClientRect();
             const rect = el.getBoundingClientRect();
             if (pane && rect.left >= pane.left && rect.right <= pane.right &&
-                rect.top >= pane.top && rect.top + 44 <= pane.bottom) return point;
+                rect.top >= pane.top && rect.top + 44 * this.zoom / (point.placedAtZoom ?? this.zoom) <= pane.bottom) return point;
         }
     }
 
@@ -163,6 +166,11 @@ export class PinnedNotes {
                 pin.projectId = cell.project.id;
             }
             if (!shown.includes(cell.project)) continue;
+            // Older positions were saved without a scale. Keep their size on first open.
+            if (pin.anchor && pin.anchor.placedAtZoom === undefined) {
+                pin.anchor.placedAtZoom = this.zoom;
+                changed = true;
+            }
             if (pin.frame) {
                 // Upgrade previews saved as offsets in the old fixed pane.
                 if (!pin.anchor && isPoint(pin.frame)) {
@@ -178,7 +186,7 @@ export class PinnedNotes {
             } else {
                 // Start a column in the current view when the previous one
                 // has panned away. Earlier notes keep their original positions.
-                const key = pin.anchor ? `${pin.anchor.x},${pin.anchor.y}` : 'new';
+                const key = pin.anchor ? `${pin.anchor.x},${pin.anchor.y},${pin.anchor.placedAtZoom}` : 'new';
                 let stack = pin.detached ? undefined : stacks.get(key);
                 if (!stack) {
                     stack = layer.createDiv('garden-pin-stack');
@@ -213,6 +221,7 @@ export class PinnedNotes {
             const pin = card && this.cards.get(card);
             if (!grip || !card || !pin || start.button !== 0 || !start.isPrimary) return;
             const stack = card.closest<HTMLElement>('.garden-pin-stack');
+            const placedAtZoom = pin.anchor?.placedAtZoom ?? this.zoom;
             const origin = card.getBoundingClientRect();
             const pane = layer.getBoundingClientRect();
             const x = origin.left - pane.left, y = origin.top - pane.top;
@@ -231,7 +240,7 @@ export class PinnedNotes {
                         moving = stack.cloneNode(false) as HTMLElement;
                         moving.setAttribute('aria-hidden', 'true');
                         moving.appendChild(card.cloneNode(true));
-                        moving.style.transform = `translate(${x}px, ${y}px)`;
+                        moving.style.transform = `translate(${x}px, ${y}px) scale(${this.zoom / placedAtZoom})`;
                         layer.appendChild(moving);
                         card.addClass('is-moving');
                     }
@@ -251,13 +260,13 @@ export class PinnedNotes {
                     const next = card.nextElementSibling;
                     if (stack && next && stack.scrollHeight <= stack.clientHeight) {
                         const rect = next.getBoundingClientRect();
-                        const below = this.anchor(rect.left - pane.left, rect.top - pane.top);
+                        const below = this.anchor(rect.left - pane.left, rect.top - pane.top, placedAtZoom);
                         for (let sibling: Element | null = next; sibling; sibling = sibling.nextElementSibling) {
                             const other = this.cards.get(sibling as HTMLElement);
                             if (other) other.anchor = below;
                         }
                     }
-                    pin.anchor = this.anchor(x + e.clientX - start.clientX, y + e.clientY - start.clientY);
+                    pin.anchor = this.anchor(x + e.clientX - start.clientX, y + e.clientY - start.clientY, placedAtZoom);
                     if (stack) pin.detached = true;
                     // The newly placed panel stays on top even if the grip
                     // lands over a neighbouring note.

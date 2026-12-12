@@ -363,16 +363,16 @@ export class BoardToggleButton {
     el: HTMLElement;
     private static readonly KEY = 'cells.garden/board';
 
-    constructor(host: HTMLElement) {
+    constructor(host: HTMLElement, remember = true) {
         this.el = host.createEl('button', { cls: 'garden-board-toggle', attr: { type: 'button' } });
         setIcon(this.el, ICONS.board);
-        const preference = local.get(BoardToggleButton.KEY);
+        const preference = remember ? local.get(BoardToggleButton.KEY) : 'hidden';
         const phone = document.documentElement.classList.contains('iphone-garden');
         this.apply(preference === 'hidden' || (phone && preference !== 'shown'));
         this.el.addEventListener('click', (e) => {
             e.stopPropagation();
             const next = document.documentElement.dataset.board !== 'hidden';
-            local.set(BoardToggleButton.KEY, next ? 'hidden' : 'shown'); // Blocked storage: it still toggles for this visit.
+            if (remember) local.set(BoardToggleButton.KEY, next ? 'hidden' : 'shown');
             this.apply(next);
         });
     }

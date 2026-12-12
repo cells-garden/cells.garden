@@ -8,6 +8,33 @@ export const GARDEN_EXAMPLES = [
 
 export type GardenExampleId = typeof GARDEN_EXAMPLES[number]['id'];
 
+export function exampleShoots(count: number, single: boolean) {
+    const pairs = Math.min(single ? 9 : 2, Math.floor(Math.sqrt(count / (single ? 15 : 30))));
+    const spacing = single ? 18 : 13;
+    const shoots = [{ direction: 0, base: 0, start: 0, delay: 0 }];
+    for (let pair = 1; pair <= pairs; pair++) {
+        const base = (pair - 1) * spacing;
+        for (const direction of [-1, 1]) {
+            const start = 7 + Math.ceil(base / 2) + (direction === 1 ? 5 : 0);
+            const delay = pair * 3 + (direction === 1 ? pair % 3 : (pair + 1) % 4) * 4;
+            shoots.push({ direction, base, start, delay });
+        }
+    }
+    const parts = [];
+    for (let level = 0; parts.length < count; level++) {
+        for (const { direction, base, start, delay } of shoots) {
+            const row = level - delay;
+            if (row < start) continue;
+            const spread = Math.min(2 * (row - start + 1), spacing);
+            const bend = spread === spacing ? Math.round(3 * Math.sin((row - start - Math.ceil(spacing / 2) + 1) / 6)) : 0;
+            const offset = direction * (base + spread + bend);
+            parts.push({ row, offset, flipped: (row + start) % 2 !== 0 });
+            if (parts.length === count) break;
+        }
+    }
+    return parts;
+}
+
 interface Practice {
     name: string;
     plantType: string;
@@ -103,7 +130,7 @@ function practicePlant(practice: Practice, months: number, start: number, entrie
         id, name: practice.name, seed: practice.name, plantType: practice.plantType,
         seedImagePath: `seeds/seed${practice.seed}.png`, hue: 0, order: 0, standby: false,
         createdAt: stamp(start), updatedAt: end, tags: ['example'],
-        description: `${age} of practice · ${start}–${end.slice(0, 4)}. Fictional entries; growth comes from cells, not age.`,
+        description: `${age} of practice · ${start}–${end.slice(0, 4)}. Each entry adds a part to this example plant.`,
         roots: [], stem: [], flowers: [], minerals: [],
     };
     const add = (layer: LayerName, content: string, date: string, note?: string) => {
@@ -122,7 +149,7 @@ function practicePlant(practice: Practice, months: number, start: number, entrie
         const focus = practice.years[Math.floor(month / 12) % practice.years.length];
         const subject = practice.subjects[month % 12];
         if (month % 12 === 0) {
-            add('roots', `${year} · ${focus}`, stamp(year), `This year's intention: ${focus.toLowerCase()}. ${practice.purpose[Math.floor(month / 12) % practice.purpose.length]}`);
+            add('roots', `${year} · ${focus}`, stamp(year), `This year I’m working on ${focus.toLowerCase()}. ${practice.purpose[Math.floor(month / 12) % practice.purpose.length]}`);
         }
         for (let entry = 0; entry < entriesPerMonth; entry++) {
             const date = stamp(year, month % 12, 2 + Math.floor(entry * 24 / entriesPerMonth));
@@ -132,7 +159,7 @@ function practicePlant(practice: Practice, months: number, start: number, entrie
         if (month % 3 === 2) {
             const date = stamp(year, month % 12, 28);
             add('flowers', `${period(date)} · ${practice.milestones[Math.floor(month % 12 / 3)]}.`, date,
-                `${focus}: a milestone worth keeping, alongside the ordinary work recorded in the stem.`);
+                `${focus}. A milestone to remember alongside the ordinary work recorded in the stem.`);
         }
     }
     practice.next.forEach((idea, i) => add('minerals', idea, stamp(start, months - 1, 16 + i),
@@ -153,7 +180,7 @@ export function exampleGarden(id: GardenExampleId): Garden {
         projects = [writing, orchard, fieldNotes, pottery].map((practice, index) =>
             practicePlant(practice, index === 3 ? 36 : 60, 2021, [2, 4, 1, 3][index], `example_five_years_${index}`));
         projects[3].standby = true;
-        projects[3].description += ' Resting since December 2023; the work remains here.';
+        projects[3].description += ' Resting since December 2023.';
     } else {
         projects = [practicePlant(writing, 120, 2016, 10, 'example_ten_years')];
     }

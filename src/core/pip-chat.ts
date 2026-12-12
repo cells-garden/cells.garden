@@ -90,6 +90,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     let cancelled = false;
     let workingMessage = '';
     let planned: string[] = [];
+    let remaining: string[] = [];
     const queue: { text: string; projectId?: string; include: boolean }[] = [];
     const activity = app.pipActivity;
     let dismissNotion: (() => void) | undefined;
@@ -120,17 +121,20 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         button.setAttribute('aria-label', stopping ? 'Stop' : 'Send');
         button.setAttribute('aria-keyshortcuts', stopping ? 'Escape' : 'Enter');
         button.disabled = !stopping && (applying || (!field.value.trim() && !files.length) || field.value.trim() === '/');
+        const review = Array.from(choices.querySelectorAll<HTMLElement>('[data-pip-task]:not(:disabled)'), item => item.dataset.pipTask!);
+        const hasDraft = !processing && !busy && !review.length && queue.length && (field.value.trim() || files.length || composer.hidden);
         activity.update({
             message: workingMessage,
-            status: status.textContent ?? '',
+            status: status.textContent || (hasDraft ? 'Open Pip to finish the current draft before the queue continues.' : ''),
             queued: queue.map(item => item.text),
-            planned: planned.length ? [...planned] : Array.from(choices.querySelectorAll<HTMLElement>('[data-pip-task]'), item => item.dataset.pipTask!),
+            planned: [...planned, ...remaining, ...review],
         });
         queueMicrotask(drainQueue);
     }
 
     function drainQueue() {
-        if (!current() || processing || pending || applying || flight || choices.childElementCount || field.value.trim() || files.length || !queue.length) return;
+        if (!queue.length || !current() || processing || pending || applying || flight || composer.hidden
+            || choices.querySelector('[data-pip-task]') || field.value.trim() || files.length) return;
         const next = queue.shift()!;
         const target = next.projectId ? app.visibleProjects.find(p => p.id === next.projectId) : undefined;
         if (next.projectId && !target) {
@@ -168,6 +172,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         cancelled = true;
         queue.length = 0;
         planned = [];
+        remaining = [];
         stopPending();
         if (busy) status.setText('Stopped. Queued messages cleared.');
         update();
@@ -593,6 +598,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             processing = false;
             workingMessage = '';
             planned = [];
+            remaining = [];
             if (current()) update();
         }
     }
@@ -634,7 +640,8 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         let done = 0;
         for (const command of list) {
             if (!current() || host.hidden || cancelled) return;
-            planned = list.slice(done);
+            workingMessage = command;
+            remaining = list.slice(done + 1);
             update();
             field.value = command;
             if (!await dispatch(false, true)) {

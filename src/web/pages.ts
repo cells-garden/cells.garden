@@ -95,13 +95,13 @@ export async function examplesPage(host: HTMLElement) {
     await app.mount(host);
     window.garden = app;
     installTouchAdapter(host);
-    new BoardToggleButton(host);
+    new BoardToggleButton(host, false);
     await new Promise<void>(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
     app.view?.fitGarden();
     const menu = host.createEl('button', { cls: 'auth-pill', text: `Example · ${example.name}`, attr: { type: 'button' } });
     menu.addEventListener('click', () => openMenu([
         { label: example.detail, heading: true },
-        { label: `${app.gardenData.length} plants · ${app.gardenData.reduce((total, plant) =>
+        { label: `${app.gardenData.length} ${app.gardenData.length === 1 ? 'plant' : 'plants'} · ${app.gardenData.reduce((total, plant) =>
             total + plant.stem.length + plant.flowers.length + plant.roots.length + plant.minerals.length, 0)} entries`, heading: true },
         { label: 'Fictional histories. Edits stay on this device.', heading: true },
         ...GARDEN_EXAMPLES.map(item => ({

@@ -25,6 +25,7 @@ import { openLogbook, pressFlower } from './logbook';
 import { openIdea } from './project-tools';
 import { mineralOpacity, nightShade, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
+import { exampleShoots } from './example-gardens';
 import { ideaMenu, openArchive, openProjectHistory, projectMenu } from './reflections';
 import { drawLinks, drawShelter } from './reflection-scene';
 import restUrl from '../assets/reflections/rest.png';
@@ -402,6 +403,7 @@ const stemParts: string[] = [
 
 export class GardenView extends View {
     app: GardenApp;
+    private readonly example: boolean;
     /** Called after every render, once the DOM is in place. The popup re-aims its camera here. */
     onRendered: (() => void) | null = null;
     private _hasLoadedInitialState = false;
@@ -1505,7 +1507,8 @@ export class GardenView extends View {
         super(host);
         this.app = app;
         if (app.store.key.endsWith('/tutorial')) this._viewStateKey += '/tutorial';
-        if (app.store.key.includes('/examples/')) this._viewStateKey += app.store.key.slice(app.store.key.indexOf('/examples/'));
+        this.example = app.store.key.includes('/examples/');
+        if (this.example) this._viewStateKey += app.store.key.slice(app.store.key.indexOf('/examples/'));
         this.notes = new PinnedNotes(app, {
             jump: ({ project, item }) => {
                 if (this.panView.active) this.panView.exit();
@@ -2372,6 +2375,11 @@ export class GardenView extends View {
         this.cancelSettle();
         this.hidePeek();
         this.zoom = this.minZoomFor(world, viewport);
+        if (this.example) {
+            const plants = this.shownPlants().length;
+            const width = plants === 1 ? world.offsetWidth : plants * PLANT_SPACING + 80;
+            this.zoom = Math.min(viewport.offsetWidth / width, viewport.offsetHeight / world.offsetHeight * VOID_FIT);
+        }
         this.currentTranslateX = (viewport.offsetWidth - world.offsetWidth * this.zoom) / 2;
         this.currentTranslateY = (viewport.offsetHeight - world.offsetHeight * this.zoom) / 2;
         this.applyWorldTransform(world, viewport);
@@ -2411,7 +2419,7 @@ export class GardenView extends View {
         // A little breathing room after fitting keeps the focused plant contextual.
         const comfortableFit = fit * 0.84;
         this.zoom = Math.max(this.zoomMin, Math.min(this.zoomMax, 0.9, comfortableFit));
-        this.currentTranslateX = vw / 2 - plantCentre(i) * this.zoom;
+        this.currentTranslateX = vw / 2 - (plantCentre(i) + this.exampleInset) * this.zoom;
         this.currentTranslateY = vh * horizon - this._dynamicGroundLineY * this.zoom;
         this.applyWorldTransform(world, viewport);
         this.settleCamera(false);
@@ -2667,7 +2675,7 @@ export class GardenView extends View {
         const viewport = this.viewport;
         if (!viewport) return null;
         const rect = viewport.getBoundingClientRect();
-        const wx = (clientX - rect.left - this.currentTranslateX) / this.zoom;
+        const wx = (clientX - rect.left - this.currentTranslateX) / this.zoom - this.exampleInset;
         const wy = (clientY - rect.top - this.currentTranslateY) / this.zoom;
         const index = Math.round((wx - WORLD_PADDING - PLANT_SPACING / 2) / PLANT_SPACING);
         const project = this.shownPlants()[index];
@@ -3443,6 +3451,10 @@ export class GardenView extends View {
     }
 
 
+    private get exampleInset() {
+        return this.example ? Math.max(0, 3 - this.shownPlants().length) * PLANT_SPACING / 2 : 0;
+    }
+
     private async renderGardenCanvas(parent: HTMLElement) {
         // The old pane's watcher would fire as it leaves, against this world half built.
         this._viewportObserver?.disconnect();
@@ -3451,7 +3463,7 @@ export class GardenView extends View {
         const world = viewport.createDiv("garden-world");
 
         const shown = this.shownPlants();
-        const inset = this.openCell ? Math.max(0, 3 - shown.length) * PLANT_SPACING / 2 : 0;
+        const inset = this.openCell ? Math.max(0, 3 - shown.length) * PLANT_SPACING / 2 : this.exampleInset;
         const calculatedWidth = Math.max(3, shown.length) * PLANT_SPACING + WORLD_PADDING * 2;
         world.style.width = `${calculatedWidth}px`;
 
@@ -3662,7 +3674,7 @@ export class GardenView extends View {
             return this.renderPlantSprite(wrapper, project);
         });
         this._plantsDrawn.set(viewport, Promise.allSettled(drawn));
-        if (EXTRAS && !this.openCell) drawLinks(plantsLayer, this.app, shown, plantCentre);
+        if (EXTRAS && !this.openCell) drawLinks(plantsLayer, this.app, shown, i => plantCentre(i) + inset);
 
 
         // --- The borders between your plants and your friends' ---
@@ -3733,7 +3745,9 @@ export class GardenView extends View {
     // Pre-calculate above-ground height and underground depth for a project
     private calculateProjectExtents(project: ProjectData): { aboveHeight: number; undergroundDepth: number } {
         const defaultStep = (STEM_ORIGIN_HEIGHT - STEM_OVERLAP_ORIGIN) * PIXEL_SCALE;
-        const aboveCount = project.stem.length + this.app.canvasFlowers(project).length;
+        let aboveCount = project.stem.length + this.app.canvasFlowers(project).length;
+        if (this.example) aboveCount = exampleShoots(aboveCount, this.shownPlants().length === 1)
+            .reduce((height, part) => Math.max(height, part.row + 1), 0);
         const undergroundCount = 1 + project.roots.length + project.minerals.length; // +1 for seed
         return {
             aboveHeight: aboveCount * defaultStep,
@@ -3985,8 +3999,12 @@ export class GardenView extends View {
             ...[...cells.stem].reverse().map(s => ({ type: 'stem' as const, item: s })),
             ...[...this.app.canvasFlowers(cells)].reverse().map(f => ({ type: 'flower' as const, item: f })),
         ];
+        const shoots = this.example ? exampleShoots(above.length, this.shownPlants().length === 1) : undefined;
         for (const [i, block] of above.entries()) {
-            await part(block.type, block.item, (height) => -(i * FIXED_STACK_STEP + height), i % 2 !== 0);
+            const shoot = shoots?.[i];
+            const row = shoot?.row ?? i;
+            const el = await part(block.type, block.item, height => -(row * FIXED_STACK_STEP + height), shoot?.flipped ?? i % 2 !== 0);
+            if (shoot?.offset) el.style.marginLeft = `${shoot.offset * PIXEL_SCALE}px`;
         }
 
         await part('seed', { id: project.id, imagePath: project.seedImagePath }, () => 0, false);
@@ -4298,7 +4316,7 @@ export class GardenView extends View {
         const world = this.world, viewport = this.viewport;
         const perform = world && this._pets.get(world)?.perform;
         if (!world || !viewport || !perform || this.motionPreference.matches) return true;
-        const target = plantCentre(slot < 0 ? shown.length : slot);
+        const target = plantCentre(slot < 0 ? shown.length : slot) + this.exampleInset;
         this.cancelSettle();
         this.hidePeek();
         const start = performance.now();
@@ -5392,7 +5410,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         if (live !== project) setTag(project, tag, on);
         if (EXTRAS) {
             const layer = this.world?.querySelector<HTMLElement>('.garden-plants-layer');
-            if (layer) drawLinks(layer, this.app, this.shownPlants(), plantCentre);
+            if (layer) drawLinks(layer, this.app, this.shownPlants(), i => plantCentre(i) + this.exampleInset);
         }
         if (isHidden(live, this.app.hiddenTags, this.app.soloTag)) {
             this._activeSeedId = null;

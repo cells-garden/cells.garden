@@ -1,10 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { exampleGarden, GARDEN_EXAMPLES } from './example-gardens';
+import { exampleGarden, exampleShoots, GARDEN_EXAMPLES } from './example-gardens';
 import { setLocalBackend } from './local';
 import { LOCAL_KEY, LocalStore } from './store';
 
 const layers = ['stem', 'flowers', 'roots', 'minerals'] as const;
+
+test('each example cell has its own position above the seed, with room for neighbouring plants', () => {
+    assert.deepEqual(exampleShoots(0, true), []);
+    for (const { id } of GARDEN_EXAMPLES) {
+        const { projects } = exampleGarden(id);
+        for (const plant of projects) {
+            const count = plant.stem.length + plant.flowers.length;
+            const parts = exampleShoots(count, projects.length === 1);
+            assert.equal(parts.length, count);
+            assert.equal(new Set(parts.map(p => p.row + '/' + p.offset)).size, count);
+            assert.equal(parts[0].row, 0);
+            assert.equal(parts[0].offset, 0);
+            assert.ok(parts.every(p => p.row >= 0 && Math.abs(p.offset) <= (projects.length === 1 ? 165 : 29)));
+            if (count > 60) assert.ok(parts.some(p => p.offset < 0) && parts.some(p => p.offset > 0));
+        }
+    }
+});
 
 test('example histories are deterministic, dated, distinct and independent', () => {
     const ids = new Set<string>();

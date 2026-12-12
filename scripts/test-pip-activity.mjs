@@ -57,7 +57,7 @@ try {
         await bell.click();
         assert.match(await panel.innerText(), /Queued messages \(2\)/);
         assert.equal(await page.evaluate(() => window.requests[0].signal.aborted), false);
-        await page.evaluate(() => window.requests[0].resolve({ reply: 'Start with one observation.', actions: [] }));
+        await page.evaluate(() => window.requests[0].resolve({ reply: 'Start with one observation.', actions: [], choices: ['Show examples'] }));
         await page.waitForFunction(() => window.requests.length === 2);
         assert.equal(await page.evaluate(() => window.requests[1].text), 'What should I consider next?');
         await page.evaluate(() => window.requests[1].resolve({ reply: 'Here is a possible next step.', actions: [{ kind: 'add_task', text: 'Gather the favourite passages', index: 0 }] }));
@@ -81,6 +81,27 @@ try {
         await page.keyboard.press('Escape');
         await composer.waitFor({ state: 'detached' });
         assert.deepEqual(await page.evaluate(() => window.garden.pipActivity.state), { message: '', status: '', queued: [], planned: [] });
+        await bell.click();
+        await page.evaluate(() => {
+            window.garden.view.flyPip = () => new Promise(resolve => { window.finishFlight = resolve; });
+        });
+        await queue('Add task Check the sketch\nAdd tag Design');
+        await panel.getByText('Add tag Design', { exact: true }).waitFor();
+        assert.match(await panel.innerText(), /Check the sketch/);
+        await panel.getByRole('button', { name: 'Stop and clear queue' }).click();
+        await page.evaluate(() => window.finishFlight(true));
+        await page.waitForFunction(() => !window.garden.pipActivity.state.message);
+        assert.deepEqual(await page.evaluate(() => window.garden.pipActivity.state.planned), []);
+        assert.equal(await page.evaluate(() => window.garden.gardenData.some(p => p.minerals.some(t => t.content === 'Check the sketch'))), false);
+        await queue('What should I draw first?');
+        await page.waitForFunction(() => window.requests.length === 4);
+        await queue('Private follow-up.');
+        await page.evaluate(() => window.garden.preparePrivateUser('another-account'));
+        await composer.waitFor({ state: 'detached' });
+        assert.equal(await page.evaluate(() => window.requests[3].signal.aborted), true);
+        assert.match(await panel.innerText(), /Queued messages \(0\)/);
+        assert.doesNotMatch(await panel.innerText(), /Private follow-up|draw first/);
+        await page.keyboard.press('Escape');
         await page.evaluate(async core => {
             const { NotificationBell } = await import(core + 'notify-panel.ts');
             const activity = window.garden.pipActivity;

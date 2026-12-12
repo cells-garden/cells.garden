@@ -6,7 +6,7 @@ import type { GardenApp } from './app';
 import { EXTRAS } from './extras';
 import type { ProjectData } from './model';
 import { PrivateModal, readPrivate, writePrivate } from './private-garden';
-import { openLogbook, openReview } from './reflections';
+import { openLogbook, openReview, reflectionKey } from './reflections';
 
 const journalKey = (project: ProjectData) => 'journal/' + project.id;
 const frames = import.meta.glob<string>('../assets/reflections/{listen,recall}-*.png', {
@@ -34,6 +34,12 @@ function action(row: HTMLElement, text: string, click: () => void, primary = fal
     const button = row.createEl('button', { type: 'button', text, cls: primary ? 'mod-cta' : '' });
     button.onclick = click;
     return button;
+}
+
+function enterShortcut(button: HTMLButtonElement, switchMode = false) {
+    const key = switchMode ? 'Shift+Enter' : 'Enter';
+    button.setAttribute('aria-keyshortcuts', 'Control+' + key + ' Meta+' + key);
+    button.title = (switchMode ? 'Switch writing mode' : button.textContent) + ' (Ctrl/⌘+' + key + ')';
 }
 
 function check(parent: HTMLElement, text: string, checked: boolean) {
@@ -209,6 +215,8 @@ class PipJournal extends PrivateModal {
         };
         const quiet = action(modes, 'Just listen', () => listen(false));
         const ask = action(modes, 'Ask Pip', () => listen(true));
+        enterShortcut(quiet, true);
+        enterShortcut(ask, true);
         quiet.setAttribute('aria-pressed', 'true');
         ask.setAttribute('aria-pressed', 'false');
         const leave = action(actions, 'Keep working', () => {
@@ -249,7 +257,7 @@ class PipJournal extends PrivateModal {
             keep.onchange = () => { picker.hidden = !keep.checked; };
             const row = preview.createDiv('setting-item-control');
             action(row, 'Edit', () => { edit(); area.focus(); });
-            action(row, 'Save entry', () => {
+            const save = action(row, 'Save entry', () => {
                 const note = { id: crypto.getRandomValues(new Uint32Array(4)).join('-'), date: new Date().toISOString(), text };
                 const updated = [note, ...entries(app, project)];
                 if (!this.save(journalKey(project), keep.checked ? keepLine(updated, note.id, line()) : updated)) return;
@@ -279,8 +287,39 @@ class PipJournal extends PrivateModal {
                 }
                 (review.hidden ? another : review).focus({ preventScroll: true });
             }, true);
+            enterShortcut(save);
             keep.focus();
         }, true);
+        enterShortcut(previewButton);
+        this.modalEl.onkeydown = event => {
+            if (!reflectionKey(event, this.containerEl) || composer.hidden) return;
+            const command = event.metaKey || event.ctrlKey;
+            if (!draft.hidden && command && event.shiftKey && event.key === 'Enter') {
+                event.preventDefault();
+                listen(ask.getAttribute('aria-pressed') !== 'true');
+                return;
+            }
+            if (!command && !event.shiftKey && (event.target === quiet || event.target === ask)
+                && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+                event.preventDefault();
+                const mode = event.key === 'ArrowLeft' ? quiet : ask;
+                mode.click();
+                mode.focus({ preventScroll: true });
+                return;
+            }
+            if (this.chat?.visible) {
+                this.chat.keydown(event);
+                return;
+            }
+            if (event.key !== 'Enter' || !command || event.shiftKey) return;
+            if (!preview.hidden && preview.contains(event.target as Node)) {
+                event.preventDefault();
+                preview.querySelector<HTMLButtonElement>('.mod-cta')?.click();
+            } else if (event.target === area || event.target === previewButton) {
+                event.preventDefault();
+                if (!previewButton.hidden) previewButton.click();
+            }
+        };
         area.oninput = lock;
         lock();
         const hints = check(more, 'Pebble hints · once a day', readPrivate(app, 'pip-hints', true));

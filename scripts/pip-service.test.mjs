@@ -4,9 +4,9 @@ import test, { after, before, mock } from 'node:test';
 import { createPipService } from '../server/pip-service.mjs';
 
 const config = {
-    endpoint: 'https://example.test/generate',
+    endpoint: 'https://example.test/v1/responses',
     key: 'fake-value-test',
-    keyHeader: 'x-service-key',
+    model: 'test-model',
     authUrl: 'https://auth.example.test',
     publicKey: 'test-publishable',
     origin: 'https://dev.cells.garden',
@@ -32,9 +32,9 @@ after(() => {
 });
 
 function candidate(actions = []) {
-    return Response.json({ candidates: [{
-        finishReason: 'STOP',
-        content: { parts: [{ text: JSON.stringify({ reply, actions }) }] },
+    return Response.json({ status: 'completed', output: [{ type: 'reasoning', summary: [diagnostic] }, {
+        type: 'message', role: 'assistant', status: 'completed',
+        content: [{ type: 'output_text', text: JSON.stringify({ reply, actions }) }],
     }] });
 }
 
@@ -86,14 +86,21 @@ test('a question returns the reply and keeps the two sets of credentials separat
     assert.ok(calls.every(call => call.redirect === 'error'));
     assert.equal(auth.headers.get('authorization'), 'Bearer test-token');
     assert.equal(auth.headers.get('apikey'), config.publicKey);
-    assert.equal(auth.headers.get(config.keyHeader), null);
-    assert.equal(generation.headers.get(config.keyHeader), config.key);
-    assert.equal(generation.headers.get('authorization'), null);
+    assert.equal(generation.headers.get('authorization'), 'Bearer ' + config.key);
     assert.equal(generation.headers.get('apikey'), null);
     assert.ok(!String(auth.body).includes(question.messages[0].text));
     for (const value of ['test-token', config.publicKey, config.key]) {
         assert.ok(!generation.body.includes(value));
     }
+    const payload = JSON.parse(generation.body);
+    assert.equal(payload.model, config.model);
+    assert.equal(payload.store, false);
+    assert.equal(payload.text.format.type, 'json_schema');
+    assert.equal(payload.text.format.strict, true);
+    assert.equal(payload.text.format.schema.additionalProperties, false);
+    assert.equal(payload.text.format.schema.properties.actions.items.additionalProperties, false);
+    assert.match(payload.instructions, /Pip, the crow/);
+    assert.equal(payload.tools, undefined);
 });
 
 test('the selected project travels as user data and valid suggestions retain one-based indexes', async () => {
@@ -108,11 +115,12 @@ test('the selected project travels as user data and valid suggestions retain one
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { reply, actions });
     const sent = JSON.parse(calls.at(-1).body);
-    const userData = JSON.stringify(sent.contents.filter(message => message.role === 'user'));
+    const userData = JSON.stringify(sent.input.filter(message => message.role === 'user'));
     for (const value of [name, ...project.tasks, ...project.finished, ...project.roots, ...project.flowers]) {
         assert.ok(userData.includes(value), 'Missing context in user data');
     }
-    assert.ok(!JSON.stringify({ ...sent, contents: undefined }).includes('PROJECT_MARKER'));
+    assert.ok(!JSON.stringify({ ...sent, input: undefined }).includes('PROJECT_MARKER'));
+    assert.equal(sent.input.at(-1).content.at(-1).text, question.messages[0].text);
 });
 
 test('only the dev origin can ask a question', async () => {
@@ -120,6 +128,13 @@ test('only the dev origin can ask a question', async () => {
         const { service, calls } = fixture();
         await checkFailure(await service(request(question, { Origin })), [403]);
         assert.equal(calls.length, 0);
+    }
+});
+
+test('a missing model or a mismatched endpoint fails before sending credentials', async () => {
+    for (const change of [{ model: undefined }, { key: '' }, { endpoint: 'https://example.test/generate' }]) {
+        const service = createPipService({ ...config, ...change }, () => assert.fail('Unexpected request'));
+        await checkFailure(await service(request()), [503]);
     }
 });
 
@@ -209,8 +224,11 @@ test('accept nine alternating messages and a 1600-character user message', async
     const messages = Array.from({ length: 9 }, (_, i) => ({
         role: i % 2 ? 'model' : 'user', text: i === 8 ? 'x'.repeat(1600) : 'Turn ' + i,
     }));
-    const { service } = fixture();
+    const { service, calls } = fixture();
     assert.equal((await service(request({ messages }))).status, 200);
+    assert.deepEqual(JSON.parse(calls.at(-1).body).input, messages.map(({ role, text }) => ({
+        role: role === 'user' ? 'user' : 'assistant', content: text,
+    })));
 });
 
 test('never forward invented actions, invalid indexes or commands targeting unshared data', async () => {
@@ -245,8 +263,9 @@ test('upstream failures and malformed output do not leak raw diagnostics', async
         () => new Response(diagnostic, { status: 500 }),
         () => { throw new Error(diagnostic); },
         () => new Response(diagnostic),
-        () => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: diagnostic }] } }] }),
-        () => Response.json({ candidates: [] }),
+        () => Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant', status: 'completed',
+            content: [{ type: 'output_text', text: diagnostic }] }] }),
+        () => Response.json({ status: 'completed', output: [] }),
     ]) {
         const { service, calls } = fixture({ generate });
         await checkFailure(await service(request()), [502, 503, 504]);
@@ -255,12 +274,34 @@ test('upstream failures and malformed output do not leak raw diagnostics', async
 });
 
 test('blocked or unfinished replies are discarded even if the body contains a plausible answer', async () => {
-    for (const [finishReason, status] of [['SAFETY', 422], ['MAX_TOKENS', 502]]) {
+    for (const [reason, status] of [['content_filter', 422], ['max_output_tokens', 502]]) {
         const { service } = fixture({ generate: async () => {
             const body = await candidate().json();
-            body.candidates[0].finishReason = finishReason;
+            body.status = 'incomplete';
+            body.incomplete_details = { reason };
             return Response.json(body);
         } });
         await checkFailure(await service(request()), [status]);
+    }
+});
+
+test('refusals and unexpected tool requests cannot become actions', async () => {
+    for (const status of [422, 502]) {
+        const { service } = fixture({ generate: async () => {
+            const body = await candidate().json();
+            if (status === 422) body.output.at(-1).content.push({ type: 'refusal', refusal: diagnostic });
+            else body.output.push({ type: 'function_call', name: diagnostic });
+            return Response.json(body);
+        } });
+        await checkFailure(await service(request()), [status]);
+    }
+});
+
+test('separate a spending limit from a temporary rate limit without retries', async () => {
+    for (const [code, status] of [['insufficient_quota', 402], ['rate_limit_exceeded', 429]]) {
+        const { service, calls } = fixture({ generate: () =>
+            Response.json({ error: { code, message: diagnostic } }, { status: 429 }) });
+        await checkFailure(await service(request()), [status]);
+        assert.deepEqual(calls.map(c => c.destination), [authEndpoint, config.endpoint]);
     }
 });

@@ -6,7 +6,7 @@ import { sameData } from './merge';
 import type { LayerItem, LayerName, ProjectData } from './model';
 import { PrivateModal, readPrivate, writePrivate } from './private-garden';
 import { ideaText, layers, mergedNote, putAside, readIdea, restoreCell, seedFrom, yearsOf } from './project-tools-data';
-import { openProjectHistory, restoreProject } from './reflections';
+import { openProjectHistory, reflectionKey, restoreProject } from './reflections';
 import { snapshot } from './store';
 import { Setting } from './ui';
 import './project-tools.css';
@@ -116,6 +116,27 @@ class ProjectTools extends PrivateModal {
     constructor(private readonly garden: GardenApp) {
         super(garden);
         this.modalEl.addClass('garden-project-tools');
+        this.modalEl.addEventListener('keydown', event => {
+            if (!reflectionKey(event, this.containerEl) || event.shiftKey || !(event.target instanceof HTMLElement)) return;
+            if (event.ctrlKey || event.metaKey) {
+                if (event.key !== 'Enter' || !event.target.matches('textarea, input[type=text]')) return;
+                // Only private writes are eligible. A shared change always needs its own button.
+                const save = this.contentEl.querySelector<HTMLButtonElement>('[aria-keyshortcuts]');
+                if (save) {
+                    event.preventDefault();
+                    save.click();
+                }
+                return;
+            }
+            if (!event.target.closest('.tools-head, .tools-choices') || !event.key.startsWith('Arrow')) return;
+            const tools = Array.from(this.contentEl.querySelectorAll<HTMLButtonElement>('.tools-choices button'));
+            if (!tools.length) return;
+            event.preventDefault();
+            const index = tools.findIndex(button => button === event.target);
+            const back = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+            const first = back ? tools.length - 1 : 0;
+            tools[index < 0 ? first : (index + (back ? -1 : 1) + tools.length) % tools.length].focus();
+        });
     }
 
     private page(title: string, description: string, icon?: string) {
@@ -225,7 +246,7 @@ class ProjectTools extends PrivateModal {
             const record = { at: new Date().toISOString(), note: note.value.trim() };
             if (!this.current(project.id)) return this.stale();
             if (this.store('water/' + project.id, [record, ...reviews(this.garden, project)])) this.home(project);
-        }, 'mod-cta');
+        }, 'mod-cta').setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
         let history: HTMLElement = el;
         for (const [i, record] of reviews(this.garden, project).entries()) {
             if (i === 1) history = disclosure(el, 'Earlier reviews');
@@ -381,7 +402,7 @@ class ProjectTools extends PrivateModal {
                 this.seed();
                 this.status('Draft saved.', true);
             }
-        });
+        }).setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
         const plant = button(row, 'Plant seed', () => {
             const idea = readIdea(text.value);
             if (!idea) return this.status('Write an idea first.');

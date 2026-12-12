@@ -7,9 +7,30 @@ import type { LayerItem, LayerName, ProjectData } from './model';
 import { PrivateModal, privateReady } from './private-garden';
 import { lastWatered, openIdea, openProjectTools, ringYears, saveSeed, sourceId } from './project-tools';
 import { hasTag, tagsOf } from './tags';
+import { isComposing } from './ui';
 import './reflections.css';
 
 export { openLogbook };
+
+/** Shortcuts belong to the front dialog. Leave text composition, menus and
+ * nested dialogs alone, including when a previous screen still has focus. */
+export function reflectionKey(event: KeyboardEvent, container: HTMLElement) {
+    if (event.defaultPrevented || isComposing(event) || event.altKey) return false;
+    const doc = container.ownerDocument;
+    const dialogs = doc.querySelectorAll('.modal-container, dialog[open]');
+    if (dialogs[dialogs.length - 1] !== container || doc.querySelector('.garden-context-menu, .garden-notifications-panel')) return false;
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || target.closest('details, [role="menu"], [contenteditable="true"]')) return false;
+    if (event.repeat) {
+        // Holding Enter on the primary button must not advance several steps.
+        if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || target.closest('button')
+            || (!event.shiftKey && target.matches('.pip-chat textarea'))))) {
+            event.preventDefault();
+        }
+        return false;
+    }
+    return true;
+}
 
 const frames = import.meta.glob<string>('../assets/reflections/review-*.png', { eager: true, import: 'default' });
 const nameOf = (p: ProjectData) => p.seed || p.name;
@@ -129,6 +150,26 @@ class Review extends PrivateModal {
     constructor(private readonly app: GardenApp) {
         super(app);
         this.modalEl.addClass('garden-review');
+        this.modalEl.addEventListener('keydown', event => {
+            if (!reflectionKey(event, this.containerEl) || event.metaKey || event.ctrlKey || event.shiftKey) return;
+            const choices = Array.from(this.contentEl.querySelectorAll<HTMLButtonElement>('.review-choices button'));
+            if (!choices.length || !(event.target instanceof HTMLElement)
+                || !event.target.closest('.review-head, .review-choices')) return;
+            if (/^[1-4]$/.test(event.key)) {
+                event.preventDefault();
+                choices[Number(event.key) - 1]?.click();
+                return;
+            }
+            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+            event.preventDefault();
+            const backwards = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+            const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+            const stride = vertical && choices[2].offsetTop !== choices[0].offsetTop ? 2 : 1;
+            const index = choices.findIndex(button => button === event.target);
+            const first = backwards ? choices.length - 1 : 0;
+            const next = index + (backwards ? -stride : stride);
+            choices[index < 0 ? first : (next + choices.length) % choices.length].focus();
+        });
     }
 
     close() {
@@ -232,6 +273,10 @@ class Review extends PrivateModal {
             action(row, 'Archive project', () => { if (this.saved(app.decide(p, 'compost'))) next(); }, true);
         });
         action(choices, 'Skip', next);
+        choices.querySelectorAll('button').forEach((button, index) => {
+            button.setAttribute('aria-keyshortcuts', String(index + 1));
+            button.title = button.textContent + ' (' + (index + 1) + ')';
+        });
     }
 
     archive() {

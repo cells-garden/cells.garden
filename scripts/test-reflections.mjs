@@ -35,9 +35,33 @@ try {
             await shot(name);
         };
         await tourShot('welcome');
+        await tour.locator('.tour-next').dispatchEvent('keydown', { key: 'ArrowRight', isComposing: true });
+        await tour.locator('.tour-next').dispatchEvent('keydown', { key: 'ArrowRight', repeat: true });
+        assert.equal(await tour.locator('.tour-panel').getAttribute('data-step'), '0');
         if (width < 500) {
             const seed = await tour.locator('.tour-seed').boundingBox();
             await page.touchscreen.tap(seed.x + seed.width / 2, seed.y + seed.height / 2);
+            await tour.getByRole('button', { name: 'Finish task' }).waitFor();
+            const client = await page.context().newCDPSession(page);
+            const swipe = async (target, dx, dy = 0) => {
+                const box = await target.boundingBox();
+                const x = box.x + box.width / 2, y = box.y + box.height / 2;
+                const touch = (type, touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
+                await touch('touchStart', [{ x, y }]);
+                await touch('touchMove', [{ x: x + dx, y: y + dy }]);
+                await touch('touchEnd', []);
+            };
+            const copy = tour.locator('.tour-copy');
+            const step = () => tour.locator('.tour-panel').getAttribute('data-step');
+            await swipe(copy, -55, 96);
+            assert.equal(await step(), '1', 'a vertical scroll does not advance the tour');
+            await swipe(tour.locator('.tour-next'), -94);
+            assert.equal(await step(), '1', 'dragging the mineral away from Stem is not a swipe');
+            await swipe(copy, -94);
+            assert.equal(await step(), '2');
+            await swipe(copy, 94);
+            assert.equal(await step(), '1');
+            await client.detach();
         } else await tourAction('Plant a seed');
         await tourShot('task');
         if (width > 500) {
@@ -73,7 +97,7 @@ try {
             const projects = ['Picture book', 'Winter garden'].map((seed, order) => ({
                 id: 'plant-' + order, name: seed, seed, order, plantType: 'plant_1', standby: false, hue: 0,
                 tags: ['family'], roots: [cell('root-' + order, 'Draw together on Sundays')],
-                minerals: [cell('task-' + order, 'Paint the owl')],
+                minerals: [cell('task-' + order, 'Paint Pip the crow')],
                 flowers: order ? [cell('snowdrop', 'First snowdrop'), cell('bell', 'Winter bell')] : [],
                 stem: Array.from({ length: 5 }, (_, i) => cell('done-' + order + '-' + i, 'Drawing ' + i)),
             }));
@@ -111,12 +135,30 @@ try {
         await click('Journal');
         await click('Ask Pip');
         await top.getByText('What do you want to remember?').waitFor();
+        await top.getByRole('button', { name: 'Ask Pip', exact: true }).focus();
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await top.locator('.pip-modes button:focus').textContent(), 'Just listen');
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await top.locator('.pip-modes button:focus').textContent(), 'Ask Pip');
         await click('Just listen');
-        await top.getByLabel('Private note').fill('Just for me.\nShe drew red boots on every bird.');
-        await click('Preview');
+        const draft = top.getByLabel('Private note');
+        const privateText = 'Just for me.\nShe drew red boots on every bird.';
+        await draft.fill(privateText);
+        await draft.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing: true });
+        assert.equal(await draft.isVisible(), true);
+        await page.keyboard.press('Control+Shift+Enter');
+        await top.getByText('What do you want to remember?').waitFor();
+        await page.keyboard.press('Meta+Shift+Enter');
+        assert.equal(await draft.inputValue(), privateText);
+        if (width < 500) await click('Preview');
+        else await page.keyboard.press('Control+Enter');
+        await top.getByLabel('Keep close', { exact: true }).dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, repeat: true });
         await top.getByRole('checkbox', { name: 'Keep close', exact: true }).check();
         await top.getByLabel('Line to keep close').selectOption({ index: 1 });
-        await click('Save entry');
+        if (width < 500) await click('Save entry');
+        else await page.keyboard.press('Meta+Enter');
+        await top.getByRole('button', { name: 'Review', exact: true }).dispatchEvent('keydown', { key: 'Enter', metaKey: true, repeat: true });
+        assert.equal(await top.getByText('Saved.', { exact: true }).isVisible(), true);
         await shot('journal');
         await click('Review');
         await top.getByText('She drew red boots on every bird.', { exact: true }).waitFor();
@@ -145,15 +187,27 @@ try {
             await shot('compact-review');
             await page.setViewportSize({ width, height: 844 });
         }
-        await pick('Keep');
-        await click('Paint the owl');
+        const choices = top.locator('.review-choices button');
+        await top.locator('.review-head h2').dispatchEvent('keydown', { key: '4', repeat: true });
+        await top.locator('.review-head h2').dispatchEvent('keydown', { key: '4', isComposing: true });
+        assert.equal(await top.locator('.review-head h2').textContent(), 'Picture book');
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await choices.count(), 4);
+        assert.equal(await top.locator('.review-choices button:focus').textContent(), 'Rest');
+        if (width < 500) await pick('Keep');
+        else await page.keyboard.press('1');
+        await click('Paint Pip the crow');
         await visible(1);
         assert.equal(await page.locator('.garden-pet-crow').count(), 0);
         await shot('focus');
         await page.locator('.review-focus').click();
         await visible(2);
         await menu('Review');
-        await pick('Rest');
+        if (width < 500) await pick('Rest');
+        else await page.keyboard.press('2');
+        await page.keyboard.type('1234');
+        assert.equal(await top.getByLabel('Return note').inputValue(), '1234');
         await top.getByLabel('Return note').fill('Next time, mix the blue.');
         await click('Rest project');
         await pick('Skip');
@@ -165,9 +219,14 @@ try {
         await click('Resume project');
         await leave();
         await menu('Review');
-        await pick('Compost');
+        if (width < 500) await pick('Compost');
+        else await page.keyboard.press('3');
+        await page.keyboard.press('3');
+        assert.equal(await top.getByRole('button', { name: 'Archive project' }).isVisible(), true);
         await click('Archive project');
-        await pick('Skip');
+        if (width < 500) await pick('Skip');
+        else await page.keyboard.press('4');
+        await top.getByText('Review complete').waitFor();
         await leave();
         await visible(1);
         assert.equal(await projects(), original);

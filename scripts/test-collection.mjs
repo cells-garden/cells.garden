@@ -28,7 +28,7 @@ async function seed(page) {
         await app.replaceGarden({ ...app.toGarden(), projects });
         const entries = app.gardenData.map((project, index) => ({
             id: 'entry-' + index, date: index ? '2026-03-10' : '2026-10-25',
-            note: index ? 'The first flower opened.' : 'The owl has red boots.',
+            note: index ? 'The first flower opened.' : 'Pip the crow has red boots.',
             cutting: pressing(app.assetManager, project, project.flowers[0]),
         }));
         if (!writePrivate(app, 'logbook', entries)) throw new Error('Could not seed the private logbook');
@@ -69,6 +69,63 @@ async function swipe(page, mesh) {
         await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     } finally {
         await session.detach();
+    }
+}
+
+// Chromium can deliver real multi-touch. WebKit's driver only supports a
+// single tap, so replay the matching pointer stream, including cancellation.
+async function pinch(page, mesh, cancel) {
+    const box = await mesh.boundingBox();
+    const session = useWebKit ? null : await page.context().newCDPSession(page);
+    const camera = async () => mesh.evaluate(async canvas => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const gl = canvas.getContext('webgl');
+        const program = gl.getParameter(gl.CURRENT_PROGRAM);
+        const read = name => gl.getUniform(program, gl.getUniformLocation(program, name));
+        return { width: canvas.clientWidth * read('scale')[0], pan: [...read('pan')] };
+    });
+    const initial = await camera();
+    const point = (id, t) => ({
+        id, x: box.x + box.width * .5 + initial.width * (.12 + t * .045 + id * .095 * (1 + t)),
+        y: box.y + box.height * .5 + initial.width * (.04 - t * .07),
+    });
+    try {
+        for (let i = 0; i <= 8; i++) {
+            const points = [point(-1, i / 8), point(1, i / 8)];
+            if (session) {
+                await session.send('Input.dispatchTouchEvent', {
+                    type: i ? 'touchMove' : 'touchStart', touchPoints: points.map((p, id) => ({ ...p, id })),
+                });
+            } else {
+                for (const p of points) await mesh.dispatchEvent(i ? 'pointermove' : 'pointerdown', {
+                    pointerId: 3 + p.id, pointerType: 'touch', isPrimary: p.id === -1,
+                    clientX: p.x, clientY: p.y, buttons: 1, button: i ? -1 : 0,
+                });
+            }
+        }
+        if (session) {
+            await session.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+        } else {
+            for (const id of [1, -1]) await mesh.dispatchEvent(cancel ? 'pointercancel' : 'pointerup', {
+                pointerId: 3 + id, pointerType: 'touch', isPrimary: id === -1, clientX: point(id, 1).x, clientY: point(id, 1).y,
+            });
+        }
+        // A compatibility click following multi-touch must not reset the view.
+        await mesh.dispatchEvent('click');
+        const end = await camera();
+        assert.ok(Math.abs(end.width / initial.width - 2) < .05, 'pinch doubles book size');
+        assert.ok(Math.abs(end.pan[0] + .165 / 2 - .12) < .01, 'horizontal pinch anchor');
+        assert.ok(Math.abs(end.pan[1] - .03 / 2 - .04) < .01, 'vertical pinch anchor');
+        assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'pinch leaves browser scale unchanged');
+        await page.keyboard.press('0');
+        await page.waitForFunction(width => {
+            const canvas = document.querySelector('canvas.logbook-mesh');
+            const gl = canvas.getContext('webgl');
+            const program = gl.getParameter(gl.CURRENT_PROGRAM);
+            return Math.abs(canvas.clientWidth * gl.getUniform(program, gl.getUniformLocation(program, 'scale'))[0] - width) < .1;
+        }, initial.width);
+    } finally {
+        await session?.detach();
     }
 }
 
@@ -122,7 +179,7 @@ async function check(browser, base, device, width, height) {
         await mesh.waitFor();
         await turn.waitFor({ state: 'detached' });
     };
-    const first = 'The owl has red boots.';
+    const first = 'Pip the crow has red boots.';
     const second = 'The first flower opened.';
 
     await closed('starting in portrait');
@@ -143,6 +200,48 @@ async function check(browser, base, device, width, height) {
         assert.equal(await reader.count(), 1);
         assert.equal(await mesh.evaluate(canvas => !!(canvas.getContext('webgl2') || canvas.getContext('webgl'))), true);
         await sample(page, mesh, device + '-collection');
+        await pinch(page, mesh, tablet);
+        await note(first);
+        await page.keyboard.press('Shift++');
+        await zoom.waitFor();
+        await page.keyboard.press('-');
+        await zoom.waitFor({ state: 'detached' });
+        await page.keyboard.press('m');
+        const open = reader.locator('.logbook-menu[open]');
+        await open.waitFor();
+        await page.keyboard.press('PageDown');
+        await page.keyboard.press('e');
+        await note(first);
+        await page.keyboard.press('Escape');
+        await open.waitFor({ state: 'detached' });
+        await page.keyboard.press('Shift+ArrowRight');
+        await reader.dispatchEvent('keydown', { key: 'End', isComposing: true });
+        await note(first);
+        if (tablet) {
+            for (const [key, expected] of [['PageDown', second], ['PageUp', first], ['End', second], ['Home', first],
+                ['ArrowDown', second], ['ArrowUp', first]]) {
+                await page.keyboard.press(key);
+                await note(expected);
+            }
+        }
+        await page.keyboard.press('e');
+        const memory = page.locator('.garden-logbook textarea[aria-label="Memory"]');
+        await memory.fill('Time to draw.');
+        await memory.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing: true });
+        await memory.press('Home');
+        await memory.press('ArrowRight');
+        await memory.press('ArrowRight');
+        await memory.press('m');
+        await memory.press('e');
+        await memory.press('Backspace');
+        await memory.press('Backspace');
+        assert.equal(await memory.inputValue(), 'Time to draw.');
+        await memory.press(tablet ? 'Meta+Enter' : 'Control+Enter');
+        await note('Time to draw.');
+        await page.keyboard.press('e');
+        await memory.fill(first);
+        await memory.press('Control+Enter');
+        await note(first);
         await click('Next');
         if (tablet) {
             assert.equal(await turn.count(), 0, 'reduced motion skips the animated turn');
@@ -205,7 +304,7 @@ async function check(browser, base, device, width, height) {
     console.log(device + ' collection checks passed.');
 }
 
-const server = await createServer({ server: { host: '127.0.0.1', port: 5197, strictPort: true } });
+const server = await createServer({ server: { host: '127.0.0.1', port: 5197, strictPort: true, hmr: false } });
 let browser;
 try {
     await server.listen();

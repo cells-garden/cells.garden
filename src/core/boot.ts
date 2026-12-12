@@ -15,6 +15,7 @@ import { reflectionMenu } from './reflections';
 import { installLogbookOrientation } from './logbook-orientation';
 import { pipRequest } from './pip-request';
 import { privateReady } from './private-garden';
+import { modifier } from './shortcuts';
 import { gardenTags, tagKey } from './tags';
 import { NotificationCenter, sendAssignNotice } from './notifications';
 import { NotificationBell } from './notify-panel';
@@ -153,6 +154,10 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     const anonymous = new LocalStore(LOCAL_KEY, tutorialGarden);
     const app = new GardenApp(anonymous);
     const practice = { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') };
+    const quick = EXTRAS ? [{
+        label: 'Quick actions', sub: matchMedia('(pointer: coarse)').matches ? undefined : modifier() + ' K',
+        onClick: () => app.view?.openQuickActions(),
+    }] : [];
     const tour = EXTRAS && options.openTour ? [{
         label: 'Garden tour', onClick: () => options.openTour?.(app),
         actionsLabel: 'More ways to learn', actions: [practice],
@@ -182,6 +187,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         if (EXTRAS) {
             const menu = host.createEl('button', { type: 'button', text: 'Garden', cls: 'garden-files-button' });
             menu.onclick = () => openMenu([
+                ...quick,
                 ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
                 ...tour,
                 { label: 'Pets', onClick: () => new PetsModal(app).open() },
@@ -545,6 +551,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         const appearance = options.openAppearance ? [{ label: 'Appearance', onClick: options.openAppearance }] : [];
         if (!uid && routes) {
             return [
+                ...quick,
                 ...(tour.length ? tour : [practice]),
                 ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
                 ...(EXTRAS ? [{ label: 'Pets', onClick: () => new PetsModal(app).open() }] : []),
@@ -565,6 +572,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             onName: (name) => people?.updateMe({ name }),
         } : null;
         const common: MenuItem[] = [
+            ...quick,
             ...(account ? [{
                 label: 'My profile',
                 onClick: () => {

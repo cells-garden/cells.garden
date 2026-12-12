@@ -68,10 +68,19 @@ window.addEventListener('unhandledrejection', (e) => {
     if (!/fetch|network|load failed/i.test(text)) showProblem(text);
 });
 
-// Safari zooms the whole page on a pinch whatever the viewport says. Only the
-// garden canvas zooms, and it reads the touches itself, so the page gesture goes.
+// The canvas and 3D reader handle their own pinches. Keep Safari's native zoom
+// everywhere else, including text, menus, forms and the flat reader.
+if (EXTRAS) {
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
+    if (viewport) viewport.content = 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content';
+    document.documentElement.classList.add('native-page-zoom');
+}
 for (const type of ['gesturestart', 'gesturechange']) {
-    document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+    document.addEventListener(type, (e) => {
+        if (!EXTRAS || (e.target instanceof Element && e.target.closest('.garden-canvas-viewport, .logbook-stage.has-mesh'))) {
+            e.preventDefault();
+        }
+    }, { passive: false });
 }
 
 const extensionOAuthHandoff = Boolean(

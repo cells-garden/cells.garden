@@ -1,0 +1,132 @@
+/* A short search field above one scrolling surface. Its top stays put while filtering. */
+.modal-container:has(.garden-quick) {
+    align-items: flex-start;
+    padding-top: max(min(15dvh, 104px), env(safe-area-inset-top));
+}
+.modal.garden-quick, .modal.garden-controls {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    width: min(100%, 500px);
+    max-height: 100%;
+    overflow: hidden;
+    box-shadow: 0 14px 54px #0005;
+}
+:is(.garden-quick, .garden-controls) .modal-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+:is(.garden-quick, .garden-controls) .modal-close-button {
+    top: 5px;
+    right: 6px;
+    width: 44px;
+    height: 44px;
+    color: var(--text-muted);
+}
+.garden-quick input[type=text] {
+    flex: none;
+    width: calc(100% - 50px);
+    height: 54px;
+    padding: 0 6px 0 18px;
+    border: 0;
+    outline: none;
+    font: inherit;
+    font-size: 16px;
+    color: var(--text-normal);
+    background: transparent;
+}
+.garden-quick input::placeholder { color: var(--text-muted); }
+.quick-results, .controls-body {
+    max-height: min(52dvh, 410px);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--background-modifier-border);
+    padding: 6px;
+    scroll-padding: 6px;
+}
+.garden-quick input:focus + .quick-results { border-color: var(--interactive-accent); }
+.quick-option, .controls-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 12px;
+    min-height: 44px;
+    font-size: 14px;
+}
+.quick-option { border-radius: 6px; cursor: pointer; }
+.quick-option > span { margin-right: auto; }
+.quick-break { margin-top: 13px; position: relative; }
+.quick-break::before {
+    content: "";
+    position: absolute;
+    inset: -7px 10px auto;
+    border-top: 1px solid var(--background-modifier-border);
+}
+.quick-option[aria-selected=true] { background: var(--background-modifier-hover); }
+.quick-option[aria-selected=true] kbd { color: var(--interactive-accent); }
+.quick-option :is(span, small) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.quick-option small { color: var(--text-muted); max-width: 42%; }
+.quick-empty { text-align: center; padding: 24px; color: var(--text-muted); }
+.quick-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:is(.garden-quick, .garden-controls) kbd {
+    flex: none;
+    color: var(--text-muted);
+    border: 1px solid var(--background-modifier-border);
+    background: var(--background-secondary);
+    padding: 3px 7px;
+    font: 500 12px/1.2 var(--font-ui);
+    white-space: pre;
+    border-radius: 5px;
+}
+.garden-controls h2 { margin: 0; padding: 16px 48px 16px 20px; }
+.controls-switch {
+    display: flex;
+    margin: 0 18px 12px;
+    gap: 2px;
+    background: var(--background-secondary);
+    padding: 3px;
+    border-radius: 9px;
+}
+.controls-switch button {
+    flex: 1;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 14px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 10px;
+    cursor: pointer;
+}
+.controls-switch button[aria-pressed=true] { background: var(--background-modifier-hover); color: var(--text-normal); }
+.controls-body { max-height: min(60dvh, 480px); padding: 0 20px 16px; }
+.controls-body h3 { margin: 16px 0 4px; font-size: 14px; color: var(--interactive-accent); }
+.controls-line { padding: 6px 0; min-height: 36px; }
+.controls-line + .controls-line { border-top: 1px solid var(--background-modifier-border); }
+.controls-line strong { font-weight: 500; text-align: right; color: var(--text-muted); }
+.controls-line input { accent-color: var(--interactive-accent); width: 18px; height: 18px; }
+.modal[aria-modal=true] :is(button, summary, .modal-close-button):focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: -2px;
+}
+.controls-body:focus-visible { outline: none; border-top-color: var(--interactive-accent); }
+.native-page-zoom .kanban-scroll-container .draggable-cell:not(.is-editing):focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 1px;
+}
+@media (pointer: coarse), (max-height: 520px) {
+    .modal-container:has(.garden-quick) { padding-top: max(12px, env(safe-area-inset-top)); }
+    .controls-switch button { min-height: 44px; }
+    .quick-option kbd { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .modal.garden-quick, .modal.garden-controls { animation: garden-search-in 155ms ease-out; }
+    @keyframes garden-search-in { from { opacity: 0; transform: translateY(-5px); } }
+}

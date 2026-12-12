@@ -4,6 +4,8 @@
  * elements; they are all this now, and the look lives in styles.css.
  */
 import './shim';
+import { EXTRAS } from './extras';
+import { isComposing } from './ui';
 
 export interface MenuItem {
     label: string;
@@ -71,11 +73,31 @@ const MARGIN = 10;
 /** How to close the menu open in a document, so the next one closes it properly. */
 const openMenus = new WeakMap<Document, () => void>();
 
+// An async opener can finish after its click event. :focus-visible alone
+// stays true when a pointer clicks the same button that Escape just restored.
+let pointerOpened = false;
+if (EXTRAS && typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', () => { pointerOpened = true; }, true);
+    document.addEventListener('keydown', () => { pointerOpened = false; }, true);
+}
+
 export function closeMenu(doc: Document) {
     openMenus.get(doc)?.();
 }
 
 let panelCount = 0;
+
+/** Panels may populate asynchronously. Only count controls that are visible now. */
+function stopsIn(root: HTMLElement) {
+    return Array.from(root.querySelectorAll<HTMLElement>(
+        'button, input, select, textarea, a[href], summary, [tabindex], [contenteditable="true"]',
+    )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled, [aria-disabled="true"]') &&
+        !el.closest('[hidden], [inert]') && el.getClientRects().length);
+}
+
+function editing(el: HTMLElement) {
+    return el.isContentEditable || !!el.closest('input, textarea, select, [role="textbox"], [role="slider"]');
+}
 
 /**
  * The point a menu opens at: the anchor itself, or just under an element. Taken
@@ -143,7 +165,7 @@ export function openMenu(
         if (closed) return;
         closed = true;
         win.removeEventListener('pointerdown', onOutside, true);
-        win.removeEventListener('keydown', onEscape, true);
+        win.removeEventListener('keydown', onKey, true);
         if (openMenus.get(doc) === close) openMenus.delete(doc);
         const hadFocus = menu.contains(doc.activeElement);
         try {
@@ -159,13 +181,63 @@ export function openMenu(
     };
     // Escape closes the menu and nothing under it: not the chip or the pan view
     // it was opened over, nor a modal.
-    const onEscape = (e: KeyboardEvent) => {
-        if (e.key !== 'Escape') return;
+    const onKey = (e: KeyboardEvent) => {
+        if (EXTRAS && isComposing(e)) return;
+        if (e.key === 'Escape') {
+            e.stopPropagation();
+            close(true);
+            return;
+        }
+        if (!EXTRAS || build || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey ||
+            (e.shiftKey && e.key !== 'Tab')) return;
+        const from = doc.activeElement;
+        if (!(from instanceof HTMLElement)) return;
+        const inside = menu.contains(from);
+        // A pointer-opened menu can still be entered with the keyboard. Leave
+        // focus alone while typing, or once it has moved to another surface.
+        if (!inside && from !== opener && from !== doc.body) return;
+        const tab = e.key === 'Tab';
+        if (editing(from) && !(tab && inside)) return;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            if (!inside) return;
+            const split = from.closest('.garden-menu-split');
+            const entry = panels.find(p => p.panel.contains(from) || p.control === from || split?.contains(p.control));
+            if (e.key === 'ArrowRight') {
+                if (!entry || entry.panel.contains(from)) return;
+                if (entry.panel.hasClass('is-open')) focusPanel(entry.panel);
+                else entry.control.click();
+                enterFrom = from;
+            } else if (entry?.panel.hasClass('is-open')) {
+                const back = enterFrom ?? entry.control;
+                entry.control.click();
+                back.focus();
+            } else if (from.hasClass('garden-menu-more')) {
+                split?.querySelector<HTMLElement>('.garden-menu-item')?.focus();
+            } else return;
+        } else {
+            if (!tab && !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+            const stops = stopsIn(menu).filter(el => tab || !editing(el));
+            if (!stops.length) return;
+            const index = stops.indexOf(from);
+            const backwards = e.key === 'ArrowUp' || e.shiftKey;
+            const next = index === -1 ? (backwards ? stops.length - 1 : 0)
+                : (index + (backwards ? -1 : 1) + stops.length) % stops.length;
+            stops[e.key === 'Home' ? 0 : e.key === 'End' ? stops.length - 1 : next].focus();
+        }
+        e.preventDefault();
         e.stopPropagation();
-        close(true);
+    };
+
+    let enterFrom: HTMLElement | undefined;
+    const focusPanel = (panel: HTMLElement) => {
+        const controls = stopsIn(panel);
+        const target = controls.find(el => el.hasClass('is-active')) ?? controls[0];
+        target?.focus();
+        target?.closest<HTMLInputElement>('input[type="number"]')?.select();
     };
 
     const toggle = (open: { control: HTMLElement; panel: HTMLElement }, e: MouseEvent) => {
+        enterFrom = undefined;
         const opening = !open.panel.hasClass('is-open');
         for (const p of panels) {
             const on = opening && p === open;
@@ -185,6 +257,7 @@ export function openMenu(
         // raise the keyboard over the menu.
         const finger = e.detail > 0 && win.matchMedia('(pointer: coarse)').matches;
         if (finger) return;
+        if (EXTRAS && e.detail === 0) return focusPanel(open.panel);
         const target = current ?? open.panel.querySelector<HTMLElement>('input, button');
         target?.focus({ preventScroll: true });
         if (target instanceof HTMLInputElement && target.type === 'number') target.select();
@@ -281,7 +354,7 @@ export function openMenu(
     // Up and down walk the rows and whatever an open panel shows, a row's ⋯
     // and a heading's button among them, in the order they are on screen; a
     // field keeps its own arrows.
-    menu.addEventListener('keydown', (e) => {
+    if (!EXTRAS) menu.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
         if (e.target instanceof HTMLInputElement) return;
         const rows = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
@@ -299,7 +372,13 @@ export function openMenu(
     openMenus.set(doc, close);
     // Escape closes it from the start: a key pressed right after the click
     // that opened it can reach the page before any timer does.
-    win.addEventListener('keydown', onEscape, true);
+    win.addEventListener('keydown', onKey, true);
+    // Mentions own the caret and keys in their source field. A pointer or
+    // touch opening a normal menu should not move focus into it either.
+    if (EXTRAS && !build && !pointerOpened && opener?.matches(':focus-visible') && !editing(opener) &&
+        (!(anchor instanceof HTMLElement) || anchor === opener)) {
+        stopsIn(menu)[0]?.focus({ preventScroll: true });
+    }
 
     // After this click has finished, or it would close the menu it opened. A
     // pointer, not a mouse: the garden keeps a finger's touches from ever

@@ -194,6 +194,7 @@ function buildFiles() {
 }
 
 const secretPatterns = [
+    [/\bsk-proj-[A-Za-z0-9_-]{48,}/, 'a private project key'],
     [/\bAQ\.[A-Za-z0-9_-]{45,}/, 'a private service key'],
     [/^\s*(?:export\s+)?(?:VITE_)?PIP_KEY\s*=\s*\S+/m, 'a companion credential assignment'],
     [/\bntn_[A-Za-z0-9_-]{30,}/, 'a Notion integration token'],

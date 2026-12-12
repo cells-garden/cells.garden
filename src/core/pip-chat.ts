@@ -71,6 +71,8 @@ export function pipChat(parent: HTMLElement, modes: HTMLElement, app: GardenApp,
             + (sentProject ? ' Turn off to clear this chat.' : '') : '';
         if (scope.textContent !== explanation) scope.setText(explanation);
         button.setText(pending ? 'Stop' : failed ? 'Retry' : 'Send');
+        button.setAttribute('aria-keyshortcuts', pending ? 'Escape' : 'Enter');
+        button.title = pending ? 'Stop (Esc)' : button.textContent + ' (Enter) · New line (Shift + Enter)';
         button.disabled = applying || !field.value.trim();
     }
 
@@ -213,11 +215,6 @@ export function pipChat(parent: HTMLElement, modes: HTMLElement, app: GardenApp,
         status.empty();
         update();
     };
-    field.onkeydown = event => {
-        if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-        event.preventDefault();
-        void send();
-    };
     button.onclick = () => {
         field.focus();
         if (pending) stop();
@@ -225,6 +222,17 @@ export function pipChat(parent: HTMLElement, modes: HTMLElement, app: GardenApp,
     };
     return {
         get visible() { return !host.hidden; },
+        keydown(event: KeyboardEvent) {
+            if (event.shiftKey || event.ctrlKey || event.metaKey) return;
+            if (event.key === 'Escape' && pending) {
+                event.preventDefault();
+                stop();
+                field.focus();
+            } else if (event.key === 'Enter' && event.target === field) {
+                event.preventDefault();
+                void send();
+            }
+        },
         show() {
             host.hidden = false;
             update();

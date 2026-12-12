@@ -2,7 +2,7 @@ import type { GardenApp } from '../core/app';
 import { drawCutting } from '../core/logbook';
 import { pressing } from '../core/logbook-data';
 import { tutorialPlant } from '../core/tutorial';
-import { landPip } from '../core/reflections';
+import { landPip, reflectionKey } from '../core/reflections';
 import ribbon from '../assets/reflections/ribbon.png';
 import './tour.css';
 
@@ -20,6 +20,7 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function openTour(app: GardenApp) {
     if (document.querySelector('.modal-container')) return;
     const dialog = createEl('dialog', { cls: 'modal-container garden-tour', attr: { 'aria-label': 'Garden tour' } });
+    dialog.setAttribute('aria-description', 'Swipe or use the left and right arrow keys to change steps.');
     const panel = dialog.createDiv('tour-panel');
     const stage = panel.createDiv({ cls: 'tour-stage', attr: { 'aria-hidden': 'true' } });
     const example = tutorialPlant('tour');
@@ -44,6 +45,9 @@ export function openTour(app: GardenApp) {
     const label = next.createSpan();
     const nav = panel.createDiv('tour-nav');
     const back = nav.createEl('button', { type: 'button', text: 'Back' });
+    back.setAttribute('aria-keyshortcuts', 'ArrowLeft');
+    next.setAttribute('aria-keyshortcuts', 'ArrowRight');
+    back.title = 'Back (←)';
     const progress = nav.createDiv('tour-progress');
     const steps = chapters.map(() => progress.createSpan());
     const skip = nav.createEl('button', { type: 'button', text: 'Skip' });
@@ -71,6 +75,7 @@ export function openTour(app: GardenApp) {
         title.setText(heading);
         body.setText(description);
         label.setText(action);
+        next.title = action + ' (→)';
         if (!reduced()) {
             copy.animate([
                 { opacity: 0, transform: 'translateY(' + (forward ? 12 : -12) + 'px)' },
@@ -88,9 +93,29 @@ export function openTour(app: GardenApp) {
     };
     dialog.oncancel = e => { e.preventDefault(); void close(); };
     dialog.onkeydown = e => {
-        if (drag || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+        if (drag || e.ctrlKey || e.metaKey || e.shiftKey || !reflectionKey(e, dialog)) return;
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
-        if (!e.repeat) show(step + (e.key === 'ArrowLeft' ? -1 : 1));
+        show(step + (e.key === 'ArrowLeft' ? -1 : 1));
+    };
+    // Swipes start on the background or instructions. Leave native edge
+    // gestures, vertical scrolling, buttons and the practice plant alone.
+    let swipe: { x: number; y: number; step: number; start: number } | undefined;
+    dialog.ontouchstart = event => {
+        swipe = undefined;
+        if (drag || event.touches.length !== 1 || !(event.target instanceof Element)
+            || event.target.closest('button, .tour-seed, .logbook-specimen')) return;
+        const { clientX: x, clientY: y } = event.touches[0];
+        if (x > 24 && x < window.innerWidth - 24) swipe = { x, y, step, start: event.timeStamp };
+    };
+    dialog.ontouchcancel = () => { swipe = undefined; };
+    dialog.ontouchend = event => {
+        const start = swipe;
+        swipe = undefined;
+        if (!start || drag || start.step !== step || event.touches.length || event.timeStamp - start.start > 750) return;
+        const end = event.changedTouches[0];
+        const dx = end.clientX - start.x, dy = end.clientY - start.y;
+        if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.6) show(step + (dx < 0 ? 1 : -1));
     };
     // A real drag is optional. Taps, Enter and Space take exactly the same path.
     let drag: { id: number; x: number; y: number; moved: boolean } | undefined;

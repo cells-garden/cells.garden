@@ -4,11 +4,15 @@
 const columns = 63;
 const rows = 67;
 
+export function bookWidth(w: number, h: number, rise = 0) {
+    return 0.89 * Math.min(w, 2 * h / (rows / columns + rise));
+}
+
 const vertex = `
 attribute vec2 grid;
 uniform vec2 scale;
 uniform vec2 tilt;
-uniform vec2 pan;
+uniform vec3 pan;
 uniform float turn;
 uniform float side;
 uniform bool leaf;
@@ -68,13 +72,15 @@ void main() {
     }
     uv = vec2(0.5 + 0.5 * side * r, line / 67.0);
 
-    // Book units are half a spread. Rotate about the selected reading position.
-    vec3 p = vec3(x - 2.0 * pan.x, (33.5 - line) / 63.0, z);
+    vec3 p = vec3(x, (33.5 - line) / 63.0, z);
     vec2 c = cos(tilt), s = sin(tilt);
     p.xz = vec2(c.y * p.x + s.y * p.z, c.y * p.z - s.y * p.x);
     p.yz = vec2(c.x * p.y + s.x * p.z, c.x * p.z - s.x * p.y);
-    p.y -= pan.y;
+    p.y -= pan.z;
     gl_Position = vec4(scale * p.xy, -0.5 * p.z, 1.0 - p.z / 5.8);
+    // Pan after projection so the point between two fingers stays under them
+    // regardless of perspective or the local curvature of the paper.
+    gl_Position.xy += gl_Position.w * scale * vec2(-2.0, 2.0) * pan.xy;
 }
 `;
 
@@ -181,17 +187,17 @@ export function createBookMesh(canvas: HTMLCanvasElement) {
                 }
                 if (gl.getError() !== gl.NO_ERROR) throw new Error('Cannot upload book textures');
             },
-            draw(progress: number, direction: 1 | -1, tiltX: number, tiltY: number, zoom: number, panX: number) {
+            draw(progress: number, direction: 1 | -1, tiltX: number, tiltY: number, zoom: number, panX: number, panY = 0) {
                 const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
                 if (!w || !h || !cleanup.length || gl.isContextLost()) return;
                 gl.viewport(0, 0, w, h);
                 gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
                 // Allow space above the binding as the raised corner approaches the camera.
                 const rise = Math.sin(progress * Math.PI) * (0.15 + 0.7 * Math.sin(tiltX));
-                const size = 0.89 * zoom * Math.min(w, 2 * h / (rows / columns + rise));
+                const size = zoom * bookWidth(w, h, rise);
                 gl.uniform2f(scale, size / w, size / h);
                 gl.uniform2f(tilt, tiltX, tiltY);
-                gl.uniform2f(pan, panX, 0.38 * rise);
+                gl.uniform3f(pan, panX, panY, 0.38 * rise);
 
                 // Reversing time and swapping spreads precisely retraces a forward turn.
                 const t = direction === 1 ? progress : 1 - progress;

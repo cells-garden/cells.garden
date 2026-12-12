@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { GardenApp } from './app';
 import { accessibilitySettings } from './accessibility';
 import { avatarEl } from './avatar';
+import { EXTRAS } from './extras';
 import { AvatarEditorModal } from './avatar-editor';
 import { hourOf, skyAt, skyGradient, timeOf } from './garden-settings';
 import { ICONS } from './icons';
@@ -146,7 +147,7 @@ export class SettingsModal extends Modal {
         gardenSettings(contentEl.createDiv(), this.app);
 
         new Setting(contentEl)
-            .setName('Keyboard shortcuts')
+            .setName(EXTRAS ? 'Shortcuts & gestures' : 'Keyboard shortcuts')
             .addButton((b) => b.setButtonText('Show').onClick(() => {
                 this.close();
                 new ShortcutsModal().open();

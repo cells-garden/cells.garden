@@ -32,6 +32,8 @@
     "test:reflections": "node scripts/test-reflections.mjs",
     "test:pip": "node scripts/test-pip.mjs",
     "test:collection": "node scripts/test-collection.mjs",
+    "test:shortcuts": "node scripts/test-shortcuts.mjs",
+    "test:gestures": "node scripts/test-garden-gestures.mjs",
     "test:lifecycle": "node scripts/test-lifecycle.mjs",
     "notion": "node notion/sync.mjs",
     "dev:notion": "node notion/preview.mjs && ntn workers customblocks dev notion/block",

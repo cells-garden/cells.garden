@@ -16,10 +16,15 @@ import { editMentions } from './mentions';
 import type { CellTarget } from './notify-core';
 import { assigneeRoom, assigneeStack, type Person } from './people';
 import { ConfirmDeleteModal, CreateProjectModal, ShortcutsModal } from './modals';
-import { View } from './ui';
+import { View, isComposing } from './ui';
+import { QuickActions, singleKeys, type QuickAction } from './shortcuts';
+import { privateReady } from './private-garden';
+import { openPip } from './pip';
+import { openLogbook, pressFlower } from './logbook';
+import { openIdea, openProjectTools } from './project-tools';
 import { mineralOpacity, nightShade, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
-import { ideaMenu, openArchive, openProjectHistory, projectMenu } from './reflections';
+import { ideaMenu, openArchive, openProjectHistory, openReview, projectMenu } from './reflections';
 import { drawLinks, drawShelter } from './reflection-scene';
 import restUrl from '../assets/reflections/rest.png';
 import { seasonalWeather, snowCap, weatherAt } from './weather';
@@ -30,6 +35,7 @@ import { renderGardenItems } from './items';
 import { PanView } from './pan';
 import { PinnedNotes } from './pins';
 import { HOLD_MS } from './touch';
+import { WEB_PUSH } from './web-push';
 import { renderGardenPets, type GardenPets, type PetSpot } from './pets';
 import type { LayerItem, LayerName, ProjectData, ViewState } from './model';
 
@@ -80,6 +86,8 @@ const BASE_SKY = 620;
 const BASE_GROUND = 480;
 /** Comfortable opening scale: enough scene around the plants to breathe. */
 const DEFAULT_GARDEN_ZOOM = 0.34;
+// WEB_PUSH is the web-only build flag. The other hosts keep their native gestures.
+const canvasGestures = EXTRAS && WEB_PUSH;
 /**
  * The garden is a finite world with the void around it, as in Max's plugin.
  * The camera may look past an edge of the garden into the void by at most this
@@ -430,8 +438,65 @@ export class GardenView extends View {
     private pinchWorldX = 0;
     private pinchWorldY = 0;
 
+    // Keep the original contacts through staggered lifts. A pinch that comes
+    // back to its starting point is still a pinch, never a two-finger tap.
+    private contacts: { start: number; fingers: Touch[]; moved: boolean } | null = null;
+
+    // A new contact on the board sends its touchstart there, outside the
+    // viewport. It must still disqualify an in-progress tap or pencil stroke.
+    private otherFinger = (e: TouchEvent) => {
+        if (e.target instanceof Node && !this.viewport?.contains(e.target)) this.cancelCanvasTouch();
+    };
+
+    private cancelCanvasTouch() {
+        this.contentEl.ownerDocument.removeEventListener('touchstart', this.otherFinger, true);
+        this.contacts = null;
+        this.isPinching = this.isTouchPanning = false;
+        this._touchTap = this.touchStroke = null;
+        this._mouseDownAt = null;
+        this.handleMouseUp();
+    }
+
+    private trackFingers(touches: TouchList) {
+        const contacts = this.contacts;
+        if (!contacts) return;
+        for (const finger of Array.from(touches)) {
+            const start = contacts.fingers.find(t => t.identifier === finger.identifier);
+            if (!start) return this.cancelCanvasTouch();
+            if (Math.hypot(start.clientX - finger.clientX, start.clientY - finger.clientY) >= 8) contacts.moved = true;
+        }
+    }
+
     // --- Mobile Touch Handlers ---
     private handleTouchStart = (e: TouchEvent) => {
+        if (canvasGestures) {
+            const count = e.touches.length;
+            if (count === 1 || (count === 2 && e.changedTouches.length === 2)) {
+                this.contacts = { start: performance.now(), fingers: Array.from(e.touches), moved: false };
+                this.isPinching = false;
+            }
+            if (count > 1) {
+                const contacts = this.contacts;
+                const touches = Array.from(e.touches);
+                // A third finger or a contact from another control cancels the
+                // whole sequence. Never resume the old stroke on a later lift.
+                if (e.cancelable) e.preventDefault();
+                if (count !== 2 || !contacts || this.isPinching || touches.some(t => !(t.target instanceof Element) ||
+                    !this.viewport?.contains(t.target) || this.inPeek(t.target) || t.target.closest('.drawing-toolbar'))) {
+                    return this.cancelCanvasTouch();
+                }
+                if (contacts.fingers.length === 1) {
+                    const second = touches.find(t => t.identifier !== contacts.fingers[0].identifier);
+                    if (!second) return this.cancelCanvasTouch();
+                    contacts.fingers.push(second);
+                }
+                this.trackFingers(e.touches);
+                if (!this.contacts) return;
+                if (performance.now() - contacts.start > 150 || (this.touchStroke && this.lastDrawX >= 0)) contacts.moved = true;
+                this._mouseDownAt = null;
+                this.handleMouseUp();
+            }
+        }
         // A pinned chip's touches are its own: the touch adapter makes a second
         // tap an edit and a hold its menu, as on the board.
         if (this.inPeek(e.target) || (e.target as HTMLElement).closest('.drawing-toolbar')) {
@@ -443,6 +508,9 @@ export class GardenView extends View {
 
         const viewport = this.viewport;
         if (!viewport) return;
+        if (canvasGestures) viewport.ownerDocument.addEventListener('touchstart', this.otherFinger, {
+            capture: true, passive: true, once: true,
+        });
         this.cancelSettle();
 
         if (e.touches.length === 1) {
@@ -488,6 +556,10 @@ export class GardenView extends View {
     };
 
     private handleTouchMove = (e: TouchEvent) => {
+        if (canvasGestures) {
+            this.trackFingers(e.touches);
+            if (!this.contacts) return;
+        }
         if (this.inPeek(e.target)) return;
         if (e.touches.length > 0) e.preventDefault(); // Prevent page scroll
         if (this.touchStroke && e.touches.length === 1) {
@@ -521,8 +593,9 @@ export class GardenView extends View {
                 let newZoom = this.initialPinchZoom * (currentDist / this.initialPinchDistance);
                 newZoom = Math.max(this.minZoomFor(world, viewport), Math.min(this.zoomMax, newZoom));
                 
-                // In drawing mode two fingers also pan, leaving one finger free to draw.
-                if (this.isDrawingMode) {
+                // Keep the original world point under the moving midpoint,
+                // even when both fingers travel at the same speed.
+                if (canvasGestures || this.isDrawingMode) {
                     const rect = viewport.getBoundingClientRect();
                     this.pinchCenterX = (t1.clientX + t2.clientX) / 2 - rect.left;
                     this.pinchCenterY = (t1.clientY + t2.clientY) / 2 - rect.top;
@@ -537,6 +610,24 @@ export class GardenView extends View {
     };
 
     private handleTouchEnd = (e: TouchEvent) => {
+        if (canvasGestures) {
+            if (e.type === 'touchcancel') this.cancelCanvasTouch();
+            this.trackFingers(e.changedTouches);
+            if (this.isPinching && e.cancelable) e.preventDefault();
+            if (e.touches.length) {
+                // Lifting one finger does not start a new one-finger gesture.
+                if (!this.isPinching) this.cancelCanvasTouch();
+                return;
+            }
+            const tap = this.contacts;
+            this.contentEl.ownerDocument.removeEventListener('touchstart', this.otherFinger, true);
+            this.contacts = null;
+            if (this.isPinching && tap && !tap.moved && performance.now() - tap.start <= 300) {
+                this.isPinching = false;
+                this.fitGarden();
+                return;
+            }
+        }
         if (this.touchStroke) {
             if (e.type !== 'touchcancel') {
                 if (this.lastDrawX < 0) this.drawOnCanvas(this.touchStroke);
@@ -2266,6 +2357,21 @@ export class GardenView extends View {
 
 
 
+    /** A common landing point for a two-finger tap and the keyboard's 0 key. */
+    fitGarden() {
+        const viewport = this.viewport;
+        const world = this.world;
+        if (!viewport || !world || !viewport.offsetWidth || !viewport.offsetHeight) return;
+        this.cancelSettle();
+        this.hidePeek();
+        this.zoom = this.minZoomFor(world, viewport);
+        this.currentTranslateX = (viewport.offsetWidth - world.offsetWidth * this.zoom) / 2;
+        this.currentTranslateY = (viewport.offsetHeight - world.offsetHeight * this.zoom) / 2;
+        this.applyWorldTransform(world, viewport);
+        this.settleCamera(false);
+        this.scheduleViewStateSave();
+    }
+
     /**
      * Aim the camera at one plant so it fills the viewport: as wide as one
      * plant slot, or smaller when the plant is tall or deep. Used by the popup;
@@ -2677,6 +2783,7 @@ export class GardenView extends View {
         chip.addEventListener('keydown', (e) => {
             if (!chip.hasClass('is-editing')) return;
             e.stopPropagation();
+            if (isComposing(e) || e.defaultPrevented) return;
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 this.finishPeekEdit(true);
@@ -3951,6 +4058,7 @@ export class GardenView extends View {
     private shortcutsBlocked(target: EventTarget | null, leavingPan = false): boolean {
         if (document.documentElement.dataset.context === 'popup') return true;
         if (document.querySelector('.modal-container')) return true;
+        if (EXTRAS && document.querySelector('.garden-context-menu, .garden-notifications-panel, dialog[open], .sortable-ghost, .sortable-column-ghost')) return true;
         const el = target as HTMLElement | null;
         if (!el || !el.closest) return false;
         // Pin controls keep board shortcuts out, but Escape can still leave
@@ -4016,6 +4124,7 @@ export class GardenView extends View {
 
     private handleCopy = (e: ClipboardEvent) => {
         if (!systemClipboard || this.shortcutsBlocked(e.target)) return;
+        if (EXTRAS && (this.peeking() || !window.getSelection()?.isCollapsed)) return;
         const locs = this.selectedLocations();
         if (locs.length === 0) return;
         e.preventDefault();
@@ -4025,6 +4134,7 @@ export class GardenView extends View {
 
     private handleCut = (e: ClipboardEvent) => {
         if (!systemClipboard || this.shortcutsBlocked(e.target)) return;
+        if (EXTRAS && (this.peeking() || !window.getSelection()?.isCollapsed)) return;
         if (this.selectedLocations().length === 0) return;
         this.handleCopy(e);
         void this.deleteSelectedCells();
@@ -4032,6 +4142,7 @@ export class GardenView extends View {
 
     private handlePaste = (e: ClipboardEvent) => {
         if (!systemClipboard || this.shortcutsBlocked(e.target)) return;
+        if (EXTRAS && this.peeking()) return;
         if (this.selectedLocations().length === 0) return;
         const text = e.clipboardData?.getData('text/plain') ?? '';
         const ours = this._clipboardItems.map(i => i.content).join('\n');
@@ -4053,34 +4164,52 @@ export class GardenView extends View {
     };
 
     /** Move the selection to the next cell up or down its zone, or across to the next plant. */
-    private moveSelection(key: string) {
-        const current = this.selectedCells[this.selectedCells.length - 1];
+    private moveSelection(key: string, extend = false) {
+        const focused = EXTRAS && document.activeElement instanceof HTMLElement && document.activeElement.matches('.garden-item[data-id]')
+            ? document.activeElement : null;
+        const current = focused ?? this.selectedCells[this.selectedCells.length - 1];
         const all = Array.from(this.contentEl.querySelectorAll<HTMLElement>('.garden-item[data-id]'));
         if (all.length === 0) return;
         if (!current || !current.isConnected) {
-            this.selectSingleCell(all[0]);
-            all[0].focus();
+            const column = EXTRAS ? document.activeElement?.closest('.project-column') : null;
+            const candidates = column ? all.filter(el => column.contains(el)) : all;
+            const first = (key === 'End' ? candidates.at(-1) : candidates[0]) ?? all[0];
+            this.selectSingleCell(first);
+            first.focus();
             return;
         }
         let next: HTMLElement | undefined;
-        if (key === 'ArrowUp' || key === 'ArrowDown') {
+        if (key === 'ArrowUp' || key === 'ArrowDown' || key === 'Home' || key === 'End') {
             const column = current.closest('.project-column');
             const inColumn = all.filter(el => el.closest('.project-column') === column);
             const i = inColumn.indexOf(current);
-            next = inColumn[key === 'ArrowUp' ? i - 1 : i + 1];
+            next = key === 'Home' ? inColumn[0] : key === 'End' ? inColumn.at(-1) : inColumn[key === 'ArrowUp' ? i - 1 : i + 1];
         } else {
             const columns = Array.from(this.contentEl.querySelectorAll('.project-column'));
             const col = columns.indexOf(current.closest('.project-column')!);
             const zone = current.parentElement?.dataset.array;
+            const row = current.parentElement ? Array.from(current.parentElement.children).indexOf(current) : 0;
             for (let c = col + (key === 'ArrowLeft' ? -1 : 1); c >= 0 && c < columns.length; c += key === 'ArrowLeft' ? -1 : 1) {
                 const cells = Array.from(columns[c].querySelectorAll<HTMLElement>('.garden-item[data-id]'));
-                next = cells.find(el => el.parentElement?.dataset.array === zone) ?? cells[0];
+                const siblings = cells.filter(el => el.parentElement?.dataset.array === zone);
+                next = siblings[EXTRAS ? Math.min(row, siblings.length - 1) : 0] ?? cells[0];
                 if (next) break;
             }
         }
         if (!next) return;
-        this.selectSingleCell(next);
-        next.focus();
+        if (extend) {
+            if (next.parentElement !== current.parentElement) return;
+            const anchor = this.selectedCells.includes(current) ? this.selectedCells[0] : current;
+            const from = all.indexOf(anchor.parentElement === current.parentElement ? anchor : current);
+            const to = all.indexOf(next);
+            this.clearSelection();
+            const range = all.slice(Math.min(from, to), Math.max(from, to) + 1);
+            next.focus({ preventScroll: true });
+            for (const cell of from > to ? range.reverse() : range) this.select(cell);
+        } else {
+            this.selectSingleCell(next);
+            next.focus({ preventScroll: true });
+        }
         next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
 
@@ -4088,15 +4217,189 @@ export class GardenView extends View {
     private shortcutProject(): ProjectData | undefined {
         // With the board hidden nothing on it is selected: the plant whose part is pinned.
         const pinned = this._peekPinned ? this._peek?.projectId : undefined;
+        if (EXTRAS) {
+            const visible = this.shownPlants();
+            const selected = this.boardHidden() ? pinned
+                : document.activeElement?.closest<HTMLElement>('.project-column')?.dataset.projectId
+                  ?? this.selectedLocations().pop()?.project.id
+                  ?? this.contentEl.querySelector<HTMLElement>('.seed-content.is-selected')?.dataset.id;
+            return visible.find(p => p.id === selected) ?? visible[0];
+        }
         return this.selectedLocations().pop()?.project
             ?? this.app.gardenData.find(p => p.id === pinned)
             ?? this.shownPlants()[0];
     }
 
+    private jumpTo(projectId: string, itemId?: string) {
+        const project = this.shownPlants().find(p => p.id === projectId);
+        if (!project) return;
+        this.hidePeek();
+        this.focusProject(this.app.gardenData.indexOf(project));
+        if (this.boardHidden()) {
+            if (itemId) void this.revealCell({ projectId, itemId });
+            return;
+        }
+        const cell = this.kanbanCell(itemId ?? projectId, projectId);
+        if (!cell) return;
+        if (itemId) this.selectSingleCell(cell);
+        else this.selectCell(cell);
+        cell.focus({ preventScroll: true });
+        cell.scrollIntoView({ block: 'nearest', inline: 'center', behavior: this.motionPreference.matches ? 'instant' : 'smooth' });
+    }
+
+    /** The palette and the direct keys share the same target and actions.
+     * Resolve IDs again on activation in case the board synced while searching. */
+    private gardenActions(): QuickAction[] {
+        const app = this.app;
+        const current = this.shortcutProject();
+        const target = this.boardHidden() ? (this._peekPinned ? this._peek?.itemId : undefined)
+            : document.activeElement?.closest<HTMLElement>('.garden-item')?.dataset.id ?? this.selectedLocations().pop()?.item.id;
+        const actions: QuickAction[] = [
+            { label: 'Pip', key: 'P', detail: 'Private journal', run: () => openPip(app, this.shownPlants().find(p => p.id === current?.id)) },
+            { label: 'Logbook', key: 'L', run: () => openLogbook(app) },
+            { label: 'Review', key: 'Shift R', run: () => openReview(app, this.shownPlants().find(p => p.id === current?.id)) },
+            { label: 'Shortcuts & gestures', key: '?', run: () => new ShortcutsModal().open() },
+        ];
+        if (current) {
+            const projectAction = (label: string, key: string, run: (project: ProjectData, item?: LayerItem) => void) => {
+                actions.push({ label, key, detail: current.seed || current.name, run: () => {
+                    const project = this.shownPlants().find(p => p.id === current.id);
+                    if (!project) return;
+                    const item = target && (['stem', 'roots', 'flowers', 'minerals'] as const)
+                        .map(zone => project[zone].find(i => i.id === target)).find(Boolean);
+                    run(project, item || undefined);
+                } });
+            };
+            projectAction('Project tools', 'T', (p, item) => openProjectTools(app, p, item));
+            projectAction('Jump to plant', 'J', p => this.jumpTo(p.id));
+            if (!app.isResting(current)) {
+                projectAction(app.focusId ? 'Leave focus' : 'Focus', 'Shift F', (p, item) => {
+                    if (app.focusId) app.setFocus();
+                    else if (!app.isResting(p)) app.setFocus(p, item);
+                });
+            }
+            projectAction('Press flower', 'Shift P', (p, item) => pressFlower(app, p, item && p.flowers.includes(item) ? item : undefined));
+            for (const [zone, name, key] of [
+                ['flowers', 'flower', 'F'], ['stem', 'stem', 'S'], ['roots', 'root', 'R'], ['minerals', 'mineral', 'M'],
+            ] as const) projectAction('New ' + name, key, p => this.newCell(p, zone));
+        }
+        actions.push(
+            { label: 'New plant', key: 'N', run: () => void this.createNewProject('right') },
+            { label: 'Seeds and drafts', run: () => openIdea(app) },
+            { label: 'Project archive', run: () => openArchive(app) },
+            { label: this.boardHidden() ? 'Show board' : 'Hide board', key: 'B', run: () => {
+                if (this.isDrawingMode) this.exitDrawingMode();
+                document.querySelector<HTMLElement>('.garden-board-toggle')?.click();
+            } },
+            { label: 'Fit garden', key: '0', run: () => this.fitGarden() },
+            { label: 'Pan view', key: 'G', run: () => {
+                if (this.isDrawingMode) this.exitDrawingMode();
+                this.panView.enter();
+            } },
+            { label: 'Drawing mode', key: 'D', run: () => { this.enterDrawingMode(); this.selectTool(false); } },
+            { label: 'Eraser', key: 'E', run: () => { this.enterDrawingMode(); this.selectTool(true); } },
+        );
+        return actions;
+    }
+
+    openQuickActions() {
+        if (!EXTRAS || this.closed || !privateReady(this.app) || document.querySelector('.modal-container')) return;
+        const projects: QuickAction[] = [], cells: QuickAction[] = [];
+        for (const project of this.shownPlants()) {
+            const { id } = project;
+            const name = project.seed || project.name;
+            projects.push({ label: name, detail: 'Project', run: () => this.jumpTo(id) });
+            for (const zone of ['flowers', 'stem', 'roots', 'minerals'] as const) {
+                for (const item of project[zone]) {
+                    if (item.content.trim()) cells.push({ label: item.content, detail: name, run: () => this.jumpTo(id, item.id) });
+                }
+            }
+        }
+        new QuickActions(this.app, this.gardenActions(), projects, cells).open();
+    }
+
+    private moveCamera(key: string) {
+        if (key === '0') return this.fitGarden();
+        const viewport = this.viewport, world = this.world;
+        if (!viewport || !world) return;
+        this.hidePeek();
+        if (key.startsWith('Arrow')) {
+            const step = Math.min(96, Math.min(viewport.clientWidth, viewport.clientHeight) / 4);
+            if (key === 'ArrowLeft') this.currentTranslateX += step;
+            if (key === 'ArrowRight') this.currentTranslateX -= step;
+            if (key === 'ArrowUp') this.currentTranslateY += step;
+            if (key === 'ArrowDown') this.currentTranslateY -= step;
+        } else {
+            const next = Math.max(this.minZoomFor(world, viewport), Math.min(this.zoomMax, this.zoom * (key === '-' ? 0.8 : 1.25)));
+            const x = viewport.clientWidth / 2, y = viewport.clientHeight / 2;
+            this.currentTranslateX = x - (x - this.currentTranslateX) * next / this.zoom;
+            this.currentTranslateY = y - (y - this.currentTranslateY) * next / this.zoom;
+            this.zoom = next;
+        }
+        this.applyWorldTransform(world, viewport);
+        this.settleCamera(false);
+        this.scheduleViewStateSave();
+    }
+
     private handleShortcut = (e: KeyboardEvent) => {
+        if (e.defaultPrevented || isComposing(e)) return;
         if (this.shortcutsBlocked(e.target, this.panView.active && e.key === 'Escape')) return;
         const mod = e.ctrlKey || e.metaKey;
         const key = e.key;
+        if (EXTRAS) {
+            if (!privateReady(this.app) || e.altKey || key === 'Dead') return;
+            const lower = key.toLowerCase();
+            const enabled = singleKeys();
+            if (!mod && key === 'Escape' && this.isDrawingMode) {
+                e.preventDefault();
+                if (!e.repeat) this.exitDrawingMode();
+                return;
+            }
+            if (this.panView.active && !mod && enabled && lower === 'g') {
+                e.preventDefault();
+                if (!e.repeat) this.panView.exit();
+                return;
+            }
+            if (!mod && ((this.peeking() && key.startsWith('Arrow')) || (enabled && ['+', '=', '-', '0'].includes(key)))) {
+                e.preventDefault();
+                this.moveCamera(key);
+                return;
+            }
+            if (!this.panView.active) {
+                if ((mod && !e.shiftKey && lower === 'k') || (!mod && enabled && key === '/')) {
+                    e.preventDefault();
+                    if (!e.repeat) this.openQuickActions();
+                    return;
+                }
+                if (!mod && (key === 'ContextMenu' || (e.shiftKey && key === 'F10'))) {
+                    const cell = (e.target instanceof HTMLElement && e.target.closest<HTMLElement>('.garden-item, .seed-content'))
+                        || this.selectedCells.at(-1);
+                    if (!cell?.isConnected || this.boardHidden()) return;
+                    e.preventDefault();
+                    if (e.repeat) return;
+                    const box = cell.getBoundingClientRect();
+                    this.forwardMenu(cell, box.left + 12, box.bottom);
+                    document.querySelector<HTMLElement>('.garden-context-menu button:not(:disabled)')?.focus({ preventScroll: true });
+                    return;
+                }
+                if (!mod && !this.boardHidden() && (key === 'Home' || key === 'End' || key.startsWith('Arrow'))) {
+                    e.preventDefault();
+                    this.moveSelection(key, e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown'));
+                    return;
+                }
+                if (!mod && key.length === 1) {
+                    if (!enabled || e.repeat) return;
+                    const chord = key === '?' ? key : (e.shiftKey ? 'Shift ' : '') + key.toUpperCase();
+                    const action = this.gardenActions().find(a => a.key === chord);
+                    if (action) {
+                        e.preventDefault();
+                        action.run();
+                        return;
+                    }
+                    if (chord !== 'Shift D' || this.boardHidden()) return;
+                }
+            }
+        }
 
         // Pan view shows the garden alone: Escape leaves it, and the board's
         // shortcuts wait until the board is back on screen.
@@ -4116,6 +4419,7 @@ export class GardenView extends View {
             return;
         }
         if (mod && key.toLowerCase() === 'a') {
+            if (EXTRAS && (this.boardHidden() || e.shiftKey)) return;
             const current = this.selectedCells[this.selectedCells.length - 1];
             const list = current?.parentElement;
             if (!list) return;
@@ -4179,6 +4483,7 @@ export class GardenView extends View {
     private selectedCells: HTMLElement[] = [];
 
     private clearSelection() {
+        if (EXTRAS) this.contentEl.querySelector('.seed-content.is-selected')?.removeClass('is-selected');
         this.selectedCells.forEach(c => {
             c.removeClass("is-selected");
             const itemId = c.dataset.id;
@@ -4228,6 +4533,7 @@ export class GardenView extends View {
 
     /** Select the seed's cell: the board's own cells go through selectSingleCell. */
     private selectCell(el: HTMLElement) {
+        if (EXTRAS) this.clearSelection();
         if (this._highlightedItemId) this.unhighlightPlantPart(this._highlightedItemId);
         this.containerEl.querySelectorAll('.garden-item.is-selected').forEach(s => s.removeClass('is-selected'));
         el.addClass('is-selected');
@@ -4246,6 +4552,7 @@ export class GardenView extends View {
 
     private startEditing(el: HTMLElement) {
         if (el.hasClass('is-editing')) return;
+        if (EXTRAS) this.clearSelection();
         el.removeClass('is-selected');
         // Only the text is written in: the pictures of its people wait outside until it is kept.
         el.querySelector(':scope > .garden-assignees')?.remove();
@@ -4269,10 +4576,10 @@ export class GardenView extends View {
         });
     }
 
-    private stopEditing(el: HTMLElement, item: LayerItem) {
+    private stopEditing(el: HTMLElement, item: LayerItem, keep = true) {
         el.removeClass('is-editing');
         el.contentEditable = "false";
-        this.keepText(item, readTitle(el));
+        if (keep) this.keepText(item, readTitle(el));
         const live = this.liveItem(item.id) ?? item;
         drawTitle(el, live);
         this.paintAssignees(el, live);
@@ -5162,7 +5469,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
                 else this.afterSeedPress(swap);
             };
             field.addEventListener('keydown', (e) => {
-                if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+                if (isComposing(e) || (e.key !== 'Enter' && e.key !== 'Escape')) return;
                 e.preventDefault();
                 e.stopPropagation();
                 close(e.key === 'Enter', true);
@@ -5265,7 +5572,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
                 suggest();
             };
             field.addEventListener('keydown', (e) => {
-                if (e.isComposing) return;
+                if (isComposing(e)) return;
                 if (e.key === 'Enter') {
                     e.preventDefault();
                     e.stopPropagation();
@@ -5370,7 +5677,17 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         });
 
         seedContent.addEventListener("keydown", (e: KeyboardEvent) => {
+            if (e.defaultPrevented || isComposing(e) || e.repeat) return;
+            if (EXTRAS && e.key === 'Escape' && seedContent.hasClass('is-editing')) {
+                e.preventDefault();
+                seedContent.removeClass('is-editing');
+                seedContent.contentEditable = 'false';
+                seedContent.setText(this.live(project).seed);
+                this.selectCell(seedContent);
+                return;
+            }
             if (e.key !== "Enter") return;
+            if (EXTRAS && !seedContent.hasClass('is-editing')) this.selectCell(seedContent);
             if (seedContent.hasClass("is-editing")) {
                 e.preventDefault();
                 seedContent.blur();
@@ -5455,6 +5772,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         });
         // Escape on the name puts the cell back as it was; the shortcut lets go of the focus.
         seedCell.addEventListener('keydown', (e) => {
+            if (e.defaultPrevented || isComposing(e)) return;
             if (e.key === 'Escape' && e.target === seedContent && !seedContent.hasClass('is-editing')) this.deactivateSeed();
         });
 
@@ -5536,25 +5854,35 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
             el.addEventListener("blur", () => {
                 if (el.hasClass("is-editing")) this.stopEditing(el, item);
-                else this.deselectCell(el);
+                else if (!EXTRAS || !this.selectedCells.includes(el)) this.deselectCell(el);
             });
 
             el.addEventListener("keydown", (e: KeyboardEvent) => {
+                if (e.defaultPrevented || isComposing(e)) return;
                 if (el.isContentEditable && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
                     // Let the editor format its selection without triggering a host shortcut.
                     e.stopPropagation();
                     return;
                 }
+                if (EXTRAS && e.key === 'Escape' && el.hasClass('is-editing')) {
+                    e.preventDefault();
+                    this.stopEditing(el, item, false);
+                    this.selectSingleCell(el);
+                    return;
+                }
                 const erase = e.key === "Backspace" || e.key === "Delete";
                 if (e.key !== "Enter" && !erase) return;
                 const editing = el.hasClass("is-editing");
+                if (EXTRAS && !editing && e.repeat) return;
+                if (EXTRAS && !editing && !erase && !el.hasClass('is-selected')) this.selectSingleCell(el);
                 if (!editing && !el.hasClass("is-selected")) return;
 
                 if (e.key === "Enter") {
                     e.preventDefault();
                     if (!editing) return this.startEditing(el);
                     this.stopEditing(el, item);
-                    el.blur();
+                    if (EXTRAS) this.selectSingleCell(el);
+                    else el.blur();
                     return;
                 }
                 // Backspace in an emptied cell deletes it, as it does on the board.
@@ -5764,6 +6092,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
         draft.addEventListener('keydown', (e) => {
             e.stopPropagation();
+            if (isComposing(e) || e.defaultPrevented) return;
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 void finish(true);

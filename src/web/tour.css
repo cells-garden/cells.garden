@@ -16,6 +16,7 @@ dialog.garden-tour {
     overflow: hidden auto;
     padding-top: max(10dvh, env(safe-area-inset-top, 0px));
     overscroll-behavior: contain;
+    touch-action: pan-y pinch-zoom;
     text-align: center;
 }
 .garden-tour::backdrop { background: transparent; }

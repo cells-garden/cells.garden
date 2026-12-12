@@ -1,4 +1,5 @@
 import type { GardenApp } from './app';
+import { isComposing } from './ui';
 import { clip } from './assign';
 import { PLANT_TYPES, plantTypeName } from './assets';
 import { EXTRAS } from './extras';
@@ -141,6 +142,13 @@ class Logbook extends PrivateModal {
         return this.garden.logbookEntries();
     }
 
+    private acceptsKey(event: KeyboardEvent) {
+        if (event.defaultPrevented || isComposing(event) || event.altKey) return false;
+        const doc = this.modalEl.ownerDocument;
+        const dialogs = doc.querySelectorAll('.modal-container, dialog[open]');
+        return dialogs[dialogs.length - 1] === this.containerEl && !doc.querySelector('.garden-context-menu, .garden-notifications-panel');
+    }
+
     private harvest() {
         return recordsFrom(readPrivate(this.garden, 'harvest', []), 'harvest');
     }
@@ -182,7 +190,7 @@ class Logbook extends PrivateModal {
         return { left, right, showFlower, stage, viewport };
     }
 
-    browse(projectId?: string, year?: string, pageId?: string, direction?: 1 | -1) {
+    browse(projectId?: string, year?: string, pageId?: string, direction?: 1 | -1, startOnFlower = !!pageId && direction === -1) {
         const entries = this.entries();
         const books = volumes(entries, projectId);
         const pages = [...books.values()].flat();
@@ -237,12 +245,43 @@ class Logbook extends PrivateModal {
             const counter = turns.createSpan({ attr: { 'aria-live': 'polite' } });
             const next = button(turns, '›', () => turn(1));
             next.setAttribute('aria-label', 'Next');
+            const edit = () => this.write([page.cutting], projectId, page);
+            const jump = (last: boolean) => {
+                const target = pages[last ? pages.length - 1 : 0];
+                if (target === page) this.view?.flipSide(last ? 1 : -1);
+                else this.browse(projectId, target.date.slice(0, 4), target.id, last ? 1 : -1, last);
+            };
+            const menuEl = more.closest('details')!;
+            const summary = menuEl.querySelector('summary')!;
             this.modalEl.onkeydown = event => {
-                if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
-                    more.parentElement?.hasAttribute('open')) return;
-                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                if (!this.acceptsKey(event) || event.ctrlKey || event.metaKey || (event.shiftKey && event.key !== '+')) return;
+                if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
+                    event.target.closest('input, textarea, select, [role="textbox"]'))) return;
+                const key = event.key.toLowerCase();
+                if (menuEl.open && (key !== 'm' || event.target !== summary)) return;
+                switch (key) {
+                    case 'arrowleft': case 'arrowup': case 'pageup': turn(-1); break;
+                    case 'arrowright': case 'arrowdown': case 'pagedown': turn(1); break;
+                    case 'home': case 'end': jump(key === 'end'); break;
+                    case '+': case '=': this.view?.adjustZoom(1); break;
+                    case '-': case '−': this.view?.adjustZoom(-1); break;
+                    case '0': this.view?.adjustZoom(0); break;
+                    case 'e':
+                        if (!event.repeat) {
+                            edit();
+                            this.contentEl.querySelector('textarea')?.focus();
+                        }
+                        break;
+                    case 'm':
+                        if (!event.repeat) {
+                            menuEl.open = !menuEl.open;
+                            summary.focus();
+                        }
+                        break;
+                    default: return;
+                }
                 event.preventDefault();
-                turn(event.key === 'ArrowLeft' ? -1 : 1);
+                event.stopPropagation();
             };
             const detail = more.createEl('details', { cls: 'logbook-full' });
             detail.createEl('summary', { text: 'Entry details' });
@@ -253,7 +292,7 @@ class Logbook extends PrivateModal {
                 detail.createEl('p', { text: page.note });
                 if (page.cutting.result) detail.createEl('p', { text: page.cutting.result });
             };
-            button(more, 'Edit entry', () => this.write([page.cutting], projectId, page));
+            button(more, 'Edit entry', edit);
             removeButton(more, 'Delete entry', () => {
                 const remaining = replaceRecord(this.entries(), page, true);
                 if (this.save('logbook', remaining)) this.browse(projectId, selected);
@@ -269,7 +308,7 @@ class Logbook extends PrivateModal {
                 next.disabled = position === count - 1;
                 counter.setText(String(position + 1) + ' / ' + String(count));
                 viewport.setAttribute('aria-label', single ? flower ? 'Flower' : 'Note' : 'Open spread');
-            }, !!pageId && direction === -1);
+            }, startOnFlower);
         } else {
             el.createDiv('logbook-shelf').createEl('img', { attr: { src: bookUrl, alt: '' } });
             el.createEl('p', { text: projects.length ? 'Press a flower to start your collection.' : 'Start a project first.' });
@@ -327,6 +366,13 @@ class Logbook extends PrivateModal {
         }, 'mod-cta');
         save.disabled = !note.value.trim();
         note.addEventListener('input', () => { save.disabled = !note.value.trim(); });
+        note.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' || !this.acceptsKey(event) ||
+                event.repeat || event.shiftKey || event.ctrlKey === event.metaKey) return;
+            event.preventDefault();
+            event.stopPropagation();
+            save.click();
+        });
     }
 
     basket(project: ProjectData, flowerId?: string, status = '') {

@@ -1,4 +1,6 @@
-import { Modal, Setting } from './ui';
+import { Modal, Setting, isComposing } from './ui';
+import { EXTRAS } from './extras';
+import { drawControls } from './shortcuts';
 
 // --- The Confirm Delete Modal ---
 
@@ -56,6 +58,7 @@ export class CreateProjectModal extends Modal {
             .addTextArea((text) => {
                 text.onChange((value) => { projectSeed = value; });
                 text.inputEl.addEventListener('keydown', (e: KeyboardEvent) => {
+                    if (e.defaultPrevented || isComposing(e) || e.repeat) return;
                     if (e.key === 'Enter' && !e.shiftKey) { // Allow Shift+Enter for new lines!
                         e.preventDefault();
                         submit();
@@ -79,6 +82,7 @@ export class CreateProjectModal extends Modal {
 /** The keyboard shortcuts, opened with ? or from the pill menu. */
 export class ShortcutsModal extends Modal {
     onOpen() {
+        if (EXTRAS) return drawControls(this);
         const { contentEl } = this;
         this.modalEl.addClass('garden-shortcuts-modal');
         contentEl.createEl('h2', { text: 'Keyboard shortcuts' });

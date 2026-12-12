@@ -3,7 +3,13 @@
  * Only the surface Max's modals use is implemented.
  */
 import './shim';
+import { EXTRAS } from './extras';
 import { setIcon } from './icons';
+
+export function isComposing(event: { isComposing: boolean; keyCode?: number }) {
+    // WebKit can end composition just before sending the final Enter keydown.
+    return event.isComposing || event.keyCode === 229;
+}
 
 /**
  * Obsidian's ItemView gave the garden a `containerEl` and a `contentEl`
@@ -24,9 +30,22 @@ export class Modal {
     containerEl: HTMLElement;
     modalEl: HTMLElement;
     contentEl: HTMLElement;
+    private opener?: HTMLElement;
     private _onKeyDown = (e: KeyboardEvent) => {
+        if (isComposing(e)) return;
+        if (EXTRAS && e.key === 'Tab' && !e.defaultPrevented && this.onTop() && !document.querySelector('.garden-context-menu')) {
+            const stops = Array.from(this.modalEl.querySelectorAll<HTMLElement>(
+                'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]',
+            )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[hidden], [inert]') && el.getClientRects().length);
+            const i = stops.indexOf(document.activeElement as HTMLElement);
+            if (i < 0 || (e.shiftKey ? i === 0 : i === stops.length - 1)) {
+                e.preventDefault();
+                (e.shiftKey ? stops.at(-1) : stops[0])?.focus();
+            }
+            return;
+        }
         // With one modal open over another, Escape closes only the one on top.
-        if (e.key !== 'Escape' || e.defaultPrevented || !this.onTop()) return;
+        if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || !this.onTop()) return;
         e.preventDefault();
         this.close();
     };
@@ -45,19 +64,42 @@ export class Modal {
         this.modalEl = this.containerEl.createDiv('modal cells-garden-modal');
         const closeBtn = this.modalEl.createDiv({ cls: 'modal-close-button', attr: { role: 'button', 'aria-label': 'Close' } });
         closeBtn.addEventListener('click', () => this.close());
+        if (EXTRAS) {
+            this.modalEl.setAttribute('role', 'dialog');
+            this.modalEl.setAttribute('aria-modal', 'true');
+            this.modalEl.tabIndex = -1;
+            closeBtn.tabIndex = 0;
+            closeBtn.onkeydown = e => {
+                if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    this.close();
+                }
+            };
+        }
         this.contentEl = this.modalEl.createDiv('modal-content');
     }
 
     open() {
+        if (EXTRAS && document.activeElement instanceof HTMLElement) this.opener = document.activeElement;
         document.body.appendChild(this.containerEl);
         document.addEventListener('keydown', this._onKeyDown);
         this.onOpen();
+        if (EXTRAS && this.onTop()) {
+            const title = this.contentEl.querySelector('h2')?.textContent;
+            if (title && !this.modalEl.hasAttribute('aria-label')) this.modalEl.setAttribute('aria-label', title);
+            if (!this.modalEl.contains(document.activeElement)) this.modalEl.focus({ preventScroll: true });
+        }
     }
 
     close() {
         if (!this.containerEl.isConnected) return;
+        const restore = EXTRAS && this.onTop() && this.modalEl.contains(document.activeElement);
         document.removeEventListener('keydown', this._onKeyDown);
         this.containerEl.remove();
+        if (restore && this.opener?.isConnected && !this.opener.matches('textarea, input, [contenteditable="true"]')) {
+            this.opener.focus({ preventScroll: true });
+        }
+        this.opener = undefined;
     }
 
     onOpen() {}

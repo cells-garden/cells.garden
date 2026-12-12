@@ -34,7 +34,7 @@ try {
             const projects = ['Picture book', 'Snow'].map((seed, order) => ({
                 id: 'test-' + order, name: seed, seed, order, plantType: 'plant_1', standby: false, hue: 0,
                 description: 'private description', tags: ['private tag'], roots: [], stem: [], flowers: [],
-                minerals: [{ id: 'task-' + order, content: 'Draw an owl', note: 'private metadata', isComplete: false }],
+                minerals: [{ id: 'task-' + order, content: 'Draw Pip the crow', note: 'private metadata', isComplete: false }],
             }));
             await app.replaceGarden({ ...app.toGarden(), projects });
             const { openPip } = await import(core + 'pip.ts');
@@ -55,30 +55,40 @@ try {
         const answer = (reply, actions = []) => route => route.fulfill({ json: { reply, actions } });
         await draft.fill('private draft');
         await click('Ask Pip');
+        await field.fill('Separate message.');
+        await page.keyboard.press('Shift+Enter');
+        assert.equal(await field.inputValue(), 'Separate message.\n');
+        await page.keyboard.press('Backspace');
+        await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+        await field.dispatchEvent('keydown', { key: 'Enter', repeat: true });
+        await page.keyboard.press('Control+Shift+Enter');
+        assert.equal(await draft.inputValue(), 'private draft');
+        await page.keyboard.press('Control+Shift+Enter');
+        assert.equal(await field.inputValue(), 'Separate message.');
         assert.equal(requests.length, 0);
         respond = answer('Start with a sketch.', [{ kind: 'add_task', text: 'Sketch the cover', index: 0 }]);
         await send('Help me get started.');
         await suggestion.waitFor();
         assert.deepEqual(requests[0], { auth: 'Bearer test-token', data: { messages: [{ role: 'user', text: 'Help me get started.' }] } });
-        assert.deepEqual(await tasks(), ['Draw an owl']);
+        assert.deepEqual(await tasks(), ['Draw Pip the crow']);
         await suggestion.click();
         await dialog.getByText('Added the task.', { exact: true }).waitFor();
-        assert.deepEqual(await tasks(), ['Sketch the cover', 'Draw an owl']);
+        assert.deepEqual(await tasks(), ['Sketch the cover', 'Draw Pip the crow']);
         await include.check();
         respond = answer('Ready to finish?', [{ kind: 'complete_task', text: '', index: 2 }]);
         await send('What is next?');
         await suggestion.waitFor();
         assert.equal(requests[1].data.messages.length, 3);
         assert.match(requests[1].data.messages[1].text, /Added the task/);
-        assert.deepEqual(requests[1].data.project, { name: 'Picture book', tasks: ['Sketch the cover', 'Draw an owl'],
+        assert.deepEqual(requests[1].data.project, { name: 'Picture book', tasks: ['Sketch the cover', 'Draw Pip the crow'],
             roots: [], flowers: [], finished: [] });
         assert.doesNotMatch(JSON.stringify(requests), /private/);
         if (process.env.SCREENSHOTS) await page.screenshot({ path: join(process.env.SCREENSHOTS, width + '-pip.png') });
         assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
-        await page.evaluate(() => { window.garden.gardenData[0].minerals[1].content = 'Draw a crow'; });
+        await page.evaluate(() => { window.garden.gardenData[0].minerals[1].content = 'Draw Pip in flight'; });
         await suggestion.click();
         await dialog.getByText(/task or flower changed/).waitFor();
-        assert.deepEqual(await tasks(), ['Sketch the cover', 'Draw a crow']);
+        assert.deepEqual(await tasks(), ['Sketch the cover', 'Draw Pip in flight']);
         await include.uncheck();
         assert.equal(await log.textContent(), '');
         await click('Just listen');
@@ -94,7 +104,7 @@ try {
         await click('Retry');
         await dialog.getByText(/out of credits/).waitFor();
         assert.equal(await field.inputValue(), 'Try this.');
-        assert.deepEqual(await tasks(), ['Sketch the cover', 'Draw a crow']);
+        assert.deepEqual(await tasks(), ['Sketch the cover', 'Draw Pip in flight']);
         respond = answer('<b>Ready.</b>');
         await click('Retry');
         await log.getByText('<b>Ready.</b>', { exact: true }).waitFor();
@@ -104,10 +114,10 @@ try {
         const sent = requests.length;
         await send('Add task Draw a fox');
         await suggestion.waitFor();
-        assert.deepEqual(await tasks(), ['Sketch the cover', 'Draw a crow']);
+        assert.deepEqual(await tasks(), ['Sketch the cover', 'Draw Pip in flight']);
         await suggestion.click();
         await dialog.getByText('Added the task.', { exact: true }).waitFor();
-        assert.deepEqual(await tasks(), ['Draw a fox', 'Sketch the cover', 'Draw a crow']);
+        assert.deepEqual(await tasks(), ['Draw a fox', 'Sketch the cover', 'Draw Pip in flight']);
         assert.equal(requests.length, sent);
         let release;
         const pending = new Promise(resolve => { release = resolve; });
@@ -116,7 +126,12 @@ try {
         await send('Cancel this.');
         await request;
         assert.deepEqual(requests.at(-1).data, { messages: [{ role: 'user', text: 'Cancel this.' }] });
-        await click('Stop');
+        if (width < 500) await click('Stop');
+        else {
+            await page.keyboard.press('Escape');
+            await field.dispatchEvent('keydown', { key: 'Escape', repeat: true });
+            assert.equal(await field.evaluate(el => !el.readOnly && document.activeElement === el), true);
+        }
         release();
         assert.equal(await field.inputValue(), 'Cancel this.');
         await dialog.getByLabel('Journal project').selectOption('test-1');

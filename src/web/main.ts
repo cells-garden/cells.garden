@@ -10,6 +10,7 @@ import { isIos } from '../core/notify-core';
 import { parseRoute } from '../core/routes';
 import { localNavigation, missingPage, profilePage, tutorialPage } from './pages';
 import { hadGardenBefore, showChangelog } from './changelog';
+import { openAppearance, startAppearance } from './appearance';
 
 const host = document.getElementById('app');
 if (!host) throw new Error('cells.garden: #app element missing');
@@ -86,10 +87,11 @@ if (!extensionOAuthHandoff) {
     else if (route.kind === 'user') profilePage(host, route.id);
     else if (route.kind === 'missing') missingPage(host);
     else {
+        startAppearance();
         const returning = hadGardenBefore();
-        void bootGarden(host, { routes: true }).then((app) => {
+        void bootGarden(host, { routes: true, openAppearance }).then((app) => {
             window.garden = app;
-            if (!app.accounts) localNavigation(host);
+            if (!app.accounts) localNavigation(host, openAppearance);
             // After the garden has drawn, so the popup is the only thing moving.
             window.setTimeout(() => showChangelog(returning), 900);
         });

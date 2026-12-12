@@ -159,7 +159,26 @@ button {
     cursor: pointer;
 }
 .profile button:hover { background: var(--background-modifier-hover); }
-.local-navigation { position: absolute; left: 80px; top: calc(16px + env(safe-area-inset-top)); display: flex; gap: 16px; z-index: 50; }
+.local-navigation {
+    position: absolute;
+    inset: calc(16px + env(safe-area-inset-top)) 58px auto 58px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    z-index: 50;
+    pointer-events: none;
+}
+.local-navigation > * { pointer-events: auto; }
+.local-navigation button {
+    font: inherit;
+    border: 0;
+    padding: 0;
+    color: #bad3ac;
+    background: none;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    cursor: pointer;
+}
 
 #garden-intro {
     max-width: 44rem;

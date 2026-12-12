@@ -4,6 +4,18 @@
 
 Close Obsidian and extract the plugin ZIP into `.obsidian/plugins/cells-garden/` inside the vault. The folder should contain `manifest.json`, `main.js` and `styles.css` directly. Keep any existing `data.json` in place when updating. Reopen Obsidian, enable **cells.garden** under **Settings → Community plugins**, and select the sprout.
 
+On iPhone, the vault's hidden `.obsidian` folder may be easier to reach on a computer. If you sync your vault, include the plugin files or copy them onto the phone. Disable the original Garden Cells plugin before using this build.
+
+## Themes and appearance
+
+In Obsidian, open **Settings → Appearance → Themes → Manage** and choose a theme. The board and settings use the vault's interface colors and fonts. If the theme supports [Style Settings](https://community.obsidian.md/plugins/obsidian-style-settings), install that community plugin to adjust its options in Obsidian.
+
+On the web, open the garden menu and select **Appearance**. You can try it before signing in. The default is the familiar dark board. Choose **Merry Christmas** to try [Mack Chirinos' palette](../public/licenses/merry-christmas.txt), or use **Import theme** to open a local `theme.css` from `.obsidian/themes/<theme name>/`. Choose **Add CSS snippet** to layer colors or fonts from `.obsidian/snippets/` on top. Each snippet has its own switch.
+
+The web app reads supported interface colors and font names from theme variables. Use **Style settings** for compatible color controls. Fonts need to be installed on the device. Layout rules, scripts, artwork and embedded or remote files are ignored. The pixel art stays the same.
+
+**Save** keeps the palette and snippets in this browser, separate from your synced garden. **Cancel** or Escape discards the preview. **Restore defaults** switches back to the original board and turns off snippets while keeping your library.
+
 ## First visit
 
 Select the sprout in the ribbon or run **cells.garden: Open garden** from the command palette. On your first visit, choose **Practice**, **Sign in**, or **Start locally**. You can change how you work later.
@@ -17,6 +29,8 @@ Run **cells.garden: Open tutorial garden**. The reading list is a separate pract
 3. Drag a completed task to **Stem** or select **Convert to stem** from its menu.
 4. Add a **Flower** for a result you want to remember. Use **Roots** for the reasons behind your project.
 5. Select **Back to my garden**. Your practice changes stay separate from the garden you use for your work.
+
+To stack pinned notes, drag a tab by its left grip. Line up the left edges and bring it just above or below another note. Release when the tabs line up. Select a title to fold the note, or drag its grip away to separate it. Pinching the garden scales the whole stack.
 
 ## Sync your garden
 

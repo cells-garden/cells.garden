@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { collectChangelog } from './changelog.mjs';
 import { checkPinStacks } from './test-pins.mjs';
+import { checkAppearance } from './test-appearance.mjs';
 import { checkAndRecycleTutorial, TUTORIAL_CELL_COUNT } from './test-tutorial.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -685,12 +686,11 @@ async function routeScenario(browser, errors) {
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.kanban-empty-message');
     assert.equal(await page.locator('.project-column').count(), 0, 'removing the starter stays removed');
-    // Signed out on the web, the pill's menu is the way in and nothing else:
-    // Sign in, the practice garden and the about page.
+    // Appearance and the practice garden work without signing in.
     if (await page.locator('.auth-pill').count()) {
         await page.locator('.auth-pill').click();
         await page.waitForSelector('.garden-context-menu');
-        assert.deepEqual(await pillMenu(page), ['Sign in', 'Tutorial garden', 'About'], 'the signed-out menu on the web');
+        assert.deepEqual(await pillMenu(page), ['Sign in', 'Tutorial garden', 'Appearance', 'About'], 'the signed-out menu on the web');
         await page.click(rowOf('Tutorial garden'));
         await page.waitForURL('**/tutorial');
         await page.waitForSelector('.seed-content');
@@ -1587,7 +1587,7 @@ async function scenario(browser, errors) {
         await page.waitForSelector('.garden-context-menu');
         const tagged = await page.evaluate(() => window.garden.gardenData.some((p) => p.tags?.length));
         const pill = await pillMenu(page);
-        assert.deepEqual(pill, ['Sign in', 'Tutorial garden', 'About', ...(tagged ? ['Tags'] : [])], `the signed-out pill menu: ${JSON.stringify(pill)}`);
+        assert.deepEqual(pill, ['Sign in', 'Tutorial garden', 'Appearance', 'About', ...(tagged ? ['Tags'] : [])], `the signed-out pill menu: ${JSON.stringify(pill)}`);
         await page.keyboard.press('Escape');
     }
     await page.evaluate(() => window.garden.saveGardenData());
@@ -2993,7 +2993,7 @@ async function accountScenario(browser, errors) {
     const signedIn = await pillMenu(page);
     assert.deepEqual(signedIn, [
         '# Gardens [New garden space]', 'My garden ⋯', 'Friends',
-        'My profile', 'Pets', 'Settings', 'Export or import', 'Help', 'Sign out',
+        'My profile', 'Pets', 'Appearance', 'Settings', 'Export or import', 'Help', 'Sign out',
     ], `the signed-in pill menu: ${JSON.stringify(signedIn)}`);
     assert.equal(await page.textContent(`${rowOf('Sign out')} .garden-menu-sub`), 'iver@example.com', 'the account beside Sign out');
     assert(!signedIn.some((row) => ['Tutorial garden', 'Add tutorial plant', 'New garden space'].includes(row)), 'no tutorial or New garden space rows when signed in');
@@ -3049,7 +3049,7 @@ async function accountScenario(browser, errors) {
     await page.waitForSelector(moreFor('Herb spiral'));
     assert.deepEqual(await pillMenu(page), [
         '# Gardens [New garden space]', 'My garden ⋯', 'Herb spiral ⋯', 'Friends',
-        'My profile', 'Pets', 'Settings', 'Export or import', 'Help', 'Sign out',
+        'My profile', 'Pets', 'Appearance', 'Settings', 'Export or import', 'Help', 'Sign out',
     ]);
     await page.click(moreFor('Herb spiral'));
     assert.deepEqual(await actionsOf(page, 'Herb spiral'), {
@@ -3295,6 +3295,12 @@ try {
     await pinPage.goto(BASE, { waitUntil: 'networkidle' });
     await checkPinStacks(pinPage, shot);
     await pins.close();
+    const appearance = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const appearancePage = await appearance.newPage();
+    watchErrors(appearancePage, 'appearance', errors);
+    await appearancePage.goto(BASE, { waitUntil: 'networkidle' });
+    await checkAppearance(appearancePage, shot);
+    await appearance.close();
     await changelogScenario(unmarkedContext, errors);
     await snowScenario(browser, errors);
     if (supabaseUrl()) {

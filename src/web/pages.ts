@@ -140,9 +140,10 @@ export function profilePage(host: HTMLElement, id: string) {
 }
 
 /** Links for builds without the account menu. */
-export function localNavigation(host: HTMLElement) {
+export function localNavigation(host: HTMLElement, openAppearance: () => void) {
     const nav = host.createEl('nav', { cls: 'local-navigation', attr: { 'aria-label': 'Garden navigation' } });
     link(nav, 'Tutorial', '/tutorial');
+    nav.createEl('button', { type: 'button', text: 'Appearance' }).onclick = openAppearance;
     link(nav, 'About', '/about/');
     if (location.pathname === '/') history.replaceState(null, '', gardenPath('local') + location.search + location.hash);
 }

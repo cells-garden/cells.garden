@@ -123,6 +123,8 @@ function notify(host: HTMLElement, text: string) {
 export interface BootOptions extends AuthOptions {
     /** Only the web shell owns the address bar; embedded hosts keep their own URLs. */
     routes?: boolean;
+    /** Web appearance is device-local. Embedded gardens inherit their host's theme. */
+    openAppearance?: () => void;
     /** A desktop host can close its view independently of the rest of the window. */
     embedded?: {
         signal: AbortSignal;
@@ -510,16 +512,17 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         const itemCount = shownItems(app.settings).length;
         const openAbout = () => routes ? location.assign('/about/') : new AboutModal().open();
         const about: MenuItem = { label: 'About', onClick: openAbout };
-        // Signed out on the web, the menu is the way in: the practice garden to
-        // try things in and the page that says what this is, after Sign in
-        // (auth.ts puts it first). The rest of the menu comes with an account.
+        // The practice garden, local appearance and About are available before
+        // sign-in. auth.ts puts Sign in first.
         // Tags stay while the garden has them, so hidden plants can come back.
         // Export or import is among the rest, so the guide and the about page
         // say a backup on the website comes with signing in; a new account
         // starts with this browser's garden (the seed in openGarden above).
+        const appearance = options.openAppearance ? [{ label: 'Appearance', onClick: options.openAppearance }] : [];
         if (!uid && routes) {
             return [
                 { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') },
+                ...appearance,
                 about,
                 ...tagsMenu(app),
             ];
@@ -556,6 +559,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 onClick: () => new PetsModal(app).open(),
             },
             ...tagsMenu(app),
+            ...appearance,
             { label: 'Settings', onClick: () => new SettingsModal(account, app).open() },
             { label: 'Export or import', onClick: () => openGardenFiles(app) },
             helpItem(openAbout),

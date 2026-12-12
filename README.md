@@ -38,6 +38,8 @@ Work locally in the vault or run **Sync garden** from the command palette to sig
 
 Open [cells.garden](https://cells.garden) in your browser, add it to your phone's Home Screen, or use the Chrome extension on a new tab, in the side panel or from its toolbar popup. Sign in with the same account to sync your garden across these places and Obsidian.
 
+Open the garden menu on the web and choose **Appearance** to preview a theme. Choose **Merry Christmas** for a dark green board with serif text, or import an Obsidian `theme.css` and add CSS snippets. **Save** keeps these choices in this browser. [See which theme settings work](docs/obsidian.md#themes-and-appearance).
+
 In Chrome, use **Alt+Shift+G** to open the toolbar. Select a plant, type a task, choose a layer and press **Enter**. Each plant keeps its own unfinished draft on this device. See the [extension guide](ext/README.md) for installation and shortcuts.
 
 Share a whole garden or an individual plant. Assign a cell to someone who shares it; their tiny avatar stays beside the task, and the assignment appears in their notification inbox. Right-click a cell, or press and hold on touch, to find **Assign**.

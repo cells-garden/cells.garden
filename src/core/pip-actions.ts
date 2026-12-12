@@ -123,7 +123,7 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
 
     const plan: Confirmation[] = [];
     const batch = together && actions.length > 1 && actions.every(a => a?.kind === 'add_task');
-    if (batch && (actions.length > 4 || actions.some(a => a.index !== 0 || typeof a.text !== 'string' ||
+    if (batch && (actions.length > 25 || actions.some(a => a.index !== 0 || typeof a.text !== 'string' ||
         !a.text.trim() || a.text.length > 180 || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(a.text)))) return [];
     for (const action of actions) {
         if (!action || typeof action.text !== 'string' || action.text.length > 180 || !Number.isSafeInteger(action.index)) continue;

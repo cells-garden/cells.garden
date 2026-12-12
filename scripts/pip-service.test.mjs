@@ -311,7 +311,7 @@ test('a follow-up keeps the conversation and grounds distinct proposals in the c
     assert.ok(sent.input[2].content[0].text.endsWith(JSON.stringify(shared)));
     assert.equal(sent.input[2].content[1].text, messages[2].text);
     const schema = sent.text.format.schema.properties.actions;
-    assert.equal(schema.maxItems, 4);
+    assert.equal(schema.maxItems, 25);
     for (const { kind } of actions) assert.ok(schema.items.properties.kind.enum.includes(kind));
     assert.equal(sent.tools, undefined);
 });

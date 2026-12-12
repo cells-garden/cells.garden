@@ -84,7 +84,7 @@ function status(outline: Outline) {
 
 function addTasks(lines: string[], outline: Outline): Request {
     const items = lines.map(line => line.trim()).filter(Boolean);
-    if (items.length > 4) return reply('Add up to four tasks at a time.');
+    if (items.length > 25) return reply('Add up to 25 tasks at a time.');
     const seen = new Set([...outline.tasks, ...outline.finished].map(normalized));
     const actions: PipAction[] = [];
     for (const line of items) {
@@ -124,7 +124,12 @@ const commands = [
  * The caller resolves the real row and asks for confirmation before every change. */
 export function localRequest(text: string, outline: Outline, now = new Date()): Request | undefined {
     const [first, ...lines] = text.trim().split(/\r\n?|\n/);
-    if (/^add tasks\s*:$/.test(normalized(first))) return addTasks(lines, outline);
+    const tasks = /^(?:add tasks|tasks|add these tasks|legg til oppgaver|legg til oppgåver)\s*:\s*(.*)$/i.exec(first);
+    if (tasks) {
+        const inline = tasks[1] ? tasks[1].split(/[,;]\s*/).map(s => '- ' + s) : [];
+        return addTasks([...inline, ...lines], outline);
+    }
+    if (lines.length && [first, ...lines].every(s => /^(?:[-*•]|\d+[.)])\s+/.test(s.trim()))) return addTasks([first, ...lines], outline);
     const input = normalized(text);
     const question = input.replace(/\s*[?!.]+$/, '');
     if (/^(?:(?:list|show) (?:my )?(?:open )?tasks|what(?:['’]s| is) left)$/.test(question)) return list(outline, 'tasks');

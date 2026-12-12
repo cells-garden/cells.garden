@@ -100,14 +100,15 @@ export function preloadKnowledge(client: SupabaseClient, userId: string) {
     async function bounded(parent?: AbortSignal) {
         const controller = new AbortController();
         const abort = () => controller.abort();
-        const timer = setTimeout(abort, 5000);
+        const timers = typeof window === 'undefined' ? globalThis : window;
+        const timer = timers.setTimeout(abort, 5000);
         parent?.addEventListener('abort', abort, { once: true });
         try {
             return await load(controller.signal);
         } catch {
             return [];
         } finally {
-            clearTimeout(timer);
+            timers.clearTimeout(timer);
             parent?.removeEventListener('abort', abort);
         }
     }

@@ -84,7 +84,7 @@ test('missing, ambiguous and malformed references get a clarification without an
     }
 });
 
-test('a short task list produces separate confirmations, preserving original spelling and order', () => {
+test('a task list preserves original spelling and order', () => {
     const request = localRequest('Add tasks:\r\n- Study clouds\r\n* Write a title\r\n\r\n• Draw a crow\r\n4. Check Café', book);
     assert.deepEqual(request, {
         actions: ['Study clouds', 'Write a title', 'Draw a crow', 'Check Café'].map(text => ({ kind: 'add_task', text, index: 0 })),
@@ -93,7 +93,7 @@ test('a short task list produces separate confirmations, preserving original spe
 
 test('invalid batches never return a partial set of actions', () => {
     for (const body of [
-        '', '- First\n- Next\n- Third\n- Fourth\n- Fifth', '- First\nOops', '- First\n- ' + 'X'.repeat(181),
+        '', Array.from({ length: 26 }, (_, i) => '- Task ' + i).join('\n'), '- First\nOops', '- First\n- ' + 'X'.repeat(181),
         '- First\n- Hidden\u202Etext', '- First\n- ＦＩＲＳＴ', '- First\n- Paint café', '- First\n- first proof',
     ]) {
         const request = localRequest('add tasks:\n' + body, book);

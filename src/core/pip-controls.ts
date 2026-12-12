@@ -2,12 +2,14 @@ import type { GardenApp } from './app';
 import type { MenuItem } from './menu';
 import { DEFAULT_SETTINGS, type GardenSettings, type ProjectData } from './model';
 import type { PipAction } from './pip-actions';
+import type { GardenCommand } from './pip-operations';
 
 export type PipOption = { label: string; apply: () => string | Promise<string>; opensView?: boolean; swatch?: string[]; items?: string[] };
 export type PipTools = {
     menu: () => Promise<MenuItem[]>;
     newGarden: (user: string, name: string) => Promise<void>;
     gardenName: () => string;
+    manage?: (command: GardenCommand, current: () => boolean) => Promise<string>;
     appearance?: (value: string) => PipOption | undefined;
     openAppearance?: () => void;
 };

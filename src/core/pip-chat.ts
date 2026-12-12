@@ -9,6 +9,7 @@ import { calendarReply, localRequest } from './pip-commands';
 import { controlOption, controlRequest, findPlant, type PipOption } from './pip-controls';
 import { examplePrompts, exampleRequest, nextTitle } from './pip-examples';
 import { acceptFiles, checkFiles, prepareFiles } from './pip-files';
+import { fillPlant, operation, plantOperation, requestList, resolvePlant } from './pip-operations';
 import type { PipSource, PipTurn } from './pip-request';
 import { linkOnly, quickAnswer, webQuery } from './pip-tools';
 import { privateReady } from './private-garden';
@@ -62,7 +63,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     const tray = host.createDiv('pip-files');
     const composer = host.createDiv('pip-chat-input');
     const attach = composer.createEl('button', {
-        type: 'button', text: '+', attr: { 'aria-label': 'Attach files', title: 'Up to 12 files · 40 MB total' },
+        type: 'button', text: '+', attr: { 'aria-label': 'Attach files', title: 'Up to 12 files · 40 megabytes total' },
     });
     attach.hidden = !ask;
     const upload = composer.createEl('input', { type: 'file', attr: { accept: acceptFiles, multiple: '', hidden: '' } });
@@ -245,6 +246,46 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         reset();
     }
 
+    function refreshSelection() {
+        const projects = app.visibleProjects;
+        picker.empty();
+        for (const p of projects) picker.createEl('option', { text: p.seed || p.name, attr: { value: p.id } });
+        picker.hidden = projects.length < 2;
+        const selected = projects.find(p => p.id === project?.id) ?? projects[0];
+        if (selected) select(selected);
+        else {
+            project = identity = undefined;
+            scope.hidden = label.hidden = true;
+            reset();
+        }
+    }
+
+    async function run(plans: Pick<PipOption, 'apply'>[], target?: ProjectData) {
+        applying = true;
+        field.value = '';
+        update();
+        let done = 0;
+        try {
+            if (target && !await visit(target.seed || target.name, target.id)) return false;
+            let result = '';
+            for (const plan of plans) {
+                if (!current()) return false;
+                result = await plan.apply();
+                done++;
+            }
+            if (!current()) return false;
+            if (!liveProject() || picker.options.length !== app.visibleProjects.length) refreshSelection();
+            status.setText(done === 1 ? result : done + ' changes made.');
+            return true;
+        } catch (error) {
+            if (current()) status.setText((done ? done + ' done. ' : '') + (error instanceof Error ? error.message : 'Could not apply that change.'));
+            return false;
+        } finally {
+            applying = false;
+            if (current()) update();
+        }
+    }
+
     function offer(option: PipOption, target?: ProjectData, reply?: PipTurn) {
         const choice = choices.createEl('button', { type: 'button', text: option.label });
         if (option.items) choice.createEl('small', { text: option.items.join('\n') });
@@ -354,7 +395,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     }
 
     function preview(ideas: ProjectIdea[], options: {
-        reply?: PipTurn; direct?: boolean; placeholders?: boolean; sources?: PipSource[];
+        reply?: PipTurn; direct?: boolean; placeholders?: boolean; tall?: boolean; sources?: PipSource[];
     } = {}) {
         const { reply, direct, placeholders, sources } = options;
         const sourceLinks = sources?.length ? [...new Set(sources.map(s => s.url))].join('\n') : undefined;
@@ -403,6 +444,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                     };
                 });
                 const first = batch[0];
+                if (options.tall) fillPlant(app, first);
                 if (!await visit(first.seed, undefined, first.seedImagePath)) return;
                 if (!current() || app.requirePlantSignIn?.()) return;
                 if (!available()) return status.setText('That name is already in use.');
@@ -425,6 +467,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                     const list = details.createEl('ol');
                     for (const step of ideas[0].method) list.createEl('li', { text: step });
                 }
+                return saved;
             } catch {
                 if (current()) status.setText('Check the board before retrying.');
             } finally {
@@ -435,12 +478,29 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             }
         };
         plant.onclick = create;
-        if (direct && (placeholders || ideas[0].minerals || !store.key.includes('/garden/'))) return create();
+        if (direct && (placeholders || options.tall || ideas[0].minerals || !store.key.includes('/garden/'))) return create();
         results.scrollTop = 0;
         update();
     }
 
     async function send(suggested = false) {
+        if (!current() || host.hidden || pending || applying || field.value.length > limit) return;
+        const list = !suggested && !files.length && !linkOnly(field.value) && requestList(field.value);
+        if (!list) return dispatch(suggested, false);
+        let done = 0;
+        for (const command of list) {
+            if (!current() || host.hidden) return;
+            field.value = command;
+            if (!await dispatch(false, true)) {
+                if (current() && done) status.prepend(done + ' of ' + list.length + ' done. ');
+                return;
+            }
+            done++;
+        }
+        if (current()) status.prepend(done + ' done. ');
+    }
+
+    async function dispatch(suggested: boolean, series: boolean) {
         const attached = files.length > 0;
         const text = field.value.trim() || (attached ? 'Summarize the attached files.' : '');
         if (!current() || host.hidden || pending || applying || !text || text.length > limit) return;
@@ -464,6 +524,28 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             return;
         }
         const titles = () => app.gardenData.map(p => p.seed || p.name);
+        const command = !attached && !suggested && operation(text);
+        if (command) {
+            if (app.requirePlantSignIn?.()) return close();
+            try {
+                if (command.kind === 'grow' && (command.create || !target)) {
+                    const title = nextTitle(command.create && command.plant || 'New project', titles());
+                    if (title.length > 80) return status.setText('Use a shorter plant name.');
+                    return preview([{ title }], { direct: true, tall: true });
+                }
+                if (command.kind === 'grow' || command.kind === 'remove') {
+                    const plan = plantOperation(app, command, target);
+                    return run([plan], plan.target);
+                }
+                const manage = app.pipTools?.manage;
+                if (!manage || !app.account) return status.setText('Open a synced garden first.');
+                const plant = command.kind === 'move' && !command.from ? resolvePlant(app.gardenData, command.plant, target) : undefined;
+                if (command.kind === 'move' && plant) command.plant = plant.seed || plant.name;
+                return run([{ apply: () => manage(command, current) }], plant);
+            } catch (e) {
+                return status.setText(e instanceof Error ? e.message : 'Could not apply that change.');
+            }
+        }
         if (typeof example === 'object') {
             if (app.requirePlantSignIn?.()) return close();
             return preview([{ ...example, title: nextTitle(example.title, titles()) }], { direct: true });
@@ -486,6 +568,10 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                 if (app.signInForPip) app.signInForPip();
                 else app.requirePlantSignIn?.();
                 return close();
+            }
+            if (series && controls.length === 1 && controls[0].kind.startsWith('set_')) {
+                const plan = controlOption(app, controls[0], current);
+                if (plan) return run([plan]);
             }
             suggest(target, controls, 'local');
             if (choices.childElementCount || status.textContent) {
@@ -543,6 +629,10 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             if (local.reply) {
                 showReply(local.reply);
                 field.value = '';
+            } else if (!suggested && (series || local.actions.length > 1) && local.actions.every(a => a.kind !== 'press_flower')) {
+                const plans = pipPlan(app, target, local.actions, 'local', true);
+                if (!plans.length) return status.setText(unavailableReason(target, local.actions[0]));
+                return run(plans, target);
             } else {
                 if (suggest(target, local.actions, 'local') !== local.actions.length) {
                     choices.empty();
@@ -610,11 +700,23 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
                     window.clearTimeout(timer);
                     pending = undefined;
                 }
-                await preview(answer.projects.map(p => ({
+                return await preview(answer.projects.map(p => ({
                     title: recipe || page ? nextTitle(p.title.trim(), titles()) : p.title.trim(), task: p.task?.trim(),
                     minerals: p.minerals?.map(step => step.trim()), method: p.method?.map(step => step.trim()),
                 })), { reply, direct: auto, sources: answer.sources });
             } else {
+                const work = live && !attached && !suggested && (series || answer.actions.length > 1)
+                    && /^(?:please )?(?:add|create|make|plan|organize|complete|highlight|prioritize|set|legg til|lag|planlegg|fullfør)\b/i.test(text)
+                    && answer.actions.every(a => ['add_task', 'add_root', 'add_flower', 'complete_task', 'prioritize_task',
+                        'highlight_task', 'reopen_task', 'rename_task', 'add_tag', 'set_description'].includes(a?.kind));
+                if (live && work) {
+                    const plans = pipPlan(app, live, answer.actions, shared, true);
+                    if (plans.length && (plans[0].items?.length ?? plans.length) === answer.actions.length) {
+                        window.clearTimeout(timer);
+                        pending = undefined;
+                        return await run(plans, live);
+                    }
+                }
                 const idea = answer.actions.find(a => a?.kind === 'create_project' && a.index === 0 && typeof a.text === 'string');
                 if (idea && idea.text.trim() && idea.text.length <= 80 && !/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(idea.text)) {
                     return preview([{ title: idea.text.trim(), task: '' }], { reply, placeholders: true });

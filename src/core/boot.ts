@@ -546,6 +546,14 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         const space = await createSpace(supabase, uid, name);
         if (uid === currentUser) await openGarden(uid, space);
     };
+    const updateGardenLabel = (uid: string, id: string, name: string) => {
+        if (currentUser !== uid || (shared?.id ?? ownId) !== id) return;
+        if (shared) {
+            shared = { ...shared, name };
+            writeJson(activeKey(uid), shared);
+        }
+        pill.setLabel(name);
+    };
     const accountMenu = async (): Promise<MenuItem[]> => {
         const uid = currentUser;
         const itemCount = shownItems(app.settings).length;
@@ -624,14 +632,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         if (own && currentUser === uid) ownId = own.id;
 
         /** A garden was renamed: when it is the one on screen, the pill (and the remembered garden) say so. */
-        const renamed = (id: string, name: string) => {
-            if (currentUser !== uid || (shared?.id ?? ownId) !== id) return;
-            if (shared) {
-                shared = { ...shared, name };
-                writeJson(activeKey(uid), shared);
-            }
-            pill.setLabel(name);
-        };
+        const renamed = (id: string, name: string) => updateGardenLabel(uid, id, name);
         // The garden on screen may have been renamed elsewhere since it opened.
         const onScreen = shared ? [...spaces, ...gardens].find(g => g.id === shared?.id) : own;
         if (onScreen) renamed(onScreen.id, onScreen.name);
@@ -759,6 +760,19 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     if (EXTRAS && routes) app.pipTools = {
         menu: accountMenu,
         newGarden,
+        async manage(command, current) {
+            const uid = currentUser;
+            if (!uid || !(app.store instanceof SupabaseStore)) throw new Error('Sign in to manage gardens.');
+            const store = app.store;
+            if (!await openGardenRow(uid) && !shared) await app.saveGardenData();
+            const active = await openGardenRow(uid);
+            if (!active || !current()) throw new Error('Open a synced garden first.');
+            const { manageGarden } = await import('./pip-gardens');
+            return manageGarden(supabase, app, command, {
+                uid, active, current, renamed: (id, name) => updateGardenLabel(uid, id, name),
+                leave: () => openGarden(uid, null), refresh: () => store.refresh(),
+            });
+        },
         gardenName: () => shared?.name ?? (currentUser && pill.el.querySelector('.auth-pill-label')?.textContent || 'My garden'),
         appearance: options.appearanceAction,
         openAppearance: options.openAppearance,

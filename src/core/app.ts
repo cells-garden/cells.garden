@@ -186,12 +186,16 @@ export class GardenApp {
     }
 
     async pressProject(project: ProjectData, at: string) {
-        const index = this.gardenData.indexOf(project);
-        if (index < 0) return false;
-        this.pressedProjects = { ...this.pressedProjects, [project.id]: at };
-        this.gardenData.splice(index, 1);
-        this.view?.removePressedPlant(project.id);
-        if (this.focusId === project.id) this.setFocus();
+        return this.removeProjects([project], at);
+    }
+
+    async removeProjects(projects: ProjectData[], at: string) {
+        if (!projects.length || !projects.every(p => this.gardenData.includes(p))) return false;
+        const ids = new Set(projects.map(p => p.id));
+        this.pressedProjects = { ...this.pressedProjects, ...Object.fromEntries([...ids].map(id => [id, at])) };
+        this.gardenData = this.gardenData.filter(p => !ids.has(p.id));
+        for (const id of ids) this.view?.removePressedPlant(id);
+        if (this.focusId && ids.has(this.focusId)) this.setFocus();
         this.onGardenApplied?.();
         this.view?.scheduleRender();
         return this.saveGardenData();

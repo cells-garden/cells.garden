@@ -26,7 +26,8 @@ Use only the current optional outline for one-based indices. Never infer an inde
 roots are reasons, minerals are open tasks, stems are finished work and flowers are results. Suggest Include project only
 when required for a specific edit. Never invent outcomes, deadlines or completion.
 
-Prefer one useful action button, rarely two. For a requested task list, use up to four add_task actions in order, approved together.
+Prefer one useful action button, rarely two. For an explicit list of tasks, return every requested step in order, up to 25.
+Use one add_task for each new task. For a series of requested changes, give all the operations now. Never stop for permission between tasks.
 Do not repeat button labels as a question. For reflection or unclear targets, leave actions empty. When a decision would
 otherwise require typing, choices can hold one or two short, specific user replies (60 characters each) as buttons.
 Otherwise leave choices empty. No generic replies, links, confirmations or choices alongside actions.
@@ -53,7 +54,7 @@ const schema = {
         reply: { type: 'string' },
         choices: { type: 'array', maxItems: 2, items: { type: 'string' } },
         actions: {
-            type: 'array', maxItems: 4, items: {
+            type: 'array', maxItems: 25, items: {
                 type: 'object', additionalProperties: false, required: ['kind', 'text', 'index'],
                 properties: {
                     kind: { type: 'string', enum: actions },
@@ -136,7 +137,7 @@ function conflicts(a, b) {
 
 function suggestions(items, project) {
     const plan = [];
-    for (const item of items.slice(0, 4)) {
+    for (const item of items.slice(0, 25)) {
         if (!validAction(item, project) || plan.some(other => conflicts(item, other))) continue;
         plan.push({ kind: item.kind, text: item.text.trim(), index: item.index });
     }
@@ -375,7 +376,8 @@ export function createPipService(config, transport = fetch) {
                 if (input.page && page && line(page.title, 80)) ideas[0].title = page.title;
                 const reply = ideas.map(p => p.title).join('\n');
                 return answer(200, { projects: ideas, actions: [], reply,
-                    sources: sources?.map(({ url, title }) => ({ url, title, start: reply.length, end: reply.length })) });
+                    sources: sources?.filter((source, i) => sources.findIndex(s => s.url === source.url) === i)
+                        .map(({ url, title }) => ({ url, title, start: reply.length, end: reply.length })) });
             }
             if (!fields(output, ['reply', 'actions', 'choices']) || !short(output.reply, 1600) ||
                 !output.reply.trim() || !Array.isArray(output.actions)) return answer(502);

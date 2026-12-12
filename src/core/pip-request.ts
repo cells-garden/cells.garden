@@ -85,7 +85,7 @@ export function pipRequest(client: SupabaseClient, userId: string, search?: (tex
             ? value.choices.filter((s): s is string => typeof s === 'string' && !!s.trim() && s.length <= 60 &&
                 !/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(s)).slice(0, 2) : [];
         return {
-            reply: value.reply, actions: value.actions.slice(0, 4) as PipAction[], choices,
+            reply: value.reply, actions: value.actions.slice(0, 25) as PipAction[], choices,
             ...(input.projectCount && 'projects' in value ? { projects: value.projects as ProjectIdea[] } : {}),
         };
     };

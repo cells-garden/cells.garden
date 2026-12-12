@@ -1339,10 +1339,11 @@ export class GardenView extends View {
         for (let i = 0; i < count; i++) {
             const el = parent.createDiv("garden-firefly");
 
-            const cx = Math.random() * width;
+            const fixed = this.motionPreference.matches;
+            const cx = (fixed ? (i + 1) * 0.618034 % 1 : Math.random()) * width;
             const minStartY = Math.max(10, skyHeight - 100);
             const maxStartY = skyHeight - 10;
-            const cy = minStartY + (Math.random() * (maxStartY - minStartY));
+            const cy = minStartY + (fixed ? (i + 1) * 0.414214 % 1 : Math.random()) * (maxStartY - minStartY);
 
             // Drift speed reduced to 1/4 (very slow meandering)
             const vx = (Math.random() - 0.5) * 0.2; 

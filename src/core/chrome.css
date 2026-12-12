@@ -141,13 +141,47 @@
 }
 .garden-board-toggle:hover { opacity: 1; }
 
-/* The worm's drawing toolbar takes this corner (garden.ts, attachDrawingMode):
-   while drawing, the corner buttons step aside and its ✕ is the way out. */
-:root[data-drawing] .garden-board-toggle,
-:root[data-drawing] .garden-bell-toggle,
-:root[data-drawing] .garden-pan-toggle {
+:root[data-drawing]:not(:has(.drawing-toolbar.is-docked)) :is(.garden-board-toggle, .garden-bell-toggle, .garden-pan-toggle) {
     display: none;
 }
+:is(.auth-pill, .garden-files-button):has(+ .drawing-toolbar.is-docked) { visibility: hidden; }
+.drawing-toolbar.is-docked {
+    position: fixed;
+    top: calc(var(--corner-gap) + env(safe-area-inset-top, 0px));
+    left: calc(var(--corner-gap) + env(safe-area-inset-left, 0px));
+    right: auto;
+    z-index: 50;
+    width: var(--frame-width);
+    height: var(--frame-height);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 999px;
+    padding: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--background-primary) 80%, transparent);
+    backdrop-filter: blur(6px);
+}
+.drawing-toolbar.is-docked .drawing-toolbar-row {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+}
+.drawing-toolbar.is-docked .drawing-toolbar-btn {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    border-radius: 0;
+    color: var(--text-normal);
+}
+.drawing-toolbar.is-docked .drawing-toolbar-btn.is-active {
+    background: color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+    color: var(--interactive-accent);
+}
+.drawing-toolbar.is-docked .drawing-toolbar-btn:focus-visible { outline-offset: -3px; }
 
 /* --- The notification bell (notify-panel.ts), left of the board toggle --- */
 .garden-bell-toggle {

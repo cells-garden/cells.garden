@@ -1801,12 +1801,6 @@ export class GardenView extends View {
         this.attachDrawingMode();
     }
 
-    /**
-     * Drawing mode on the viewport there is now. A render builds a new one, so
-     * it gets the toolbar and the pen again, with the tool in hand kept. The
-     * board's toggle sits where the toolbar does: while drawing it steps aside
-     * (chrome.css), and the toolbar's ✕ is the way out.
-     */
     private attachDrawingMode() {
         this.containerEl.ownerDocument.documentElement.dataset.drawing = 'on';
         this.showDrawingToolbar();
@@ -1927,6 +1921,14 @@ export class GardenView extends View {
 
         const toolbar = viewport.createDiv('drawing-toolbar');
         this.drawingToolbarEl = toolbar;
+        const frame = canvasGestures && viewport.ownerDocument.querySelector<HTMLElement>('.auth-pill, .garden-files-button');
+        if (frame && frame.offsetWidth) {
+            toolbar.addClass('is-docked');
+            toolbar.setCssProps({ '--frame-width': frame.offsetWidth + 'px', '--frame-height': frame.offsetHeight + 'px' });
+            toolbar.setAttribute('role', 'group');
+            toolbar.setAttribute('aria-label', 'Drawing tools');
+            frame.after(toolbar);
+        }
         const row = toolbar.createDiv('drawing-toolbar-row');
 
         const tools: { glyph: string; label: string; onClick: () => void }[] = [
@@ -1938,7 +1940,7 @@ export class GardenView extends View {
         for (const tool of tools) {
             const btn = row.createEl('button', {
                 cls: 'drawing-toolbar-btn', text: tool.glyph,
-                attr: { type: 'button', 'aria-label': tool.label },
+                attr: { type: 'button', 'aria-label': tool.label, title: tool.label },
             });
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -1948,7 +1950,7 @@ export class GardenView extends View {
             btn.addEventListener('mouseleave', () => this.setToolbarLabel());
         }
 
-        toolbar.createDiv({ cls: 'drawing-toolbar-label', text: 'Drawing mode' });
+        if (!frame) toolbar.createDiv({ cls: 'drawing-toolbar-label', text: 'Drawing mode' });
         this.updateToolbarUI();
     }
 
@@ -1971,6 +1973,8 @@ export class GardenView extends View {
         const btns = this.drawingToolbarEl?.querySelectorAll('.drawing-toolbar-btn');
         btns?.[0]?.toggleClass('is-active', !this.selectedToolEraser);
         btns?.[1]?.toggleClass('is-active', this.selectedToolEraser);
+        btns?.[0]?.setAttribute('aria-pressed', String(!this.selectedToolEraser));
+        btns?.[1]?.setAttribute('aria-pressed', String(this.selectedToolEraser));
         this.setToolbarLabel();
         this.viewport?.toggleClass('is-erasing', this.selectedToolEraser);
     }

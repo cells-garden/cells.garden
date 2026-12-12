@@ -24,6 +24,10 @@ dialog.garden-tour {
 body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
 .tour-panel {
     --pixel: clamp(1.36px, 100dvh / 550, 4px);
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+    box-sizing: border-box;
     padding-bottom: max(18px, env(safe-area-inset-bottom));
 }
 .tour-stage {
@@ -35,7 +39,7 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
     user-select: none;
 }
 .is-login .tour-stage {
-    height: clamp(132px, 100dvh - 440px, 43dvh);
+    height: clamp(132px, 100dvh - 386px, 43dvh);
     margin-bottom: clamp(16px, 4dvh, 48px);
 }
 .tour-stage::before {
@@ -74,42 +78,43 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
 }
 .is-login .tour-pip { right: calc(50% - var(--pixel) * 10); }
 .tour-plant { position: absolute; left: 50%; bottom: 0; }
-.tour-plant::before {
-    content: '';
-    position: absolute;
-    width: calc(var(--pixel) * 100);
-    height: calc(var(--pixel) * 37);
-    left: calc(var(--pixel) * -50);
-    background: radial-gradient(ellipse at 50% 25%, #b6dcd08a, transparent 66%);
-}
 .tour-layer img {
+    position: absolute;
     left: 0;
     width: calc(35 * var(--pixel));
     transform: translateX(-50%) scaleX(var(--side));
     opacity: 0;
+}
+.tour-roots img, .tour-minerals img, .tour-seed img {
+    filter: brightness(1.8) drop-shadow(0 1px #739184);
 }
 .tour-layer.is-grown img {
     opacity: 1;
     transition: opacity .22s ease var(--delay);
 }
 .tour-content {
-    width: min(420px, 100% - 32px);
-    margin: auto;
+    display: flex;
+    flex-direction: column;
+    width: min(390px, 100% - 48px);
+    flex: 1;
+    margin: 0 auto;
     text-wrap: balance;
 }
 .tour-content button { cursor: pointer; }
 .tour-content :is(button, input):focus-visible { outline: 2px solid var(--tour-paper); outline-offset: 3px; }
+.tour-copy { margin: auto 0; }
 .tour-copy h1, .tour-auth h2 {
-    font: 600 clamp(23px, min(4dvh, 7.5vw), 32px)/1.15 var(--tour-font);
+    font: 550 clamp(27px, min(4.4dvh, 8vw), 35px)/1.12 var(--tour-font);
+    outline: none;
     margin: 0;
 }
-.tour-copy p { margin: 10px auto 16px; max-width: 37ch; min-height: 3em; color: #d3dddb; }
+.tour-copy p { margin: 12px auto 0; max-width: 34ch; color: #c2cfd3; line-height: 1.55; }
 .tour-counter {
     display: block;
     font-size: 13px;
     color: var(--tour-paper);
     font-variant-numeric: tabular-nums;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
 }
 .tour-counter:empty { display: none; }
 .tour-sample:not([hidden]) {
@@ -117,54 +122,58 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
     align-items: center;
     justify-content: center;
     gap: 9px;
-    padding: 9px 18px;
-    border: 1px solid #ffffff2e;
-    border-radius: 6px;
-    background: #1e1e1e;
+    margin-top: 16px;
     font-size: 15px;
+    color: var(--tour-paper);
 }
-.tour-sample .zone-icon { color: var(--tour-paper); }
+.tour-sample .zone-icon { color: currentColor; }
 .tour-controls {
-    margin: clamp(18px, 3dvh, 36px) auto 0;
+    margin-top: clamp(20px, 4dvh, 42px);
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    gap: 8px;
+    grid-template-columns: 1fr 1.6fr 1fr;
     align-items: center;
-    max-width: 348px;
+    padding-bottom: 6px;
 }
+.is-intro .tour-controls { grid-template-columns: 1fr; }
 .tour-controls button, .tour-nav button, .tour-close {
     border: none;
-    border-radius: 12px;
-    min-height: 46px;
+    border-radius: 13px;
+    min-height: 44px;
     background: transparent;
-    font: 500 14px/1.3 var(--font-ui);
-    color: #dae4e1;
+    font: 500 15px/1.3 var(--font-ui);
+    color: #d3dddb;
+    padding: 0 4px;
 }
-.tour-controls button:disabled { visibility: hidden; }
+.tour-controls button:disabled { display: none; }
 .tour-controls button:hover, .tour-close:hover { background: #ffffff0c; }
 .tour-controls .tour-next, .tour-auth button.mod-cta {
     border: none;
     background: var(--tour-paper);
     color: var(--tour-ink);
-    font: 600 16px/1.2 var(--font-ui);
-    min-width: clamp(126px, 38vw, 164px);
-    min-height: 46px;
-    border-radius: 12px;
+    font: 650 16px/1.2 var(--font-ui);
+    min-height: 50px;
+    border-radius: 13px;
+    box-shadow: 0 3px 0 #73ab99;
 }
+.tour-controls .tour-next::after { content: ' →'; margin-left: 5px; }
 .tour-controls .tour-next:hover, .tour-auth button.mod-cta:hover { background: #cbe8dc; }
-.tour-nav:not([hidden]) { display: flex; justify-content: center; }
-.tour-nav button { width: 44px; padding: 0 3px; }
+.tour-controls .tour-next:active, .tour-auth button.mod-cta:active { box-shadow: none; translate: 0 2px; }
+.tour-controls:has(button:last-child[hidden]) .tour-next { grid-column: span 2; }
+.tour-nav:not([hidden]) { display: flex; justify-content: center; order: -1; }
+.tour-nav button { width: 38px; padding: 0 3px; }
 .tour-nav button::after {
     display: block;
     content: '';
     height: 4px;
-    background: #ffffff42;
+    background: #ffffff32;
     border-radius: 2px;
 }
 .tour-nav button:hover::after, .tour-nav button[aria-current=true]::after { background: var(--tour-paper); }
-.tour-auth { max-width: 336px; margin: auto; }
-.tour-auth h2 { margin-bottom: 20px; font-size: clamp(22px, 3dvh, 28px); }
-.tour-auth .auth-google { min-height: 46px; border: none; font-size: 15px; border-radius: 12px; }
-.tour-auth .auth-or { margin: 13px 0 8px; font-size: 13px; }
+.tour-auth { width: 100%; max-width: 350px; margin: auto; color: inherit; }
+.tour-auth h2 { margin-bottom: 18px; font-size: 24px; }
+.tour-auth .auth-google { min-height: 48px; border: none; font-size: 15px; border-radius: 13px; }
+.tour-auth .auth-or { margin: 16px 0 9px; font-size: 13px; color: #aabcc5; }
 .tour-auth .auth-status:empty, .tour-auth .setting-item-info:has(.setting-item-name:empty) { display: none; }
 .tour-auth .auth-status { color: #ffdfb5; font-size: 14px; }
 .tour-auth .setting-item { border: none; padding: 5px 0; text-align: left; }
@@ -176,31 +185,31 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
     min-width: 0;
     min-height: 44px;
     background: #121718;
-    color: inherit;
-    border-radius: 9px;
+    color: #f9f6ec;
+    border-radius: 10px;
     font: inherit;
     padding: 8px 12px;
 }
-.tour-auth .setting-item-control button { flex: 1; min-width: 0; min-height: 46px; margin-top: 6px; }
-.tour-auth .auth-link { font-size: 14px; min-height: 44px; color: #d3dddb; }
+.tour-auth .setting-item-control button { flex: 1; min-width: 0; min-height: 46px; margin-top: 8px; }
+.tour-auth .auth-link { font-size: 14px; min-height: 46px; color: #d3dddb; }
 .tour-close { padding: 0 18px; }
 @media (max-height: 665px) {
     .tour-panel { padding-bottom: env(safe-area-inset-bottom); }
-    .tour-stage { height: max(148px, min(37dvh, 100dvh - 276px - var(--pixel) * 28 - env(safe-area-inset-bottom))); }
+    .tour-stage { height: max(144px, 100dvh - 332px); margin-bottom: 40px; }
     .tour-brand { top: max(6%, env(safe-area-inset-top)); }
-    .tour-copy p { margin: 6px auto 10px; font-size: 15px; }
+    .tour-copy p { margin-top: 6px; font-size: 15px; }
     .tour-controls { margin-top: 12px; }
-    .is-login .tour-stage { height: max(105px, 100dvh - 408px); margin-bottom: 14px; }
+    .is-login .tour-stage { height: max(105px, 100dvh - 350px); margin-bottom: 14px; }
     .tour-auth h2 { margin-bottom: 12px; }
 }
-@media (max-height: 480px) and (min-width: 620px) {
-    .tour-panel { display: flex; align-items: center; min-height: 100%; }
-    .tour-stage, .is-login .tour-stage { flex: 1; margin: 0; height: 55dvh; align-self: start; }
-    .tour-content { width: 54%; max-width: 440px; padding: 12px 18px; }
+@media (max-height: 480px) and (min-width: 600px) {
+    .tour-panel { flex-direction: row; align-items: center; }
+    .tour-stage, .is-login .tour-stage { flex: 1; margin: 0; height: 68dvh; align-self: start; }
+    .tour-content { flex: none; width: 49%; max-width: 440px; padding: 12px 20px; box-sizing: border-box; }
     .tour-auth h2 { font-size: 20px; }
     .tour-auth .auth-or { margin: 5px 0 0; }
     .tour-auth .setting-item { padding: 3px 0; }
-    .tour-controls { margin-top: 10px; }
+    .tour-controls { margin-top: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .garden-tour * { transition: none !important; animation: none !important; }

@@ -12,11 +12,11 @@ import './tour.css';
 export const tourPending = 'cells.garden/tour-pending';
 
 const parts = [
-    ['seed', 'Seed', 'The seed is the name of your project.'],
-    ['roots', 'Roots', 'Roots hold the reasons this project matters to you.'],
-    ['minerals', 'Minerals', 'Minerals are tasks and ideas you want to work on.'],
-    ['stem', 'Stem', 'Each task you finish and move to the stem makes your plant taller.'],
-    ['flowers', 'Flowers', 'Flowers mark the moments you want to celebrate, big or small.'],
+    ['seed', 'Seed', 'The seed gives your project a name.'],
+    ['roots', 'Roots', 'Roots hold the reasons you started.'],
+    ['minerals', 'Minerals', 'Minerals are ideas and tasks waiting in the soil.'],
+    ['stem', 'Stem', 'Each task you finish adds a new section to the stem.'],
+    ['flowers', 'Flowers', 'Flowers mark the results you want to remember.'],
 ] as const;
 
 export function openTour(app: GardenApp, client: SupabaseClient | null, firstVisit = false) {
@@ -49,13 +49,13 @@ export function openTour(app: GardenApp, client: SupabaseClient | null, firstVis
             if (firstVisit) local.set(tourPending, '1');
             const form = content.createDiv('modal-content tour-auth');
             const signIn = new SignInForm(form, client, {
-                note: 'Sign in to your garden',
+                hideHeading: true,
                 redirectTo: location.origin + '/?tour',
             }, () => {
                 if (form.isConnected) signIn.showPasswordStep();
             });
             signIn.showPasswordStep(false);
-            form.querySelector<HTMLButtonElement>('.auth-google')?.focus({ preventScroll: true });
+            dialog.focus({ preventScroll: true });
             if (!firstVisit) content.createEl('button', { cls: 'tour-close', type: 'button', text: 'Close' }).onclick = close;
             return;
         }
@@ -75,7 +75,7 @@ function plantGuide(app: GardenApp, dialog: HTMLDialogElement, stage: HTMLElemen
     const art = tutorialPlant('tour');
     const plant = stage.createDiv('tour-plant');
     const layers = parts.map(([part]) => {
-        const layer = plant.createDiv('tour-layer');
+        const layer = plant.createDiv('tour-layer tour-' + part);
         const above = part === 'stem' || part === 'flowers';
         const start = part === 'seed' || part === 'stem' ? 0 : part === 'flowers' ? 3 : 1;
         const items = part === 'seed' ? [art.seedImagePath] : art[part].slice(0, 3).map(cell => cell.imagePath);
@@ -93,7 +93,7 @@ function plantGuide(app: GardenApp, dialog: HTMLDialogElement, stage: HTMLElemen
     });
     const copy = content.createDiv({ cls: 'tour-copy', attr: { 'aria-live': 'polite', 'aria-atomic': 'true' } });
     const counter = copy.createSpan('tour-counter');
-    const title = copy.createEl('h1');
+    const title = copy.createEl('h1', { attr: { tabindex: '-1' } });
     const body = copy.createEl('p');
     const sample = copy.createDiv('tour-sample');
     const controls = content.createDiv('tour-controls');
@@ -112,6 +112,7 @@ function plantGuide(app: GardenApp, dialog: HTMLDialogElement, stage: HTMLElemen
         if (index < first) return;
         if (index >= parts.length) return close();
         step = index;
+        content.toggleClass('is-intro', index < 0);
         layers.forEach((layer, i) => layer.toggleClass('is-grown', i <= index || index < 0));
         steps.forEach((button, i) => button.setAttribute('aria-current', String(i === index)));
         nav.hidden = index < 0;
@@ -121,8 +122,8 @@ function plantGuide(app: GardenApp, dialog: HTMLDialogElement, stage: HTMLElemen
         sample.hidden = index < 0 || !signedIn;
         counter.setText(index < 0 ? '' : (index + 1) + ' of ' + parts.length);
         if (index < 0) {
-            title.setText('One plant, one project');
-            body.setText('This plant is a picture book in the making. Explore its five parts.');
+            title.setText('How plants grow');
+            body.setText('Every project is a plant. See how a picture book grows from a seed to a flower.');
         } else {
             const [part, heading, description] = parts[index];
             title.setText(heading);
@@ -133,13 +134,18 @@ function plantGuide(app: GardenApp, dialog: HTMLDialogElement, stage: HTMLElemen
             }
         }
         next.setText(index < 0 ? 'Try example' : index === parts.length - 1 ? 'Open garden' : 'Next');
-        next.focus({ preventScroll: true });
+        next.setAttribute('aria-label', next.textContent ?? 'Next');
+        title.focus({ preventScroll: true });
     }
     back.onclick = () => show(step - 1);
     next.onclick = () => show(step + 1);
     skip.onclick = close;
     dialog.onkeydown = e => {
         if (e.ctrlKey || e.metaKey || e.shiftKey || !reflectionKey(e, dialog)) return;
+        if (e.key === 'Enter' && e.target === title && !e.repeat) {
+            e.preventDefault();
+            return show(step + 1);
+        }
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
         show(step + (e.key === 'ArrowLeft' ? -1 : 1));

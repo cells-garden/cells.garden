@@ -34,6 +34,7 @@ export interface AuthOptions {
     onClient?: (client: SupabaseClient) => void;
     /** One extra line under the heading, e.g. why sign-in is being asked for. */
     note?: string;
+    hideHeading?: boolean;
 }
 
 /** The typed address trimmed, or null after saying on `status` that it is not one. */
@@ -102,7 +103,7 @@ export class SignInForm {
         contentEl.empty();
         const note = this.options.note;
         if (note?.startsWith('Sign in to ')) contentEl.createEl('h2', { cls: 'auth-note', text: note });
-        else {
+        else if (!this.options.hideHeading) {
             contentEl.createEl('h2', { text: 'Sign in' });
             if (note) contentEl.createEl('p', { cls: 'auth-note', text: note });
         }

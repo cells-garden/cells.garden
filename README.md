@@ -42,6 +42,12 @@ Share a whole garden or an individual plant. Assign a cell to someone who shares
 
 Optional phone notifications can alert you when someone assigns you a cell. On iPhone and iPad, use iOS 16.4 or later, add the website to the Home Screen and open it from there. In the web app, open **Settings → Notifications → Turn on**. Tapping a notification takes you to the cell. Obsidian and the extension have the in-app inbox; phone alerts are enabled separately in the web app.
 
+## Grow a garden in Notion
+
+The [Notion block](notion/README.md) connects a database title and a Done checkbox. Open a row by clicking its plant part. Completing a task in the list updates the checkbox and grows the stem. The block keeps its data in Notion.
+
+To copy tasks into an existing cells.garden project, use the [file connector](notion/README.md#file-import), then choose **Export or import → Files…**. Review the counts before importing. A refresh keeps local edits and tasks missing from the new list.
+
 ## Your work stays yours
 
 Use **Export or import** in the garden menu to download a backup or bring a garden back. Markdown export gives you one file per plant.

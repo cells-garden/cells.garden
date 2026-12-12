@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>cells.garden</title>
+</head>
+<body>
+    <main id="root">
+        <div class="garden-scene" aria-label="Task garden" role="region" hidden></div>
+        <section class="task-panel" aria-labelledby="task-source">
+            <header>
+                <h1 id="task-source">Tasks</h1>
+                <span id="task-count" role="status"></span>
+            </header>
+            <p id="task-status" role="status">Connecting to Notion…</p>
+            <p id="task-error" role="alert"></p>
+            <ul id="task-list" aria-labelledby="task-source"></ul>
+            <button type="button" id="task-more" hidden>Show more tasks</button>
+        </section>
+    </main>
+    <script type="module" src="./src/index.ts"></script>
+</body>
+</html>

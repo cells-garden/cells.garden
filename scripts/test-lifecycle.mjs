@@ -10,7 +10,7 @@ const server = await createServer({
     configFile: false,
     envFile: false,
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { entries: ['src/core/app.ts'] },
+    optimizeDeps: { entries: ['src/core/app.ts', 'src/core/transfer.ts'] },
 });
 let browser;
 try {
@@ -246,6 +246,28 @@ try {
         await restored.unmount();
         await expectActivity(false, 'Unmounted scene kept running');
     });
+    // The same picker is used by Obsidian, Chrome and the signed-in web app.
+    await page.evaluate(async () => {
+        const { GardenApp } = await import('/src/core/app.ts');
+        const { LocalStore } = await import('/src/core/store.ts');
+        const { openGardenFiles } = await import('/src/core/transfer.ts');
+        const app = new GardenApp(new LocalStore('notion-import-test'));
+        openGardenFiles(app);
+    });
+    const fixture = fileURLToPath(new URL('../notion/fixtures/tasks.notion.json', import.meta.url));
+    const input = page.locator('.garden-file-input').first();
+    await input.setInputFiles(fixture);
+    await page.getByText('Herbs · 4 Notion tasks').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('notion-import-test')), null);
+    await page.getByRole('button', { name: 'Import Notion tasks' }).click();
+    await page.getByText('Added 4 and updated 0.').waitFor();
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('notion-import-test')));
+    assert.equal(stored.projects.length, 1);
+    assert.equal(stored.projects[0].minerals[0].content, 'Gather soil, mulch and pots');
+    await input.setInputFiles([]);
+    await input.setInputFiles(fixture);
+    await page.getByText('No changes to import.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Import Notion tasks' }).count(), 0);
     assert.deepEqual(errors, []);
     console.log('Garden lifecycle passed: save batching, offline recovery, teardown, scene activity, trails and camera.');
 } finally {

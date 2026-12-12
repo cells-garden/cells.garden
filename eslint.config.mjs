@@ -12,7 +12,7 @@ export default defineConfig([
         // The review reports this one as a warning; it misreads assertions that steer a generic call.
         rules: {
             '@typescript-eslint/no-unnecessary-type-assertion': 'warn',
-            'obsidianmd/ui/sentence-case': ['warn', { brands: ['Obsidian', 'Markdown', 'Google', 'GitHub', 'Chrome', 'Max’s Garden Cells', 'Apache-2.0'] }],
+            'obsidianmd/ui/sentence-case': ['warn', { brands: ['Obsidian', 'Markdown', 'Google', 'GitHub', 'Chrome', 'Notion', 'Max’s Garden Cells', 'Apache-2.0'] }],
         },
     },
     { files: ['ext/**'], languageOptions: { globals: { chrome: 'readonly' } } },

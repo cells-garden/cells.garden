@@ -1,0 +1,112 @@
+body {
+    margin: 0;
+    color: var(--content-primary);
+    background-color: var(--bg-base);
+    font: 14px/1.45 system-ui, sans-serif;
+}
+
+.garden-scene {
+    position: relative;
+    height: 320px;
+    overflow: hidden;
+}
+
+.task-panel {
+    padding: var(--spacing-8, 8px);
+    overflow-wrap: anywhere;
+}
+
+.task-panel header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 4px 0;
+}
+
+.task-panel h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.task-panel p {
+    margin: 4px 0 8px;
+}
+
+.task-panel p:empty, .task-panel [hidden], .garden-scene[hidden] {
+    display: none;
+}
+
+#task-count, #task-status, #task-list input:checked + button {
+    color: var(--content-secondary, inherit);
+}
+
+#task-list {
+    max-height: 256px;
+    overflow: auto;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#task-list li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    border-bottom: 1px solid var(--border-primary);
+}
+
+.task-panel input {
+    width: 18px;
+    height: 18px;
+    margin: 0 2px;
+    flex: none;
+    cursor: pointer;
+}
+
+.task-panel input:disabled {
+    cursor: progress;
+}
+
+.task-panel button {
+    min-height: 36px;
+    padding: 6px;
+    border: 0;
+    border-radius: var(--radius-4, 4px);
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.task-panel button:hover {
+    background-color: var(--bg-hover);
+}
+
+.task-panel button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+#task-list button {
+    flex: 1;
+    min-width: 0;
+}
+
+#task-list input:checked + button {
+    text-decoration: line-through;
+}
+
+#task-more {
+    color: var(--content-interactive-primary);
+    margin-top: 6px;
+}
+
+@media (pointer: coarse) {
+    .task-panel button { min-height: 44px; }
+    .task-panel input { width: 22px; height: 22px; margin-inline: 8px; }
+}

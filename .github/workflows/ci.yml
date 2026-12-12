@@ -44,6 +44,11 @@ jobs:
         run: npm run test:design
       - name: Full build
         run: npm run build
+      - name: Build Notion Worker and custom block
+        run: |
+          npm ci --prefix notion/block --ignore-scripts
+          npm run build:notion
+          npm run test:security
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Design preview smoke
@@ -56,6 +61,8 @@ jobs:
         run: npm run test:web
       - name: Offline recovery and view lifecycle
         run: npm run test:lifecycle
+      - name: Notion connector and custom block
+        run: npm run test:notion
       - name: Chrome extension smoke
         run: npm run test:ext
       - name: Obsidian plugin smoke

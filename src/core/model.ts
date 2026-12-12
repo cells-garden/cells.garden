@@ -6,6 +6,8 @@ export interface LayerItem {
     content: string;
     /** Optional multiline notes on a task. Pinning the task is a local view preference. */
     note?: string;
+    /** Last imported Notion fields, used to protect edits made in the garden. */
+    notion?: { title: string; layer: LayerName; isComplete: boolean };
     isComplete: boolean;
     /** Key into the asset pack, e.g. "plant_1/stem/plant_1_part3.png". */
     imagePath?: string;

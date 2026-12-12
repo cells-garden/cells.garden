@@ -187,11 +187,14 @@ function buildFiles() {
     };
     walkBuild('dist');
     walkBuild('dist-ext');
+    walkBuild('notion/block/dist');
     for (const path of ['obsidian-plugin/main.js', 'main.js']) if (existsSync(join(ROOT, path))) files.push(path);
     return files;
 }
 
 const secretPatterns = [
+    [/\bntn_[A-Za-z0-9_-]{30,}/, 'a Notion integration token'],
+    [/^\s*(?:export\s+)?(?:VITE_)?NOTION_(?:API_KEY|TOKEN|ACCESS_TOKEN)\s*=\s*\S+/m, 'a Notion credential assignment'],
     [/-----BEGIN (?:EC |ENCRYPTED )?PRIVATE KEY-----/, 'a PEM private key'],
     [/"d"\s*:\s*"[A-Za-z0-9_-]{43}"/, 'a JWK private key'],
     [/VAPID_PRIVATE_KEY\s*[=:]\s*["']?[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/, 'the VAPID private key'],

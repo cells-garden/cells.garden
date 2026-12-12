@@ -1560,10 +1560,10 @@ export class GardenView extends View {
 
                         const savedCameraVisible = !!persistedState && this.cameraInView();
                         if (!savedCameraVisible) {
-                            const fillWidth = this.touchBoardVisible() ? viewport.offsetWidth / world.offsetWidth : 0;
+                            const fillWidth = this.openCell || this.touchBoardVisible() ? viewport.offsetWidth / world.offsetWidth : 0;
                             this.zoom = Math.min(this.zoomMax, Math.max(DEFAULT_GARDEN_ZOOM, this.fillHeightZoom(world, viewport), fillWidth));
                             const middlePlantIndex = Math.floor(this.shownPlants().length / 2);
-                            const middlePlantWorldX = plantCentre(middlePlantIndex);
+                            const middlePlantWorldX = this.openCell ? world.offsetWidth / 2 : plantCentre(middlePlantIndex);
                             this.currentTranslateX = viewport.offsetWidth / 2 - middlePlantWorldX * this.zoom;
                         }
 
@@ -1787,6 +1787,7 @@ export class GardenView extends View {
     /** Stops the falling snow (snowfall.ts); it also stops by itself when its canvas goes. */
     private _stopSnowfall: (() => void) | null = null;
     private _lastViewportSize: { width: number; height: number } | null = null;
+    private canvasWidth = 0;
     private _viewportAnchorFrame = 0;
 
     private isPopupSurface(): boolean {
@@ -1837,6 +1838,12 @@ export class GardenView extends View {
         if (!next.width || !next.height) return;
 
         const previous = this._lastViewportSize;
+        if (this.openCell && this.canvasWidth && next.width !== this.canvasWidth && !this.isDragging && !this.isTouchPanning) {
+            // Keep the task at the centre when a Notion column narrows.
+            this.currentTranslateX += (next.width - this.canvasWidth) / 2;
+            this.applyWorldTransform(world, viewport);
+        }
+        this.canvasWidth = next.width;
         if (previous && Math.abs(next.height - previous.height) > 1 && !this.isDragging && !this.isTouchPanning && !this.isPinching) {
             const oldRatio = this.groundScreenRatio(viewport, previous.height);
             const ratio = oldRatio !== null && oldRatio > 0.08 && oldRatio < 0.94
@@ -2205,6 +2212,10 @@ export class GardenView extends View {
 
     /** The furthest out the camera goes: the whole garden in the pane, with a rim of void around it. */
     private minZoomFor(world: HTMLElement, viewport: HTMLElement): number {
+        if (this.openCell) {
+            return Math.min(this.zoomMax, Math.max(this.zoomMin, this.fillHeightZoom(world, viewport),
+                viewport.offsetWidth / (world.offsetWidth || 1)));
+        }
         const fit = Math.min(
             viewport.offsetWidth / (world.offsetWidth || 1),
             viewport.offsetHeight / (world.offsetHeight || 1),
@@ -2224,7 +2235,7 @@ export class GardenView extends View {
     /** In the touch board, settle against the garden's edge. Zooming out still
      * reveals the void around a smaller garden. Pan view allows a rim at any zoom. */
     private cameraBounds(world: HTMLElement, viewport: HTMLElement, closed = false) {
-        const reach = closed || this.touchBoardVisible() ? 0 : VOID_REACH;
+        const reach = this.openCell || closed || this.touchBoardVisible() ? 0 : VOID_REACH;
         const axis = (view: number, size: number) => {
             const span = size * this.zoom;
             const rim = view * reach;
@@ -3299,7 +3310,8 @@ export class GardenView extends View {
         const drawn = shown.map((project, i) => {
             const wrapper = plantsLayer.createDiv("garden-plant-wrapper");
             wrapper.dataset.projectId = project.id;
-            wrapper.style.left = `${WORLD_PADDING + i * PLANT_SPACING + PLANT_SPACING / 2}px`;
+            const inset = this.openCell ? Math.max(0, 3 - shown.length) * PLANT_SPACING / 2 : 0;
+            wrapper.style.left = `${plantCentre(i) + inset}px`;
             wrapper.style.top = `${skyHeight}px`;
             return this.renderPlantSprite(wrapper, project);
         });

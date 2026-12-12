@@ -1,5 +1,11 @@
 # Getting started in Obsidian
 
+## Install a development build
+
+Close Obsidian and extract the plugin ZIP into `.obsidian/plugins/cells-garden/` inside the vault. The folder should contain `manifest.json`, `main.js` and `styles.css` directly. Keep any existing `data.json` in place when updating. Reopen Obsidian, enable **cells.garden** under **Settings → Community plugins**, and select the sprout.
+
+## First visit
+
 Select the sprout in the ribbon or run **cells.garden: Open garden** from the command palette. On your first visit, choose **Practice**, **Sign in**, or **Start locally**. You can change how you work later.
 
 ## Try a project

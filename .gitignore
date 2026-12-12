@@ -5,6 +5,9 @@ dist/
 *.log
 dist-ext/
 .env.local
+# Local task snapshots can contain private workspace data.
+*.notion.json
+!notion/fixtures/tasks.notion.json
 # Copies of the Obsidian plugin build next to manifest.json; the committed build is obsidian-plugin/
 /main.js
 /styles.css

@@ -27,6 +27,7 @@ import { assigneesOf } from './assign';
 import { descriptionOf } from './description';
 import type { LayerItem, ProjectData } from './model';
 import { simpleHash } from './model';
+import { notionBackupFields } from './notion';
 import { tagsOf } from './tags';
 
 /** The vault folder Max's plugin scans for art. */
@@ -118,6 +119,16 @@ function stringifyProjectFrontmatter(p: ProjectData): string {
         yaml += `  minerals: [${peopleArr(p.minerals)}]\n`;
     }
 
+    // Keep page identity across a backup so a refresh updates the same tasks.
+    if (zones.some(zone => zone.some(item => item.notion))) {
+        yaml += 'notionPages:\n';
+        for (const zone of ['flowers', 'stem', 'roots', 'minerals'] as const) {
+            if (p[zone].some(item => item.notion)) {
+                yaml += `  ${zone}: ${JSON.stringify(p[zone].map(notionBackupFields))}\n`;
+            }
+        }
+    }
+
     return yaml;
 }
 
@@ -172,6 +183,7 @@ interface Frontmatter {
     tags?: unknown;
     images?: Record<string, string[]>;
     notes?: Record<string, unknown>;
+    notionPages?: Record<string, unknown>;
     /** Per zone, per cell: the account ids it is assigned to. Ours; absent from the plugin's files. */
     assignees?: Record<string, unknown>;
     // Old format: items in frontmatter YAML arrays
@@ -282,6 +294,7 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
             const imgPaths = Array.isArray(images[category]) ? images[category] : [];
             const zonePeople: unknown[] = Array.isArray(people[category]) ? people[category] : [];
             const notes = fm.notes?.[category];
+            const pages = fm.notionPages?.[category];
             return sectionBody.split('\n')
                 .map(line => line.trim())
                 // "- x" and a bare "-" (an emptied cell); "---" and "-- x" are not list items.
@@ -302,6 +315,7 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
                         content: content,
                         ...(typeof note === 'string' && note ? { note } : {}),
                         isComplete: false,
+                        ...notionBackupFields(Array.isArray(pages) ? pages[idx] : undefined),
                         highlighted: isHighlighted || undefined,
                         imagePath: imgPath,
                         ...(assignees.length > 0 ? { assignees } : {}),

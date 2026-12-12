@@ -21,6 +21,7 @@ import {
     type VaultFile,
 } from './vault';
 import { local } from './local';
+import { NOTION_FILE_LIMIT, planNotionImport, readNotionTasks, type NotionTasks } from './notion';
 import { unzip, zip } from './zip';
 
 /** A file the user handed over, with the path it had where it came from. */
@@ -195,7 +196,7 @@ class GardenFilesModal extends Modal {
         contentEl.createEl('h3', { text: 'Import' });
 
         const drop = contentEl.createDiv('garden-drop');
-        drop.createEl('p', { text: 'Drop a .zip, a folder or a .md file.' });
+        drop.createEl('p', { text: 'Drop a .zip, a folder, a .md file or a .notion.json task list.' });
 
         const fileInput = drop.createEl('input', { type: 'file', cls: 'garden-file-input' });
         fileInput.multiple = true;
@@ -271,11 +272,54 @@ class GardenFilesModal extends Modal {
     private async read(picked: PickedFile[]) {
         if (picked.length === 0) return;
         await this.run('Reading…', 'Could not read those files', 'import', async () => {
+            const notion = picked.find(entry => /\.notion\.json$/i.test(entry.file.name));
+            if (notion) {
+                if (picked.length !== 1) throw new Error('Import one Notion task list at a time.');
+                if (notion.file.size > NOTION_FILE_LIMIT) throw new Error('The task list must be 5 MiB or smaller.');
+                const text = await notion.file.text();
+                let parsed: unknown;
+                try { parsed = JSON.parse(text); }
+                catch { throw new Error('The Notion file is damaged. Export it again.'); }
+                this.offerNotion(readNotionTasks(parsed));
+                return;
+            }
             const { files, unreadable } = await toVaultFiles(picked);
             const result = vaultFilesToGarden(files);
             const status = this.setStatus(describeImport(result, unreadable));
             if (result.projects.length > 0 && status) this.offerModes(status, result);
         });
+    }
+
+    private offerNotion(snapshot: NotionTasks) {
+        const store = this.app.store;
+        const before = this.app.toGarden();
+        const { added, updated, protectedCount } = planNotionImport(before, snapshot);
+        const changes = added + updated;
+        const lines = [
+            snapshot.source.title + ' · ' + countLine(snapshot.tasks.length, 'Notion task', 'Notion tasks'),
+            changes ? `Add ${added} and update ${updated}. Existing notes and other tasks stay in place.` : 'No changes to import.',
+        ];
+        if (protectedCount) lines.push(`Keeping ${protectedCount} locally edited or moved.`);
+        const status = this.setStatus(lines);
+        if (!status || !changes) return;
+        new Setting(status)
+            .setName('Import into the open garden')
+            .setDesc('Anyone with access to this garden can see the tasks and their Notion links.')
+            .addButton(btn => btn.setButtonText('Import Notion tasks').setCta().onClick(() => {
+                void this.run('Importing…', 'Could not import tasks', 'notion', async () => {
+                    if (store !== this.app.store) throw new Error('The garden changed. Choose the file again.');
+                    const current = this.app.toGarden();
+                    if (current.updatedAt !== before.updatedAt || current.projects !== before.projects) {
+                        this.offerNotion(snapshot);
+                        return;
+                    }
+                    const plan = planNotionImport(current, snapshot);
+                    await this.app.replaceGarden(plan.garden);
+                    this.setStatus([this.app.hasPendingSave
+                        ? 'Tasks imported. Saving is still pending. Check sync before closing.'
+                        : `Added ${plan.added} and updated ${plan.updated}.`]);
+                });
+            }));
     }
 
     private offerModes(status: HTMLElement, result: ImportResult) {

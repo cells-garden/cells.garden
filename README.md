@@ -76,7 +76,7 @@ Found a problem or have an idea? Choose **Report issue** in the garden menu to o
 
 Read [About cells.garden](https://cells.garden/about/) for credits and project information. [Support the project](https://buymeacoffee.com/cells.garden) is optional; all features remain free.
 
-**Development build 0.2.1** for the web, Chrome extension and Obsidian plugin.
+**Development build 0.2.2** for the web, Chrome extension and Obsidian plugin.
 
 Based on Max's **Garden Cells**, whose garden design, pixel art and original plugin made this project possible. The original is preserved on the [`original` branch](https://github.com/lukketsvane/cells.garden/tree/original). Licensed under [Apache-2.0](LICENSE).
 

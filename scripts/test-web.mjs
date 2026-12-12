@@ -572,13 +572,43 @@ async function snowScenario(browser, errors) {
     await litePage.waitForSelector('.garden-snow-layer');
     assert.equal(await litePage.evaluate(() => document.documentElement.dataset.lite), 'true', 'an iPhone runs the garden light');
     assert.equal(await litePage.evaluate(() => getComputedStyle(document.querySelector('.garden-snow-layer')).display), 'block', 'the snow falls in lite mode');
+    const bottom = selector => litePage.locator(selector).evaluate(el => el.getBoundingClientRect().bottom);
+    async function fillsScreen(label, height = 844) {
+        for (const selector of ['html', 'body', '#app', '.garden-canvas-viewport']) {
+            assert.equal(await bottom(selector), height, label + ' ' + selector);
+        }
+        await litePage.waitForFunction(h => {
+            const world = document.querySelector('.garden-world').getBoundingClientRect();
+            const ground = document.querySelector('.garden-ground-layer').getBoundingClientRect();
+            return world.top <= 1 && ground.bottom >= h - 1 && world.left <= 1 && world.right >= innerWidth - 1;
+        }, height);
+        assert.match(await litePage.evaluate(() => getComputedStyle(document.documentElement).backgroundImage), /^url\(/,
+            'the same void tile continues behind the full-screen garden');
+    }
+    assert.equal(await bottom('.kanban-scroll-container'), 844, 'the board reaches the bottom before opening pan view');
+    await litePage.tap('.garden-board-toggle');
+    await fillsScreen('board hidden');
+    await litePage.reload({ waitUntil: 'networkidle' });
+    await fillsScreen('reopened with hidden board');
+    await litePage.tap('.garden-board-toggle');
     await litePage.tap('.garden-pan-toggle');
+    await fillsScreen('pan view');
     const heights = await litePage.locator('.garden-pan-layer .garden-canvas-viewport').evaluate(garden => ({
         viewport: innerHeight, screen: screen.height, app: document.querySelector('#app').clientHeight,
         pan: garden.closest('.garden-pan-layer').clientHeight, garden: garden.clientHeight,
     }));
     assert.deepEqual(heights, { viewport: 797, screen: 844, app: 844, pan: 844, garden: 844 },
         'the installed garden and its detached pan view must reach the bottom of the physical screen');
+    await litePage.setViewportSize({ width: 844, height: 390 });
+    await litePage.waitForFunction(() => document.querySelector('.garden-pan-layer').clientHeight === 390);
+    assert.equal(await bottom('.garden-pan-layer'), 390, 'rotation to landscape uses the short screen side');
+    await fillsScreen('landscape', 390);
+    await litePage.setViewportSize({ width: 390, height: 844 });
+    await litePage.waitForFunction(() => document.querySelector('.garden-pan-layer').clientHeight === 844);
+    await fillsScreen('portrait again');
+    await shot(litePage, '22b-iphone-pan.png');
+    await litePage.tap('.garden-pan-exit');
+    assert.equal(await bottom('.kanban-scroll-container'), 844, 'pan view hands the full screen back to the board');
     await litePage.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'));
     await litePage.goto(BASE, { waitUntil: 'networkidle' });
     await litePage.tap('.garden-pan-toggle');

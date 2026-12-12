@@ -1579,7 +1579,8 @@ export class GardenView extends View {
                         // translateY, so reject visibly stale top/bottom placements.
                         const currentRatio = this.groundScreenRatio(viewport);
                         const wantedRatio = persistedState?.groundRatio ?? currentRatio;
-                        this.anchorGroundToRatio(viewport, world, this.openingGroundRatio(wantedRatio), !savedCameraVisible);
+                        const fullScreen = this.fitPhoneGarden(viewport, world);
+                        this.anchorGroundToRatio(viewport, world, this.openingGroundRatio(wantedRatio), !savedCameraVisible || fullScreen);
                         this._lastViewportSize = { width: viewport.offsetWidth, height: viewport.offsetHeight };
 
                         if (!persistedState) {
@@ -1795,6 +1796,7 @@ export class GardenView extends View {
     /** Stops the falling snow (snowfall.ts); it also stops by itself when its canvas goes. */
     private _stopSnowfall: (() => void) | null = null;
     private _lastViewportSize: { width: number; height: number } | null = null;
+    private boardZoom?: { original: number; fitted: number };
     private canvasWidth = 0;
     private _viewportAnchorFrame = 0;
 
@@ -1836,6 +1838,34 @@ export class GardenView extends View {
         this.applyWorldTransform(world, viewport);
     }
 
+    // On the Home Screen, hiding the board can double the pane without
+    // changing the saved camera. Fit the garden on entry or rotation only.
+    // A deliberate pinch can still reveal the surrounding tile afterwards.
+    private fitPhoneGarden(viewport: HTMLElement, world: HTMLElement): boolean {
+        if (viewport.ownerDocument.documentElement.dataset.standalone !== 'iphone') return false;
+        const fullScreen = this.peeking();
+        const original = this.zoom;
+        if (fullScreen) {
+            const fillWidth = viewport.offsetWidth / (world.offsetWidth || 1);
+            this.zoom = Math.min(this.zoomMax, Math.max(original, this.fillHeightZoom(world, viewport), fillWidth));
+            if (this.zoom !== original && !this.panView.active) {
+                this.boardZoom = { original: this.boardZoom?.original ?? original, fitted: this.zoom };
+            }
+        } else if (this.boardZoom) {
+            if (original === this.boardZoom.fitted) this.zoom = this.boardZoom.original;
+            this.boardZoom = undefined;
+        }
+        if (this.zoom !== original) {
+            const center = viewport.offsetWidth / 2;
+            this.currentTranslateX = center - (center - this.currentTranslateX) * this.zoom / original;
+        }
+        if (fullScreen) {
+            const { x } = this.cameraBounds(world, viewport, true);
+            this.currentTranslateX = Math.min(x.max, Math.max(x.min, this.currentTranslateX));
+        }
+        return fullScreen;
+    }
+
     /**
      * ResizeObserver can fire through several intermediate side-panel/window sizes.
      * Carry the old horizon ratio into each new height instead of merely clamping a
@@ -1846,8 +1876,9 @@ export class GardenView extends View {
         if (!next.width || !next.height) return;
 
         const previous = this._lastViewportSize;
-        if (this.openCell && this.canvasWidth && next.width !== this.canvasWidth && !this.isDragging && !this.isTouchPanning) {
-            // Keep the task at the centre when a Notion column narrows.
+        const phone = viewport.ownerDocument.documentElement.dataset.standalone === 'iphone';
+        if ((this.openCell || phone) && this.canvasWidth && next.width !== this.canvasWidth && !this.isDragging && !this.isTouchPanning) {
+            // Keep the same point in view when a phone rotates or a Notion column narrows.
             this.currentTranslateX += (next.width - this.canvasWidth) / 2;
             this.applyWorldTransform(world, viewport);
         }
@@ -1857,7 +1888,8 @@ export class GardenView extends View {
             const ratio = oldRatio !== null && oldRatio > 0.08 && oldRatio < 0.94
                 ? oldRatio
                 : DEFAULT_GROUND_SCREEN_RATIO;
-            this.anchorGroundToRatio(viewport, world, ratio);
+            const fullScreen = this.fitPhoneGarden(viewport, world);
+            this.anchorGroundToRatio(viewport, world, ratio, fullScreen);
             this.scheduleViewStateSave();
         } else {
             this.settleCamera(false);
@@ -1915,9 +1947,11 @@ export class GardenView extends View {
         if (!viewport || !world || !viewport.offsetWidth || !viewport.offsetHeight) return;
         this.zoom = entering ? Math.max(this.zoom, this.fillHeightZoom(world, viewport)) : back?.zoom ?? this.zoom;
         this.currentTranslateX = viewport.offsetWidth / 2 - this._panCentreX * this.zoom;
+        if (entering) this.fitPhoneGarden(viewport, world);
         // In, no void above or below the garden; out, the horizon where it was in the pane.
         this.anchorGroundToRatio(viewport, world, back?.ratio ?? DEFAULT_GROUND_SCREEN_RATIO, entering);
         // This move is already answered: the resize watcher must not carry the old horizon over it again.
+        this.canvasWidth = viewport.offsetWidth;
         this._lastViewportSize = { width: viewport.offsetWidth, height: viewport.offsetHeight };
         if (!entering && back) this.restoreScrollPositions(back.scroll);
         this.scheduleViewStateSave();

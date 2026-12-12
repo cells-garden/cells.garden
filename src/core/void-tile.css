@@ -1,9 +1,15 @@
 /* Repeat the artist's original pixels, including their colours and transparency.
    An alpha mask would flatten an opaque PNG into a solid colour. The root
    qualifier overrides the legacy gradient regardless of CSS bundling order. */
+/* Continue the same tile underneath the installed iPhone's pan view, even
+   when WebKit clips a fixed layer short of the bottom of the display. */
+:root[data-standalone="iphone"]:is([data-board="hidden"], :has(.garden-pan-layer)),
 :root .garden-canvas-viewport {
     background-image: url('../assets/void_tile.png');
     background-size: 32px 32px;
     background-repeat: repeat;
+}
+
+:root .garden-canvas-viewport {
     image-rendering: pixelated;
 }

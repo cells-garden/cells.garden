@@ -19,18 +19,25 @@ if (!host) throw new Error('cells.garden: #app element missing');
 const nav: Navigator = navigator;
 const IOS = isIos(nav.userAgent, nav.maxTouchPoints);
 if (IOS) document.documentElement.dataset.lite = 'true';
-if ((nav as Navigator & { standalone?: boolean }).standalone === true) {
-    document.documentElement.dataset.standalone = 'true';
-    if (/iPhone|iPod/.test(nav.userAgent)) {
-        const fitScreen = () => {
-            const portrait = window.matchMedia('(orientation: portrait)').matches;
-            const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-            document.documentElement.style.setProperty('--app-height', `${Math.max(full, window.innerHeight)}px`);
-        };
-        fitScreen();
-        window.addEventListener('resize', fitScreen);
-        window.addEventListener('orientationchange', fitScreen);
-    }
+const installed = (nav as Navigator & { standalone?: boolean }).standalone === true
+    || window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+if (installed && /iPhone|iPod/.test(nav.userAgent)) {
+    const root = document.documentElement;
+    root.dataset.standalone = 'iphone';
+    const fitScreen = () => {
+        // Use the width to detect rotation. The keyboard can make a portrait
+        // window shorter than it is wide without rotating the phone.
+        const short = Math.min(screen.width, screen.height);
+        const long = Math.max(screen.width, screen.height);
+        const full = Math.abs(innerWidth - short) <= Math.abs(innerWidth - long) ? long : short;
+        root.style.setProperty('--app-height', `${Math.max(full, innerHeight)}px`);
+    };
+    fitScreen();
+    window.addEventListener('resize', fitScreen);
+    window.addEventListener('orientationchange', fitScreen);
+    window.addEventListener('pageshow', fitScreen);
+    window.visualViewport?.addEventListener('resize', fitScreen);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) fitScreen(); });
 }
 
 /** What went wrong, on screen, with the system version: a screenshot is enough to report it. */

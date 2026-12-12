@@ -134,6 +134,16 @@ jobs:
         run: |
           version=$(node -p "require('./manifest.json').version")
           if gh release view "$version" >/dev/null 2>&1; then
+            # A platform may finish on a later run after a runner-only fix.
+            # Only add missing archives built from the same application sources.
+            git fetch --depth=1 origin "refs/tags/$version:refs/tags/$version"
+            if git diff --quiet "$version" HEAD -- src ext desktop .env public/icon-512.png package.json package-lock.json vite.ext.config.ts LICENSE; then
+              for file in packages/cells.garden-*; do
+                if ! gh release view "$version" --json assets --jq '.assets[].name' | grep -Fxq "$(basename "$file")"; then
+                  gh release upload "$version" "$file"
+                fi
+              done
+            fi
             echo "Release $version exists."
             exit 0
           fi
@@ -185,7 +195,14 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a npm run test:desktop
+            app="$PWD/dist-desktop/cells.garden-linux-x64/cells.garden"
+            ldd "$app"
+            # Ubuntu 24.04 requires an application profile for Chromium's user
+            # namespace sandbox. Limit it to this executable on this runner.
+            if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" == 1 ]]; then
+              printf '%s flags=(unconfined) {\n  userns,\n}\n' "$app" | sudo apparmor_parser -r
+            fi
+            DEBUG=pw:browser xvfb-run -a npm run test:desktop
           else
             npm run test:desktop
           fi

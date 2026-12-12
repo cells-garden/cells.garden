@@ -14,7 +14,16 @@ export async function checkDisplaySettings(page, { plugin = false } = {}) {
         await page.locator('.auth-pill').click();
         await page.locator('.garden-menu-label:text-is("Settings")').click();
     };
-    const css = (selector, property) => page.locator(selector).first().evaluate((el, prop) => getComputedStyle(el)[prop], property);
+    // Account startup can replace the whole board between locating and reading a
+    // node. Resolve the selector and sample the live style in one browser turn.
+    const css = async (selector, property) => {
+        const value = await page.waitForFunction(([selector, property]) => {
+            const el = document.querySelector(selector);
+            return el && getComputedStyle(el)[property];
+        }, [selector, property]);
+        try { return await value.jsonValue(); }
+        finally { await value.dispose(); }
+    };
     const wallpaper = page.getByRole('combobox', { name: 'Wallpaper' });
     const background = () => css('.garden-canvas-viewport', 'backgroundImage');
     const contrast = page.getByRole('switch', { name: 'High contrast' });

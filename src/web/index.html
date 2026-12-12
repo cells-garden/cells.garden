@@ -25,7 +25,11 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <style media="(scripting: enabled)">html { background: #1e1e1e; }</style>
+    <style>html { background: #1e1e1e; }</style>
+    <noscript>
+        <link rel="stylesheet" href="/site.css">
+        <style>#app { display: none; } html, body { overflow: auto; }</style>
+    </noscript>
     <!-- The first Home Screen layout happens before the application boots. -->
     <style media="(display-mode: standalone), (display-mode: fullscreen)">
         html, body { height: 100vh; margin: 0; overflow: hidden; }
@@ -39,24 +43,13 @@
     <!-- <link rel="manifest"> is injected by vite-plugin-pwa in the build. -->
 </head>
 <body>
-    <div id="app">
-        <noscript>
-            <main id="garden-intro">
-                <h1>Cells Garden: a visual project planner</h1>
-                <p>Turn projects and tasks into a pixel-art garden. Each project is a plant, each task is a cell, and your garden changes as work moves forward.</p>
-                <p>Organize ideas, plans, work in progress and finished tasks on a kanban board. Start on this device without an account, or sign in to sync and share your garden.</p>
-                <p>Free and open source. Available on the web, in Chrome and in Obsidian.</p>
-                <nav aria-label="Product information">
-                    <a href="/guide/">How cells.garden works</a>
-                    <a href="/desktop/">Desktop app</a>
-                    <a href="/chrome-extension/">Chrome extension</a>
-                    <a href="/obsidian/">Obsidian plugin</a>
-                    <a href="/privacy.html">Privacy</a>
-                </nav>
-                <p>Enable JavaScript to open the interactive garden. The guides and setup instructions work without it.</p>
-            </main>
-        </noscript>
-    </div>
+    <div id="app"></div>
+    <noscript>
+        <main>
+            <h1>cells.garden</h1>
+            <p>Enable JavaScript to open your garden or <a href="/guide/">read the guide</a>.</p>
+        </main>
+    </noscript>
     <script type="module" src="/main.ts"></script>
 </body>
 </html>

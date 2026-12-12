@@ -78,8 +78,6 @@ const extensionOAuthHandoff = Boolean(
 );
 
 if (!extensionOAuthHandoff) {
-    // Replace the readable loading/no-JavaScript introduction with the app.
-    document.getElementById('garden-intro')?.remove();
     const route = parseRoute(location.pathname);
     if (route.kind === 'about') location.replace('/about/');
     else if (route.kind === 'tutorial') void tutorialPage(host);

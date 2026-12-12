@@ -7,6 +7,8 @@ import { createServer } from 'vite';
 
 const server = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)),
+    // The test entry points omit authentication. Keep the running app's optimized dependencies intact.
+    cacheDir: 'node_modules/.vite-lifecycle',
     configFile: false,
     envFile: false,
     server: { host: '127.0.0.1', port: 0, hmr: false },

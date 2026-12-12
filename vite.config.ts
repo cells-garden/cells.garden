@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -53,6 +54,20 @@ export default defineConfig(({ command, mode }) => {
             __CELLS_WEB_PUSH__: 'true',
         },
         plugins: [
+            // Serve guide links like /guide/ before Vite falls back to the garden.
+            {
+                name: 'public-directory-index',
+                configureServer(server) {
+                    server.middlewares.use((request, _response, next) => {
+                        const url = request.url ?? '';
+                        const path = url.split('?')[0];
+                        if (/^\/(?:[a-z0-9_-]+\/)+$/.test(path) && existsSync(join(server.config.publicDir, path, 'index.html'))) {
+                            request.url = path + 'index.html' + url.slice(path.length);
+                        }
+                        next();
+                    });
+                },
+            },
             // Email clients need a stable URL. Serve the original artwork unchanged.
             {
                 name: 'sign-in-forest',

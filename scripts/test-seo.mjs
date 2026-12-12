@@ -75,7 +75,14 @@ try {
         assert(title.length > 10 && !titles.has(title), 'unique useful title: ' + url.pathname);
         assert(description.length > 60 && !descriptions.has(description), 'unique useful description: ' + url.pathname);
         titles.add(title); descriptions.add(description);
-        if (url.pathname === '/') await checkBrand(page);
+        if (url.pathname === '/') {
+            await checkBrand(page);
+            assert.equal(await page.locator('h1').innerText(), 'cells.garden');
+            assert.match(await page.locator('main').innerText(), /Enable JavaScript to open your garden/);
+            assert.equal(await page.locator('main a').count(), 1);
+            assert.equal(await page.locator('main a').getAttribute('href'), '/guide/');
+            assert(await page.locator('main').evaluate(el => parseFloat(getComputedStyle(el).paddingTop) > 0), 'the guide stylesheet loads without scripts');
+        }
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'mobile overflow: ' + url.pathname);
         const outgoing = await page.locator('a[href^="/"]').evaluateAll(anchors => anchors.map(a => a.getAttribute('href')));
         links.set(url.pathname, outgoing);
@@ -139,6 +146,14 @@ try {
         assert.doesNotMatch(await callback.locator('body').innerText(), /secret-error|aBCdEf12/);
     }
     await callback.close();
+    // Pause before the module boots to catch a flash of fallback content.
+    const startup = await browser.newPage({ serviceWorkers: 'block' });
+    await startup.route('**/assets/*.js', route => route.abort());
+    await startup.goto(base + '/');
+    assert.equal(await startup.locator('#app').innerHTML(), '');
+    assert.equal((await startup.locator('body').innerText()).trim(), '');
+    assert.equal(await startup.locator('html').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(30, 30, 30)');
+    await startup.close();
     const context = await browser.newContext();
     const app = await context.newPage();
     await app.goto(base + '/');

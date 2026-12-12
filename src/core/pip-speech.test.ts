@@ -123,8 +123,7 @@ test('letting go during the permission prompt also stops a late start', t => {
     recognition.result(true, 'Must not be heard');
     recognition.onend();
     assert.equal(recognition.aborts, 2);
-    assert.equal(errors.length, 1);
-    assert.match(errors[0], /microphone access/);
+    assert.deepEqual(errors, ['']);
     assert.deepEqual(status, ['Starting microphone…']);
     assert.deepEqual(transcripts, []);
 });

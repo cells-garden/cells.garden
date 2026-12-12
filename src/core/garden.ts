@@ -4290,13 +4290,11 @@ export class GardenView extends View {
         this.hidePeek();
         const start = performance.now();
         const zoom = this.zoom, left = this.currentTranslateX, top = this.currentTranslateY;
-        const fit = Math.max(this.minZoomFor(world, viewport), Math.min(.95, viewport.offsetHeight / 420));
         const follow = (x: number) => {
             const t = 1 - (1 - Math.min(1, (performance.now() - start) / 520)) ** 3;
-            this.zoom = zoom + (fit - zoom) * t;
             const bounds = this.cameraBounds(world, viewport);
-            const aim = viewport.offsetWidth / 2 - (x + 8 * PIXEL_SCALE) * fit;
-            const ground = viewport.offsetHeight * .64 - this._dynamicGroundLineY * fit;
+            const aim = viewport.offsetWidth / 2 - (x + 8 * PIXEL_SCALE) * zoom;
+            const ground = viewport.offsetHeight * .64 - this._dynamicGroundLineY * zoom;
             this.currentTranslateX = Math.max(bounds.x.min, Math.min(bounds.x.max, left + (aim - left) * t));
             this.currentTranslateY = Math.max(bounds.y.min, Math.min(bounds.y.max, top + (ground - top) * t));
             this.applyWorldTransform(world, viewport);

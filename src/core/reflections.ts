@@ -30,21 +30,8 @@ export function reflectionKey(event: KeyboardEvent, container: HTMLElement) {
     return true;
 }
 
-const frames = import.meta.glob<string>('../assets/reflections/review-*.png', { eager: true, import: 'default' });
 const nameOf = (p: ProjectData) => p.seed || p.name;
 const dateOf = (value: string) => new Date(value).toLocaleDateString('en-GB', { dateStyle: 'medium' });
-
-/** Play the native landing sequence once, stopping if the host closes. */
-export function landPip(img: HTMLImageElement) {
-    const urls = Object.keys(frames).sort().map(key => frames[key]);
-    let timer: number | undefined;
-    const step = (i: number) => {
-        img.src = urls[i];
-        if (i + 1 < urls.length) timer = window.setTimeout(() => step(i + 1), 150);
-    };
-    step(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? urls.length - 1 : 0);
-    return () => window.clearTimeout(timer);
-}
 
 export function reflectionMenu(app: GardenApp): MenuItem[] {
     if (!EXTRAS) return [];

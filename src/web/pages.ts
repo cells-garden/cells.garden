@@ -39,6 +39,13 @@ export function missingPage(host: HTMLElement) {
 }
 
 export async function tutorialPage(host: HTMLElement) {
+    if (EXTRAS) {
+        const client = createSupabase();
+        if (client) {
+            const { data: { session } } = await client.auth.getSession();
+            if (!session?.user.id || session.user.is_anonymous) return location.replace('/?tour');
+        }
+    }
     document.title = 'Tutorial garden · cells.garden';
     applyScene();
     const store = new LocalStore(`${LOCAL_KEY}/tutorial`, tutorialGarden);

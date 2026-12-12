@@ -68,7 +68,7 @@ export function beginSpeech({ onStatus, onTranscript, onError }: SpeechCallbacks
         if (done || released) return;
         released = true;
         if (ended) return finish();
-        if (!started && !words) return fail('After allowing microphone access, hold Pip again or type.');
+        if (!started && !words) return fail(unavailable);
         onStatus('Finishing…');
         // stop() can still deliver a corrected final result. Fall back to the
         // latest interim phrase if the browser never delivers the end event.

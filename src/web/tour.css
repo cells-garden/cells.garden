@@ -23,13 +23,13 @@ dialog.garden-tour {
 .garden-tour::backdrop { background: transparent; }
 body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
 .tour-panel {
-    --pixel: clamp(2px, min(.65dvh, 1.35vw), 7px);
+    --pixel: clamp(1.36px, 100dvh / 550, 4px);
     padding-bottom: max(18px, env(safe-area-inset-bottom));
 }
 .tour-stage {
     position: relative;
     height: max(148px, min(43dvh, 100dvh - 326px - var(--pixel) * 28 - env(safe-area-inset-bottom)));
-    margin-bottom: calc(var(--pixel) * 28);
+    margin-bottom: calc(var(--pixel) * 28 + 18px);
     isolation: isolate;
     pointer-events: none;
     user-select: none;
@@ -45,7 +45,7 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
     inset: 0;
     background-color: #87ceeb;
     background-image: url('../assets/grass.png'), var(--trees), url('../assets/mountains.png');
-    background-size: auto 5%, auto 46%, auto 66%;
+    background-size: auto calc(10 * var(--pixel)), auto calc(108 * var(--pixel)), auto calc(159 * var(--pixel));
     background-repeat: repeat-x;
     background-position: center bottom;
 }
@@ -60,12 +60,19 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
 }
 .tour-stage img { position: absolute; image-rendering: pixelated; }
 .tour-pip {
-    bottom: 1%;
-    width: calc(var(--pixel) * 34);
-    right: calc(50% + var(--pixel) * 4);
+    position: absolute;
+    bottom: calc(var(--pixel) * 2);
+    width: calc(var(--pixel) * 20);
+    aspect-ratio: 1;
+    background: var(--tour-atlas) 0 0 / 800% 800% no-repeat;
+    right: calc(50% + var(--pixel) * 15);
+    animation: tour-idle 1.76s steps(8) infinite;
     transition: right .6s var(--tour-ease);
 }
-.is-login .tour-pip { right: calc(50% - var(--pixel) * 17); }
+@keyframes tour-idle {
+    to { background-position: calc(var(--pixel) * -160) 0; }
+}
+.is-login .tour-pip { right: calc(50% - var(--pixel) * 10); }
 .tour-plant { position: absolute; left: 50%; bottom: 0; }
 .tour-plant::before {
     content: '';

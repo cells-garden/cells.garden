@@ -3,10 +3,6 @@
     overflow-wrap: anywhere;
 }
 .review-head { margin: 0 20px 16px 0; }
-@keyframes pip-land {
-    from { translate: -10px -12px; }
-    to { translate: 0 0; }
-}
 .review-head span, .review-list span {
     display: block;
     font-size: 13px;

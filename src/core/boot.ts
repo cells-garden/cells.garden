@@ -590,7 +590,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
             ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
             ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
-                : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
+                : !uid && !(EXTRAS && routes) ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
             ...itemsMenu,
             ...(!EXTRAS ? [{
                 label: 'Pets',

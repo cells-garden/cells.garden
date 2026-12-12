@@ -3,7 +3,8 @@ import type { GardenApp } from '../core/app';
 import { SignInForm } from '../core/auth';
 import { local } from '../core/local';
 import { FIXED_STACK_STEP, PIXEL_SCALE } from '../core/model';
-import { landPip, reflectionKey } from '../core/reflections';
+import { CROW_ATLAS_URL } from '../core/crow';
+import { reflectionKey } from '../core/reflections';
 import { practiceGarden, tutorialPlant } from '../core/tutorial';
 import { zoneIcon } from '../core/zone-icons';
 import './tour.css';
@@ -24,13 +25,12 @@ export function openTour(app: GardenApp, client: SupabaseClient | null, firstVis
     const panel = dialog.createDiv('tour-panel');
     const stage = panel.createDiv({ cls: 'tour-stage', attr: { 'aria-hidden': 'true' } });
     stage.createSpan({ cls: 'tour-brand', text: 'cells.garden' });
-    const stopLanding = landPip(stage.createEl('img', { cls: 'tour-pip', attr: { alt: '' } }));
+    stage.createDiv('tour-pip').setCssProps({ '--tour-atlas': 'url("' + CROW_ATLAS_URL + '")' });
     const content = panel.createDiv('tour-content');
     let signedIn: boolean | undefined;
     let unsubscribe: (() => void) | undefined;
     const close = () => {
         unsubscribe?.();
-        stopLanding();
         dialog.close();
         dialog.remove();
     };
@@ -65,7 +65,7 @@ export function openTour(app: GardenApp, client: SupabaseClient | null, firstVis
     document.body.append(dialog);
     dialog.showModal();
     if (!client) return show(false);
-    const { data } = client.auth.onAuthStateChange((_event, session) => show(!!session?.user.id));
+    const { data } = client.auth.onAuthStateChange((_event, session) => show(!!session?.user.id && !session.user.is_anonymous));
     unsubscribe = () => data.subscription.unsubscribe();
 }
 

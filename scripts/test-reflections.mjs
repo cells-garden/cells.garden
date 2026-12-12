@@ -44,11 +44,18 @@ try {
         const tourAction = name => tour.getByRole('button', { name, exact: true }).click();
         const title = () => tour.locator('h1').textContent();
         await tour.getByRole('button', { name: 'Continue with Google' }).waitFor();
+        await page.waitForFunction(() => {
+            const pip = document.querySelector('.tour-pip');
+            const crow = document.querySelector('.garden-pet-crow');
+            return pip && crow && Math.abs(pip.getBoundingClientRect().width - crow.getBoundingClientRect().width) < 1;
+        });
         await page.keyboard.press('ArrowRight');
         await page.keyboard.press('Escape');
         assert.equal(await tour.locator('.tour-next, .tour-plant').count(), 0);
         await shot('sign-in');
         await page.reload();
+        await tour.getByRole('button', { name: 'Continue with Google' }).waitFor();
+        await page.goto(new URL('/tutorial', base).href);
         await tour.getByLabel('Email', { exact: true }).fill(email);
         await tour.getByLabel('Password').fill('wrong');
         await tourAction('Sign in');

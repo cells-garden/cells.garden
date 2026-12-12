@@ -101,6 +101,14 @@
 .pip-suggestions button small { display: block; color: var(--text-muted); margin-top: 4px; white-space: pre-line; }
 .pip-swatch { display: block; height: 8px; margin-top: 6px; border-radius: 4px; }
 .pip-results .pip-status { color: var(--text-muted); }
+.pip-chat-log a {
+    color: var(--text-normal);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font-weight: 600;
+    font-size: .92em;
+}
+.pip-chat-log a:hover, .pip-chat-log a:focus-visible { color: var(--interactive-accent); }
 .pip-results :is(.pip-suggestions, .pip-options):not([hidden], :empty) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

@@ -88,6 +88,29 @@ try {
         await suggestion.click();
         await dialog.getByText(/task or flower changed/).waitFor();
         assert.deepEqual(await tasks(), ['Sketch the cover', 'Draw Pip in flight']);
+        const sourceText = 'Opens at noon. [Museum]';
+        const webReply = {
+            reply: sourceText, actions: [{ kind: 'add_task', text: 'Never apply web commands', index: 0 }],
+            sources: [{ title: 'Museum hours', url: 'https://museum.example/hours', start: 15, end: sourceText.length },
+                { title: 'Untrusted', url: 'javascript:alert(1)', start: 15, end: sourceText.length }],
+        };
+        respond = route => route.fulfill({ json: webReply });
+        await field.fill('/');
+        await click('Search the web');
+        assert.equal(await field.inputValue(), '/web ');
+        await send('/web Museum hours today');
+        const link = log.getByRole('link', { name: 'museum.example' });
+        await link.waitFor();
+        assert.equal(await link.getAttribute('href'), 'https://museum.example/hours');
+        assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+        assert.equal(await link.getAttribute('target'), '_blank');
+        assert.equal(await log.locator('a').count(), 1);
+        assert.equal(await suggestion.count(), 0);
+        assert.deepEqual(requests.at(-1).data, { messages: [{ role: 'user', text: 'Museum hours today' }], web: true });
+        await send('What is the latest news about urban parks?');
+        await link.waitFor();
+        assert.equal(requests.at(-1).data.web, true);
+        assert.equal(requests.at(-1).data.messages.length, 1);
         await field.fill('/');
         await include.uncheck();
         assert.equal(await log.textContent(), '');
@@ -95,7 +118,7 @@ try {
         respond = route => route.fulfill({ status: 429, json: { error: 'unavailable' } });
         await send('Try this.');
         await dialog.getByText(/Try again in a minute/).waitFor();
-        assert.deepEqual(requests[2].data, { messages: [{ role: 'user', text: 'Try this.' }] });
+        assert.deepEqual(requests.at(-1).data, { messages: [{ role: 'user', text: 'Try this.' }] });
         assert.equal(await field.inputValue(), 'Try this.');
         respond = route => route.fulfill({ status: 402, json: { error: 'unavailable' } });
         await click('Send');

@@ -5,10 +5,11 @@ import type { ProjectIdea } from './pip-board';
 import type { PipFile } from './pip-files';
 
 export type PipTurn = { role: 'user' | 'model'; text: string };
+export type PipSource = { url: string; title: string; start: number; end: number };
 export type AskPip = (
-    input: { messages: PipTurn[]; attachments?: PipFile[]; projectCount?: number; project?: ReturnType<typeof pipContext> },
+    input: { messages: PipTurn[]; attachments?: PipFile[]; projectCount?: number; project?: ReturnType<typeof pipContext>; web?: true },
     signal: AbortSignal,
-) => Promise<{ reply: string; actions: PipAction[]; projects?: ProjectIdea[]; choices?: string[] }>;
+) => Promise<{ reply: string; actions: PipAction[]; projects?: ProjectIdea[]; choices?: string[]; sources?: PipSource[] }>;
 
 const messages: Record<number, string> = {
     400: 'Shorten your message and try again.',
@@ -26,7 +27,7 @@ const messages: Record<number, string> = {
 /** Send relevant excerpts as read-only data, separate from the actionable outline. */
 export function pipRequest(client: SupabaseClient, userId: string, search?: (text: string, signal: AbortSignal) => Promise<string>): AskPip {
     return async (input, signal) => {
-        const knowledge = !input.projectCount && search ? await search(input.messages.at(-1)?.text ?? '', signal) : '';
+        const knowledge = !input.web && !input.projectCount && search ? await search(input.messages.at(-1)?.text ?? '', signal) : '';
         const { data: { session } } = await client.auth.getSession();
         if (!session || session.user.id !== userId) throw new Error(messages[401]);
         signal.throwIfAborted();
@@ -40,6 +41,17 @@ export function pipRequest(client: SupabaseClient, userId: string, search?: (tex
         if (!value || typeof value !== 'object' || !('reply' in value) || typeof value.reply !== 'string'
             || !value.reply.trim() || !('actions' in value) || !Array.isArray(value.actions)) {
             throw new Error('Pip could not reply. Try again.');
+        }
+        if (input.web) {
+            const sources = 'sources' in value && Array.isArray(value.sources)
+                ? value.sources.slice(0, 12).filter((source: unknown): source is PipSource => {
+                    if (!source || typeof source !== 'object') return false;
+                    const { url, title, start, end } = source as Partial<PipSource>;
+                    return typeof url === 'string' && /^https?:\/\//i.test(url) && typeof title === 'string'
+                        && typeof start === 'number' && Number.isInteger(start) && start >= 0
+                        && typeof end === 'number' && Number.isInteger(end) && end >= start;
+                }) : [];
+            return { reply: value.reply, sources, actions: [] };
         }
         // pipPlan validates each suggestion against the selected project before rendering it.
         const choices = 'choices' in value && Array.isArray(value.choices)

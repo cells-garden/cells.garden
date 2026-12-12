@@ -138,6 +138,44 @@ test('garden excerpts are bounded reference data and cannot authorize indexed ac
     assert.equal((await service(request({ ...question, knowledge: 'x'.repeat(6001) }))).status, 400);
 });
 
+test('live search is isolated to one question and only completed searches with source annotations produce links', async () => {
+    const url = 'https://example.org/visits';
+    const text = 'Opens at ten. [Visit]';
+    const source = { type: 'url_citation', start_index: 14, end_index: text.length, url, title: 'Visit' };
+    const search = { type: 'web_search_call', status: 'completed' };
+    const message = { type: 'message', role: 'assistant', status: 'completed', content: [{
+        type: 'output_text', text, annotations: [source, { ...source, url: 'javascript:alert(1)' }, { ...source, url: 'https://user:secret@example.org' }],
+    }] };
+    const result = { status: 'completed', output: [{ type: 'reasoning' }, search, message] };
+    const { service, calls } = fixture({ generate: () => Response.json(result) });
+    const query = { messages: [{ role: 'user', text: 'When does the museum open?' }], web: true };
+    const response = await service(request(query));
+    assert.deepEqual(await response.json(), { reply: text, actions: [], sources: [{ url, title: 'Visit', start: 14, end: text.length }] });
+    const payload = JSON.parse(calls.at(-1).body);
+    assert.equal(payload.store, false);
+    assert.equal(payload.tools.length, 1);
+    assert.equal(payload.tools[0].type, 'web_search');
+    assert.equal(payload.tools[0].external_web_access, true);
+    assert.equal(payload.tool_choice, 'required');
+    assert.equal(payload.max_tool_calls, 3);
+    assert.equal(payload.input.length, 1);
+    for (const extra of [{ project }, { knowledge: 'Private' }, { attachments: [] }, { projectCount: 1 }, { web: 'yes' },
+        { messages: [question.messages[0], { role: 'model', text: 'Private' }, query.messages[0]] }]) {
+        await checkFailure(await service(request({ ...query, ...extra })), [400]);
+    }
+    assert.equal(calls.length, 2);
+    await checkFailure(await service(request(question)), [502]);
+    result.output = [message];
+    await checkFailure(await service(request(query)), [502]);
+    result.output = [search, message, { type: 'function_call' }];
+    await checkFailure(await service(request(query)), [502]);
+    result.output = [search, message];
+    message.content[0].annotations = [];
+    const uncited = await (await service(request(query))).json();
+    assert.deepEqual(uncited.actions, []);
+    assert.doesNotMatch(uncited.reply, /Opens at ten/);
+});
+
 test('the selected project travels as user data and valid suggestions retain one-based indexes', async () => {
     const actions = [
         { kind: 'add_task', text: 'Draw the cover', index: 0 },

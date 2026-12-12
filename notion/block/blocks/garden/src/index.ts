@@ -82,7 +82,9 @@ function render(state: TaskList) {
         rows.set(id, row);
         row.button.textContent = title;
         row.checkbox.setAttribute('aria-label', title);
-        if (!row.checkbox.disabled) row.checkbox.checked = isComplete;
+        // A newer snapshot can arrive before a pending write is acknowledged.
+        // Keep the checkbox, completion count and plant on the same snapshot.
+        row.checkbox.checked = isComplete;
         if (list.children[index] !== row.item) list.insertBefore(row.item, list.children[index] ?? null);
         return { id, title, isComplete };
     });

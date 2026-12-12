@@ -573,6 +573,9 @@ try {
     assert(!await popup.evaluate(text => localStorage.getItem('cells.garden/v1').includes(text), result), 'drafts stay out of the synced garden');
     await add.click();
     await popup.waitForFunction(() => document.querySelector('.popup-capture input')?.value === '');
+    await task.fill('New idea');
+    assert.equal(await layer.inputValue(), 'minerals', 'a new task after a flower starts unfinished in Minerals');
+    await task.clear();
     await popup.getByRole('button', { name: 'Next plant' }).click();
     assert.equal(await task.inputValue(), capture, 'switching back restores the original task');
     assert.equal(await layer.inputValue(), 'minerals');

@@ -293,7 +293,7 @@ class GardenFilesModal extends Modal {
     private offerNotion(snapshot: NotionTasks) {
         const store = this.app.store;
         const before = this.app.toGarden();
-        const { added, updated, protectedCount } = planNotionImport(before, snapshot);
+        const { added, updated, protectedCount } = planNotionImport(before, snapshot, this.app.assetManager);
         const changes = added + updated;
         const lines = [
             snapshot.source.title + ' · ' + countLine(snapshot.tasks.length, 'Notion task', 'Notion tasks'),
@@ -313,7 +313,7 @@ class GardenFilesModal extends Modal {
                         this.offerNotion(snapshot);
                         return;
                     }
-                    const plan = planNotionImport(current, snapshot);
+                    const plan = planNotionImport(current, snapshot, this.app.assetManager);
                     await this.app.replaceGarden(plan.garden);
                     this.setStatus([this.app.hasPendingSave
                         ? 'Tasks imported. Saving is still pending. Check sync before closing.'

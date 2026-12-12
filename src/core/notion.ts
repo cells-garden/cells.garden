@@ -1,3 +1,4 @@
+import type { AssetManager } from './assets';
 import type { Garden, LayerItem, LayerName, ProjectData } from './model';
 import { simpleHash } from './model';
 
@@ -56,18 +57,20 @@ export function readNotionTasks(value: unknown): NotionTasks {
     return { source, tasks };
 }
 
-function sprite(layer: LayerName, key: string) {
+type PlantAssets = Pick<AssetManager, 'getPlantTypeImagePath'>;
+
+function sprite(layer: LayerName, key: string, plantType: string, assets: PlantAssets) {
     const n = simpleHash(key);
     switch (layer) {
         case 'minerals': return 'minerals/mineral' + (n % 12 + 1) + '.png';
         case 'roots': return 'roots/root' + (n % 6 + 1) + '.png';
-        case 'stem': return 'plant_1/stem/stem' + (n % 8 + 1) + '.png';
-        case 'flowers': return 'plant_1/flowers/flower' + (n % 6 + 1) + '.png';
+        case 'stem':
+        case 'flowers': return assets.getPlantTypeImagePath(layer, plantType, n) ?? undefined;
     }
 }
 
 /** A refresh never removes a task, overwrites a local edit or updates someone else's shared plant. */
-export function planNotionImport(current: Garden, { source, tasks }: NotionTasks) {
+export function planNotionImport(current: Garden, { source, tasks }: NotionTasks, assets: PlantAssets) {
     const id = 'notion_' + source.id;
     const target = current.projects.find(p => p.id === id);
     if (target?.sharedPlantId) throw new Error('This plant is shared. Import into a personal garden instead.');
@@ -108,12 +111,13 @@ export function planNotionImport(current: Garden, { source, tasks }: NotionTasks
             if (layer === old.layer) project[layer][old.index] = next;
             else {
                 moved.add(old.item);
-                project[layer].push({ ...next, imagePath: sprite(layer, pageId) });
+                project[layer].push({ ...next, imagePath: sprite(layer, pageId, project.plantType, assets) });
             }
             updated++;
         } else {
             const note = 'https://app.notion.com/p/' + pageId.replaceAll('-', '');
-            project[layer].push({ id: cellId, content: title, isComplete, imagePath: sprite(layer, pageId), note, notion });
+            const imagePath = sprite(layer, pageId, project.plantType, assets);
+            project[layer].push({ id: cellId, content: title, isComplete, imagePath, note, notion });
             added++;
         }
     }

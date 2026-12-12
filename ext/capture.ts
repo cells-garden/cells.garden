@@ -85,6 +85,7 @@ export function taskCapture(parent: HTMLElement, app: GardenApp, notice: (messag
             local.remove(key);
             if (target?.key === key) {
                 field.value = '';
+                layer.value = 'minerals';
                 target.id = 'item_' + crypto.randomUUID();
                 notice(queued ? 'Saved on this device. Waiting to sync.' : 'Task added.');
                 field.focus();

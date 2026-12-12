@@ -2976,6 +2976,42 @@ async function accountScenario(browser, errors) {
     await page.waitForSelector('.kanban-list[data-array="minerals"] .garden-item[data-id="m_me"]');
     assert(state.garden.projects[0].minerals.some(item => item.id === 'm_me' && !item.isComplete));
 
+    // Refresh a Notion source after changing its plant type in the garden.
+    const snapshot = JSON.parse(readFileSync(join(ROOT, 'notion/fixtures/tasks.notion.json'), 'utf8'));
+    const sourcePlant = 'notion_' + snapshot.source.id;
+    const importTasks = async (preview, result) => {
+        await page.click('.auth-pill');
+        await page.click(rowOf('Export or import'));
+        const modal = page.locator('.garden-files-modal');
+        await modal.locator('input[type="file"][multiple]').setInputFiles({
+            name: 'tasks.notion.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(snapshot)),
+        });
+        await modal.getByText(preview, { exact: false }).waitFor();
+        const confirm = modal.getByRole('button', { name: 'Import Notion tasks' });
+        if (result) {
+            await confirm.click();
+            await modal.getByText(result, { exact: true }).waitFor();
+        } else {
+            assert.equal(await confirm.count(), 0, 'unchanged snapshots cannot be imported twice');
+        }
+        await page.keyboard.press('Escape');
+    };
+    await importTasks('Add 4 and update 0.', 'Added 4 and updated 0.');
+    await page.click('.seed-content[data-id="' + sourcePlant + '"]', { button: 'right' });
+    await page.click(rowOf('Plant type'));
+    await page.click('.garden-menu-panel.is-open [data-plant-type="plant_5"]');
+    await page.waitForFunction(id => window.garden.gardenData.find(p => p.id === id)?.plantType === 'plant_5', sourcePlant);
+    snapshot.tasks[0].layer = 'stem';
+    snapshot.tasks.push({ ...snapshot.tasks[3], id: '99999999-0000-4000-8000-000000000005', title: 'Second harvest' });
+    await importTasks('Add 1 and update 1.', 'Added 1 and updated 1.');
+    await importTasks('No changes to import.');
+    const imported = state.garden.projects.find(p => p.id === sourcePlant);
+    assert.equal(imported.minerals.length, 0);
+    assert.equal(imported.stem.length, 2);
+    assert.equal(imported.flowers.length, 2);
+    assert([...imported.stem, ...imported.flowers].every(item => item.imagePath.startsWith('plant_5/')),
+        'new and moved Notion tasks use the chosen artwork');
+
     await page.click('.auth-pill');
     await page.click(rowOf('Settings'));
     assert.equal(await page.locator('.setting-item').filter({ hasText: 'Accessibility' }).count(), 0, 'the experimental panel is deferred');

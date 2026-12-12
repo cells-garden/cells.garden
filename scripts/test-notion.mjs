@@ -73,6 +73,15 @@ function host({ manifest, fixture }) {
                     break;
                 }
                 page.properties[1].checkbox = m.propertiesByKey.done.checkbox;
+                if (window.concurrentEdit) {
+                    // Report our change, then a later edit before confirming the request.
+                    refresh();
+                    const saved = structuredClone(page);
+                    page.properties[1].checkbox = !page.properties[1].checkbox;
+                    refresh();
+                    reply({ page: saved });
+                    break;
+                }
                 reply({ page });
                 refresh();
                 break;
@@ -139,6 +148,14 @@ try {
     assert.equal(changes.length, 1);
     assert.deepEqual(changes[0].propertiesByKey, { done: { type: 'checkbox', checkbox: true } });
     assert.equal(changes[0].target.pageId, fixture.tasks[0].id);
+
+    await page.evaluate(() => { window.concurrentEdit = true; });
+    await toggle.click();
+    await page.waitForFunction(() => window.messages.filter(m => m.type === 'updatePage').length === 2);
+    await block.getByRole('checkbox', { name: fixture.tasks[0].title, disabled: false }).waitFor();
+    await block.getByText('3 of 4 done').waitFor();
+    assert.equal(await toggle.isChecked(), true, 'the latest live update wins during a pending save');
+    await page.evaluate(() => { window.concurrentEdit = false; });
 
     await page.setViewportSize({ width: 320, height: 640 });
     await settle();

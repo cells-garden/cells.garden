@@ -804,6 +804,8 @@ async function scenario(browser, errors) {
     // Plant a seed
     await page.click('.add-column-btn-inner >> nth=1');
     await page.waitForSelector('.modal textarea');
+    assert.equal(await page.locator('.garden-seed-modal').evaluate(el => getComputedStyle(el).boxShadow), 'none');
+    await shot(page, '01a-plant-seed.png');
     await page.fill('.modal textarea', 'Port the garden to the web');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.project-column');

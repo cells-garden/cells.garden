@@ -1795,7 +1795,7 @@
     backdrop-filter: blur(6px);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 8px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
     font-size: 12px;
     font-weight: normal;
     line-height: 1.35;
@@ -1888,7 +1888,7 @@
 .garden-pan-layer .garden-peek-chip.is-selected {
     pointer-events: none;
     border-color: var(--background-modifier-border);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    box-shadow: none;
 }
 
 @media (pointer: coarse) {
@@ -1986,7 +1986,7 @@
     background: var(--background-primary);
     border: 1px solid var(--background-modifier-border);
     border-radius: 6px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
 }
 
 /* Obsidian draws every button as a raised, centred control of a fixed height;
@@ -2242,7 +2242,7 @@
     color: var(--text-normal);
     border: 1px solid var(--background-modifier-border);
     border-radius: 10px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
 }
 
 .garden-notifications-panel.is-pan {

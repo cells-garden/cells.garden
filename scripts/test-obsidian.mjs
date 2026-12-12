@@ -286,6 +286,23 @@ try {
     await page.getByRole('button', { name: 'Back to my garden' }).click();
     await page.locator('.auth-pill-label:text-is("Sign in")').waitFor({ timeout: 5000 });
     assert.equal(await welcome.count(), 0, 'returning from practice skips onboarding');
+    // A native theme can change at runtime. Only the seed dialog drops the host's shadow.
+    const hostTheme = await page.addStyleTag({ content: `
+        body.theme-dark { --background-primary: #14211b; --text-normal: #efe6d3; }
+        .modal { box-shadow: 0 12px 40px black; }
+    ` });
+    await page.evaluate(() => document.body.classList.add('theme-dark'));
+    assert.equal(await page.locator('.garden-bottom-half').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(20, 33, 27)');
+    await page.locator('.add-column-btn-inner').last().click();
+    const seedDialog = page.locator('.garden-seed-modal');
+    assert.deepEqual(await seedDialog.evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.backgroundColor, style.color, style.boxShadow];
+    }), ['rgb(20, 33, 27)', 'rgb(239, 230, 211)', 'none']);
+    await page.keyboard.press('Escape');
+    await seedDialog.waitFor({ state: 'detached' });
+    await page.evaluate(() => document.body.classList.remove('theme-dark'));
+    await hostTheme.evaluate(el => el.remove());
     // A rapid series of synchronous mutations shares a single plugin-data snapshot.
     const writes = await page.evaluate(async () => {
         const before = window.__writes;

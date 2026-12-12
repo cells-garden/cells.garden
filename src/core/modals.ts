@@ -38,6 +38,7 @@ export class CreateProjectModal extends Modal {
 
     onOpen() {
         const { contentEl } = this;
+        this.modalEl.addClass('garden-seed-modal');
         contentEl.createEl("h2", { text: "Plant a new seed" });
         contentEl.createEl('p', { text: 'Give an idea, project or goal a place to grow. Add its next steps as cells.' });
 

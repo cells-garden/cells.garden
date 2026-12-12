@@ -589,7 +589,6 @@ export class GardenView extends View {
             const currentDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
             if (this._peek) this.hidePeek();
 
-            if (document.documentElement.classList.contains('ios-garden')) return;
             if (this.initialPinchDistance > 0) {
                 let newZoom = this.initialPinchZoom * (currentDist / this.initialPinchDistance);
                 newZoom = Math.max(this.minZoomFor(world, viewport), Math.min(this.zoomMax, newZoom));
@@ -1507,7 +1506,7 @@ export class GardenView extends View {
         this.notes = new PinnedNotes(app, {
             jump: ({ project, item }) => {
                 if (this.panView.active) this.panView.exit();
-                if (this.boardHidden()) host.querySelector<HTMLElement>('.garden-board-toggle')?.click();
+                if (!EXTRAS && this.boardHidden()) host.querySelector<HTMLElement>('.garden-board-toggle')?.click();
                 this.showCell(item.id, project.id);
             },
             menu: ({ project, item }, e) => {
@@ -1515,7 +1514,7 @@ export class GardenView extends View {
             },
             unpin: ({ project, item }) => this.togglePin(project.id, item.id),
         });
-        this.panView = new PanView(host, this.contentEl, {
+        this.panView = EXTRAS ? { active: false, exit() { return; } } : new PanView(host, this.contentEl, {
             beforeMove: (entering) => this.beforePanMove(entering),
             afterMove: (entering) => this.afterPanMove(entering),
         });
@@ -2104,7 +2103,7 @@ export class GardenView extends View {
     // gives the zoom and the horizon back when it ends: what stays is how far
     // it was panned.
 
-    private readonly panView: PanView;
+    private readonly panView: Pick<PanView, 'active' | 'exit'>;
     /** The camera and the board's scroll from before pan view, to give back after it. */
     private _panReturn: { zoom: number; ratio: number | null; scroll: ReturnType<GardenView['saveScrollPositions']> } | null = null;
     /** The world x in the middle of the pane, carried across a move. */
@@ -3667,9 +3666,19 @@ export class GardenView extends View {
         }
         // A divider drag, side-panel open/close, phone rotation or window resize
         // keeps the same horizon ratio instead of reusing stale pixel translateY.
+        let hidden = this.boardHidden();
         this._viewportObserver = new ResizeObserver(() => {
             if (!viewport.isConnected) return;
-            this.resizeCameraToViewport(viewport, world);
+            // The board covers the lower scene. Keep the camera in screen pixels
+            // on toggle, while real resizes and divider drags still reframe it.
+            const toggled = hidden !== this.boardHidden();
+            hidden = this.boardHidden();
+            if (EXTRAS && toggled && viewport.offsetWidth === this._lastViewportSize?.width) {
+                this._lastViewportSize.height = viewport.offsetHeight;
+                this.applyWorldTransform(world, viewport);
+            } else {
+                this.resizeCameraToViewport(viewport, world);
+            }
             // The board shown again (its toggle, or B) takes the chip away; otherwise it keeps to its part.
             this.followPeek();
         });
@@ -3816,6 +3825,13 @@ export class GardenView extends View {
             const viewport = this.viewport;
             const part = viewport ? this.findPart(viewport, itemId, projectId) : null;
             if (!part && this.app.pressedPage(projectId, itemId)) {
+                if (EXTRAS) {
+                    const project = this.app.gardenData.find(p => p.id === projectId);
+                    const flower = project?.flowers.find(f => f.id === itemId);
+                    if (!project || !flower) return false;
+                    pressFlower(this.app, project, flower);
+                    return true;
+                }
                 // A notification still leads to the result card after its bloom went into the book.
                 this.containerEl.ownerDocument.querySelector<HTMLElement>('.garden-board-toggle')?.click();
                 return false;
@@ -3824,6 +3840,18 @@ export class GardenView extends View {
             const frame = viewport.getBoundingClientRect();
             const box = worldRect(part);
             if (box.right > frame.left && box.left < frame.right && box.bottom > frame.top && box.top < frame.bottom) {
+                this.showPeek(part, true);
+                return true;
+            }
+            // Keep the board closed even for a pinned note or a link to a distant plant.
+            if (EXTRAS) {
+                const world = this.world;
+                if (!world) return false;
+                this.currentTranslateX += frame.left + frame.width / 2 - (box.left + box.width / 2);
+                this.currentTranslateY += frame.top + frame.height / 2 - (box.top + box.height / 2);
+                this.applyWorldTransform(world, viewport);
+                this.settleCamera(false);
+                this.scheduleViewStateSave();
                 this.showPeek(part, true);
                 return true;
             }
@@ -4292,10 +4320,6 @@ export class GardenView extends View {
                 document.querySelector<HTMLElement>('.garden-board-toggle')?.click();
             } },
             { label: 'Fit garden', key: '0', run: () => this.fitGarden() },
-            { label: 'Pan view', key: 'G', run: () => {
-                if (this.isDrawingMode) this.exitDrawingMode();
-                this.panView.enter();
-            } },
             { label: 'Drawing mode', key: 'D', run: () => { this.enterDrawingMode(); this.selectTool(false); } },
             { label: 'Eraser', key: 'E', run: () => { this.enterDrawingMode(); this.selectTool(true); } },
         );
@@ -4353,11 +4377,6 @@ export class GardenView extends View {
             if (!mod && key === 'Escape' && this.isDrawingMode) {
                 e.preventDefault();
                 if (!e.repeat) this.exitDrawingMode();
-                return;
-            }
-            if (this.panView.active && !mod && enabled && lower === 'g') {
-                e.preventDefault();
-                if (!e.repeat) this.panView.exit();
                 return;
             }
             if (!mod && ((this.peeking() && key.startsWith('Arrow')) || (enabled && ['+', '=', '-', '0'].includes(key)))) {

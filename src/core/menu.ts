@@ -24,6 +24,8 @@ export interface MenuItem {
      * acting and closing the menu. One panel is open at a time.
      */
     panel?: MenuPanel;
+    /** A collapsible set of rows, each retaining its own actions. */
+    group?: MenuItem[];
     /**
      * More things to do with what the row stands for (a garden: rename it,
      * share it, delete it), behind a ⋯ button at the row's far end. The ⋯
@@ -92,7 +94,7 @@ function stopsIn(root: HTMLElement) {
     return Array.from(root.querySelectorAll<HTMLElement>(
         'button, input, select, textarea, a[href], summary, [tabindex], [contenteditable="true"]',
     )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled, [aria-disabled="true"]') &&
-        !el.closest('[hidden], [inert]') && el.getClientRects().length);
+        !el.closest('[hidden], [inert], .garden-menu-panel:not(.is-open)') && el.getClientRects().length);
 }
 
 function editing(el: HTMLElement) {
@@ -201,14 +203,16 @@ export function openMenu(
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
             if (!inside) return;
             const split = from.closest('.garden-menu-split');
-            const entry = panels.find(p => p.panel.contains(from) || p.control === from || split?.contains(p.control));
+            const own = panels.find(p => p.control === from || split?.contains(p.control));
+            const parent = panels.find(p => p.panel === from.closest('.garden-menu-panel'));
+            const entry = e.key === 'ArrowRight' || own?.panel.hasClass('is-open') ? own : parent;
             if (e.key === 'ArrowRight') {
                 if (!entry || entry.panel.contains(from)) return;
                 if (entry.panel.hasClass('is-open')) focusPanel(entry.panel);
                 else entry.control.click();
                 enterFrom = from;
             } else if (entry?.panel.hasClass('is-open')) {
-                const back = enterFrom ?? entry.control;
+                const back = enterFrom && !entry.panel.contains(enterFrom) ? enterFrom : entry.control;
                 entry.control.click();
                 back.focus();
             } else if (from.hasClass('garden-menu-more')) {
@@ -240,7 +244,7 @@ export function openMenu(
         enterFrom = undefined;
         const opening = !open.panel.hasClass('is-open');
         for (const p of panels) {
-            const on = opening && p === open;
+            const on = p.panel.contains(open.control) || (opening && p === open);
             p.panel.toggleClass('is-open', on);
             p.control.toggleClass('is-open', on);
             p.control.setAttribute('aria-expanded', String(on));
@@ -272,12 +276,12 @@ export function openMenu(
         };
     };
 
-    for (const item of items) {
+    const render = (parent: HTMLElement, item: MenuItem) => {
         if (item.heading) {
-            const heading = menu.createDiv({ cls: 'garden-menu-heading' });
+            const heading = parent.createDiv({ cls: 'garden-menu-heading' });
             if (!item.button) {
                 heading.setText(item.label);
-                continue;
+                return;
             }
             // The heading's text and its button side by side; the button is
             // the only part of a heading that does anything.
@@ -290,15 +294,15 @@ export function openMenu(
                 attr: { type: 'button', 'aria-label': label, title: label },
             });
             acts(button, onClick);
-            continue;
+            return;
         }
         const actions = !item.panel && !item.disabled && item.actions?.length ? item.actions : null;
         // A row with actions shares its line with its ⋯, in a box that holds both.
-        const line = actions ? menu.createDiv('garden-menu-split') : menu;
+        const line = actions ? parent.createDiv('garden-menu-split') : parent;
         const row = menuRow(line, item);
         if (item.disabled) {
             row.disabled = true;
-            continue;
+            return;
         }
         if (actions) {
             const name = item.actionsLabel ?? `More for ${item.label}`;
@@ -307,7 +311,7 @@ export function openMenu(
                 text: '⋯',
                 attr: { type: 'button', 'aria-label': name, title: name, 'aria-expanded': 'false' },
             });
-            const panel = menu.createDiv({
+            const panel = parent.createDiv({
                 cls: 'garden-menu-panel garden-menu-actions',
                 attr: { id: `garden-menu-panel-${++panelCount}` },
             });
@@ -324,14 +328,15 @@ export function openMenu(
                 toggle(entry, e);
             };
         }
-        if (item.panel) {
-            const panel = menu.createDiv({ cls: 'garden-menu-panel', attr: { id: `garden-menu-panel-${++panelCount}` } });
+        if (item.panel || item.group) {
+            const panel = parent.createDiv({ cls: 'garden-menu-panel', attr: { id: `garden-menu-panel-${++panelCount}` } });
             row.addClass('has-panel');
             row.setAttribute('aria-expanded', 'false');
             row.setAttribute('aria-controls', panel.id);
             const entry = { control: row, panel };
             panels.push(entry);
-            const end = item.panel(panel, {
+            for (const child of item.group ?? []) render(panel, child);
+            const end = item.panel?.(panel, {
                 close: () => close(),
                 setSub: (text) => {
                     const sub = row.querySelector('.garden-menu-sub') ?? row.createSpan({ cls: 'garden-menu-sub' });
@@ -346,10 +351,11 @@ export function openMenu(
                 e.stopPropagation();
                 toggle(entry, e);
             };
-            continue;
+            return;
         }
         acts(row, item.onClick);
-    }
+    };
+    for (const item of items) render(menu, item);
 
     // Up and down walk the rows and whatever an open panel shows, a row's ⋯
     // and a heading's button among them, in the order they are on screen; a

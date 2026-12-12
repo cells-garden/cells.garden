@@ -10,6 +10,7 @@
 //                                              status bar badge of a notification (push-sw.js)
 //
 // "npm run icons -- --badge" renders the badge alone.
+// "npm run icons -- --dev" packages the native star flower for dev installs only.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -49,7 +50,18 @@ async function renderBadge(file, size) {
     console.log(`wrote ${relative(ROOT, file)}`);
 }
 
-if (!process.argv.includes('--badge')) {
+if (process.argv.includes('--dev')) {
+    const flower = readFileSync(join(ROOT, 'src/assets/pack/plant_11/flowers/flower2.png'));
+    // Frame the bloom at (30.5, 16) in its 47 x 24 sprite within the maskable safe area.
+    for (const size of [180, 192, 512]) {
+        await page.setViewportSize({ width: size, height: size });
+        await page.setContent(`<body style="margin:0;background:#1e1e1e;overflow:hidden">
+            <img style="position:absolute;width:172%;left:-61.6%;top:-8.5%;image-rendering:pixelated"
+                src="data:image/png;base64,${flower.toString('base64')}"></body>`);
+        await page.locator('img').evaluate((img) => img.decode());
+        await page.screenshot({ path: join(ROOT, 'public', `dev-icon-${size}.png`) });
+    }
+} else if (!process.argv.includes('--badge')) {
     for (const size of [16, 32, 48, 128]) {
         await render(join(ROOT, 'ext', 'public', 'icons', `icon-${size}.png`), size, { radius: Math.round(size * 3 / 16) });
     }
@@ -58,6 +70,6 @@ if (!process.argv.includes('--badge')) {
     }
     await render(join(ROOT, 'public', 'icon-maskable-512.png'), 512, { inset: 512 * 0.1 });
 }
-await renderBadge(join(ROOT, 'public', 'badge-96.png'), 96);
+if (!process.argv.includes('--dev')) await renderBadge(join(ROOT, 'public', 'badge-96.png'), 96);
 
 await browser.close();

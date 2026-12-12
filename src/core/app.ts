@@ -488,11 +488,18 @@ export class GardenApp {
 
     /** Add a plant at the right end of the row and save. */
     async addProject(project: ProjectData): Promise<void> {
+        await this.addProjects([project]);
+    }
+
+    /** Prepare the entire batch before touching the board, then render and save once. */
+    async addProjects(projects: ProjectData[]): Promise<boolean> {
+        const batch = projects.map((project, index) =>
+            this.assetManager.fitPlant({ ...project, order: this.gardenData.length + index }));
         if (this.focusId) this.setFocus();
-        this.gardenData.push(this.assetManager.fitPlant({ ...project, order: this.gardenData.length }));
+        this.gardenData.push(...batch);
         this.arrange();
         this.view?.scheduleRender();
-        await this.saveGardenData();
+        return this.saveGardenData();
     }
 
     toGarden(): Garden {

@@ -366,7 +366,9 @@ export class BoardToggleButton {
     constructor(host: HTMLElement) {
         this.el = host.createEl('button', { cls: 'garden-board-toggle', attr: { type: 'button' } });
         setIcon(this.el, ICONS.board);
-        this.apply(local.get(BoardToggleButton.KEY) === 'hidden');
+        const preference = local.get(BoardToggleButton.KEY);
+        const phone = document.documentElement.classList.contains('iphone-garden');
+        this.apply(preference === 'hidden' || (phone && preference !== 'shown'));
         this.el.addEventListener('click', (e) => {
             e.stopPropagation();
             const next = document.documentElement.dataset.board !== 'hidden';

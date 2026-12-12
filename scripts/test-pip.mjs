@@ -94,7 +94,7 @@ try {
         assert.doesNotMatch(await dialog.innerText(), /private draft/);
         respond = route => route.fulfill({ status: 429, json: { error: 'unavailable' } });
         await send('Try this.');
-        await dialog.getByText(/short break/).waitFor();
+        await dialog.getByText(/Try again in a minute/).waitFor();
         assert.deepEqual(requests[2].data, { messages: [{ role: 'user', text: 'Try this.' }] });
         assert.equal(await field.inputValue(), 'Try this.');
         respond = route => route.fulfill({ status: 402, json: { error: 'unavailable' } });
@@ -155,6 +155,8 @@ try {
         const request = page.waitForRequest('**/api/pip');
         await send('Cancel this.');
         await request;
+        assert.equal(await dialog.locator('.pip-status').innerText(), '');
+        assert.equal(await dialog.getAttribute('aria-busy'), 'true');
         assert.deepEqual(requests.at(-1).data, { messages: [{ role: 'user', text: 'Cancel this.' }] });
         if (width < 500) await click('Stop');
         else {
@@ -168,6 +170,55 @@ try {
         await dialog.getByLabel('Project', { exact: true }).selectOption('test-1');
         assert.equal(await field.inputValue(), '');
         assert.equal(await log.textContent(), '');
+        const url = '/garden/00000000-0000-4000-8000-000000000001';
+        await page.evaluate(path => {
+            history.replaceState(null, '', path + '?token=private#secret');
+            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+                writeText: async link => { window.copied = link; },
+            } });
+        }, url);
+        const beforeCopy = requests.length;
+        await send('please copy this boards url to my clipboard');
+        await dialog.getByText('Copied.', { exact: true }).waitFor();
+        const expected = new URL(url, page.url()).href;
+        assert.equal(await page.evaluate(() => window.copied), expected);
+        await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('denied'); }; });
+        await send('Copy the board link.');
+        await dialog.getByText('Copy the selected link.').waitFor();
+        assert.equal(await field.inputValue(), expected);
+        assert.equal(await field.evaluate(e => e.selectionEnd - e.selectionStart), expected.length);
+        assert.equal(requests.length, beforeCopy);
+        await send('Create 5 new projects for me, make them oddly surprising');
+        await dialog.waitFor({ state: 'detached' });
+        await page.locator('.auth-note').waitFor();
+        assert.equal(requests.length, beforeCopy);
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => { window.garden.requirePlantSignIn = () => false; });
+        await page.keyboard.press('p');
+        respond = route => route.fulfill({ status: 402, json: { error: 'unavailable' } });
+        await send('create 5 new projects for me, make them oddly surprising');
+        await dialog.getByRole('button', { name: 'Plant 5 projects' }).waitFor();
+        assert.equal(await dialog.locator('summary').count(), 5);
+        assert.equal(await page.evaluate(() => window.garden.gardenData.length), 2);
+        const projects = Array.from({ length: 5 }, (_, i) => ({ title: 'Book ' + i, task: 'Sketch ' + i }));
+        respond = route => route.fulfill({ json: { reply: 'Ideas', actions: [], projects } });
+        await send('Create 5 new projects for me, make them oddly surprising');
+        const plant = dialog.getByRole('button', { name: 'Plant 5 projects' });
+        await plant.waitFor();
+        assert.equal(requests.at(-1).data.projectCount, 5);
+        assert.equal(requests.at(-1).data.project, undefined);
+        assert.equal(await dialog.locator('summary').count(), 5);
+        assert.equal(await page.evaluate(() => window.garden.gardenData.length), 2);
+        await dialog.locator('summary').first().click();
+        await dialog.getByText('Sketch 0', { exact: true }).waitFor();
+        await plant.evaluate(button => { button.click(); button.click(); });
+        await dialog.getByText('5 planted.', { exact: true }).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.garden.gardenData.slice(2).map(p => ({
+            title: p.seed, task: p.minerals[0].content,
+        }))), projects);
+        await send('Create a project called Book 0');
+        await dialog.getByText('That name is already in use.').waitFor();
+        assert.equal(await suggestion.count(), 0);
         await page.evaluate(() => window.garden.preparePrivateUser(null));
         await dialog.waitFor({ state: 'detached' });
         assert.deepEqual(errors, []);

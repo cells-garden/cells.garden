@@ -15,7 +15,6 @@ import { reflectionMenu } from './reflections';
 import { installLogbookOrientation } from './logbook-orientation';
 import { pipRequest } from './pip-request';
 import { privateReady } from './private-garden';
-import { modifier } from './shortcuts';
 import { gardenTags, tagKey } from './tags';
 import { NotificationCenter, sendAssignNotice } from './notifications';
 import { NotificationBell } from './notify-panel';
@@ -160,14 +159,12 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         onClick: () => new SettingsModal(account, app, appearanceInSettings).open(),
     });
     const practice = { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') };
-    const quick = EXTRAS ? [{
-        label: 'Quick actions', sub: matchMedia('(pointer: coarse)').matches ? undefined : modifier() + ' K',
-        onClick: () => app.view?.openQuickActions(),
-    }] : [];
-    const tour = EXTRAS && options.openTour ? [{
-        label: 'Garden tour', onClick: () => options.openTour?.(app),
-        actionsLabel: 'More ways to learn', actions: [practice],
-    }] : [];
+    const openAbout = () => routes ? location.assign('/about/') : new AboutModal().open();
+    const tour = EXTRAS && options.openTour;
+    const help = helpItem(openAbout, tour ? [
+        ['Garden tour', () => tour(app)],
+        [practice.label, practice.onClick],
+    ] : []);
 
     try {
         await app.mount(host);
@@ -193,9 +190,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         if (EXTRAS) {
             const menu = host.createEl('button', { type: 'button', text: 'Garden', cls: 'garden-files-button' });
             menu.onclick = () => openMenu([
-                ...quick,
                 ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
-                ...tour,
+                help,
                 ...(appearanceInSettings ? [settingsItem(null)] : []),
                 { label: 'Export or import', onClick: () => openGardenFiles(app) },
             ], menu);
@@ -551,7 +547,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             sub: itemCount ? itemCount + ' placed' : undefined,
             onClick: () => new ItemsModal(app).open(),
         }] : [];
-        const openAbout = () => routes ? location.assign('/about/') : new AboutModal().open();
         const about: MenuItem = { label: 'About', onClick: openAbout };
         // The practice garden, display settings and About are available before
         // sign-in. auth.ts puts Sign in first.
@@ -562,13 +557,12 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         const appearance = !appearanceInSettings && options.openAppearance ? [{ label: 'Appearance', onClick: options.openAppearance }] : [];
         if (!uid && routes) {
             return [
-                ...quick,
-                ...(tour.length ? tour : [practice]),
+                ...(tour ? [] : [practice]),
                 ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
                 ...itemsMenu,
                 ...appearance,
                 settingsItem(null),
-                about,
+                tour ? help : about,
                 ...tagsMenu(app),
             ];
         }
@@ -581,18 +575,19 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             },
             onName: (name) => people?.updateMe({ name }),
         } : null;
+        const files = { label: 'Export or import', onClick: () => openGardenFiles(app) };
+        const profile = account && {
+            label: 'My profile',
+            onClick: () => {
+                if (routes) location.assign(userPath(account.userId));
+                else new SettingsModal(account).open();
+            },
+        };
+        const profileItems: MenuItem[] | null = EXTRAS && routes && profile ? [profile, files] : null;
         const common: MenuItem[] = [
-            ...quick,
-            ...(account ? [{
-                label: 'My profile',
-                onClick: () => {
-                    if (routes) location.assign(userPath(account.userId));
-                    else new SettingsModal(account).open();
-                },
-            }] : []),
+            ...(profile ? [profileItems ? { label: 'Profile', group: profileItems } : profile] : []),
             ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
             ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
-            ...tour,
             ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
                 : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
             ...itemsMenu,
@@ -604,8 +599,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             ...tagsMenu(app),
             ...appearance,
             settingsItem(account),
-            { label: 'Export or import', onClick: () => openGardenFiles(app) },
-            helpItem(openAbout),
+            ...(profileItems ? [] : [files]),
+            help,
         ];
         if (!uid || (embedded && (reconnect || !navigator.onLine)) || !(await sharingAvailable(supabase))) return common;
         const sharing = await Promise.all([
@@ -698,7 +693,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             }).open(),
         });
 
-        const items: MenuItem[] = [{
+        const heading: MenuItem = {
             label: 'Gardens',
             heading: true,
             button: {
@@ -712,7 +707,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                     }
                 }).open(),
             },
-        }, {
+        };
+        const items: MenuItem[] = [{
             label: 'My garden',
             active: !shared,
             onClick: () => { openGarden(uid, null).catch(fail); },
@@ -740,13 +736,17 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 actions: [leaveItem(g)],
             });
         }
-        items.push({
+        const switcher: MenuItem[] = EXTRAS ? [{
+            label: 'Gardens',
+            group: [...items, { label: 'New garden space', onClick: heading.button?.onClick }],
+        }] : [heading, ...items];
+        (profileItems ?? switcher).push({
             label: 'Friends',
             sub: offers.length ? `${offers.length} new` : undefined,
             onClick: () => new FriendsModal(supabase, uid, plantOffered,
                 routes ? (id) => location.assign(userPath(id)) : undefined).open(),
         });
-        return [...items, ...common];
+        return [...switcher, ...common];
     });
 
     let askedToSignIn = false;

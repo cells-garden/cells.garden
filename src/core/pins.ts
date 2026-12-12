@@ -428,7 +428,7 @@ export class PinnedNotes {
         close.onclick = () => this.actions.unpin(cell);
         const title = button(head, 'garden-pin-title', item.content);
         drawTitle(title.createSpan(), item);
-        const jump = button(head, 'garden-pin-jump', 'Show in board · ' + project.seed);
+        const jump = button(head, 'garden-pin-jump', 'Go to ' + project.seed);
         jump.onclick = () => this.actions.jump(cell);
         const body = card.createDiv('garden-pin-body');
         const fold = () => {

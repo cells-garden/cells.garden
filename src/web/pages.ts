@@ -2,6 +2,7 @@
 import { GardenApp } from '../core/app';
 import { AuthPill } from '../core/auth';
 import { avatarEl } from '../core/avatar';
+import { helpItem } from '../core/support';
 import { openMenu } from '../core/menu';
 import { gardenPath } from '../core/routes';
 import { applyScene } from '../core/scene';
@@ -56,9 +57,9 @@ export async function tutorialPage(host: HTMLElement) {
     const menu = host.createEl('button', { cls: 'auth-pill', text: 'Tutorial garden', attr: { type: 'button' } });
     menu.addEventListener('click', () => openMenu([
         { label: 'Practice here. Changes stay on this device.', heading: true },
-        ...(EXTRAS ? [{ label: 'Garden tour', onClick: () => openTour(app) }] : []),
         { label: 'My garden', onClick: () => location.assign('/') },
-        { label: 'About cells.garden', onClick: () => location.assign('/about/') },
+        EXTRAS ? helpItem(() => location.assign('/about/'), [['Garden tour', () => openTour(app)]])
+            : { label: 'About cells.garden', onClick: () => location.assign('/about/') },
     ], menu));
 }
 

@@ -81,9 +81,11 @@ async function check(base, phone) {
     };
     if (phone) {
         await page.locator('.auth-pill:visible, .garden-files-button:visible').first().tap();
-        await page.locator('.garden-context-menu .garden-menu-label').getByText('Quick actions', { exact: true }).tap();
-        await search.waitFor();
-    } else await open('Control+k');
+        await page.locator('.garden-context-menu').waitFor();
+        assert.equal(await page.locator('.garden-context-menu .garden-menu-label:text-is("Quick actions")').count(), 0);
+        await press('Escape');
+    }
+    await open('Control+k');
     await shot('quick', quick);
     for (const otherText of ['moonlight', 'charcoal']) {
         await search.fill(otherText);
@@ -116,7 +118,7 @@ async function check(base, phone) {
     await page.evaluate(() => window.garden.setTagHidden('outdoors', true));
     await settled(1);
     await open('Meta+k');
-    for (const hidden of ['Winter garden', 'snowdrops']) {
+    for (const hidden of ['Winter garden', 'snowdrops', 'Pan view']) {
         await search.fill(hidden);
         assert.equal(await options.count(), 0, 'hidden titles cannot be searched');
     }
@@ -214,13 +216,14 @@ async function check(base, phone) {
     await settled(2);
 
     await press('g');
-    const pan = page.locator('.garden-pan-layer');
-    await pan.waitFor();
+    assert.equal(await page.locator('.garden-pan-toggle, .garden-pan-layer').count(), 0);
+    await press('b');
+    await page.locator('.garden-bottom-half').waitFor({ state: 'hidden' });
     await frame();
-    const world = pan.locator('.garden-world');
+    const world = page.locator('.garden-world');
     const size = async () => (await world.boundingBox()).width;
     await press('0');
-    const pane = await pan.locator('.garden-canvas-viewport').boundingBox();
+    const pane = await page.locator('.garden-canvas-viewport').boundingBox();
     const fit = await world.boundingBox();
     const fitted = fit.width;
     assert.ok(Math.abs(Math.max(fitted / pane.width, fit.height / pane.height) - 0.9) < 0.02);
@@ -237,7 +240,8 @@ async function check(base, phone) {
     assert.ok(await size() < enlarged.width);
     await press('0');
     assert.ok(Math.abs(await size() - fitted) < 1);
-    await close(pan);
+    await press('b');
+    await page.locator('.garden-bottom-half').waitFor();
     await press('d');
     const toolbar = page.locator('.drawing-toolbar');
     await toolbar.locator('.is-active[aria-label="Drawing mode"]').waitFor();

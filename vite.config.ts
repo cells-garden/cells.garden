@@ -42,6 +42,8 @@ export function extrasFlag(command: string, fromDevBranch: boolean): string {
 
 // The web app is the core build.
 export default defineConfig(({ command, mode }) => {
+    const devInstall = command === 'serve' || process.env.VERCEL_GIT_COMMIT_REF === 'dev';
+    const installName = 'Garden:DEV';
     return {
         root: 'src/web',
         publicDir: '../../public',
@@ -54,6 +56,16 @@ export default defineConfig(({ command, mode }) => {
             __CELLS_WEB_PUSH__: 'true',
         },
         plugins: [
+            devInstall && {
+                name: 'dev-install',
+                transformIndexHtml(html) {
+                    return html
+                        .replace(/<title>.*?<\/title>/, `<title>${installName}</title>`)
+                        .replace('name="apple-mobile-web-app-title" content="Garden"', `name="apple-mobile-web-app-title" content="${installName}"`)
+                        .replace('href="/icon.svg" type="image/svg+xml"', 'href="/dev-icon-192.png" type="image/png"')
+                        .replace('href="/icon-180.png"', 'href="/dev-icon-180.png"');
+                },
+            },
             // Serve guide links like /guide/ before Vite falls back to the garden.
             {
                 name: 'public-directory-index',
@@ -94,10 +106,10 @@ export default defineConfig(({ command, mode }) => {
                 registerType: 'autoUpdate',
                 injectRegister: false,
                 // public/ files to precache on top of the manifest icons.
-                includeAssets: ['icon-180.png'],
+                includeAssets: [devInstall ? 'dev-icon-180.png' : 'icon-180.png'],
                 manifest: {
-                    name: 'cells.garden',
-                    short_name: 'Garden',
+                    name: devInstall ? installName : 'cells.garden',
+                    short_name: devInstall ? installName : 'Garden',
                     description: 'A free visual project planner where tasks grow into a pixel-art garden.',
                     start_url: './',
                     scope: './',
@@ -105,7 +117,10 @@ export default defineConfig(({ command, mode }) => {
                     orientation: 'any',
                     background_color: '#1e1e1e',
                     theme_color: '#1e1e1e',
-                    icons: [
+                    icons: devInstall ? [
+                        { src: 'dev-icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+                        { src: 'dev-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+                    ] : [
                         { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
                         { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
                         { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

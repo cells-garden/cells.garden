@@ -32,10 +32,10 @@ after(() => {
     mock.restoreAll();
 });
 
-function candidate(actions = []) {
+function candidate(actions = [], data = { reply, actions }) {
     return Response.json({ status: 'completed', output: [{ type: 'reasoning', summary: [diagnostic] }, {
         type: 'message', role: 'assistant', status: 'completed',
-        content: [{ type: 'output_text', text: JSON.stringify({ reply, actions }) }],
+        content: [{ type: 'output_text', text: JSON.stringify(data) }],
     }] });
 }
 
@@ -75,6 +75,26 @@ async function checkFailure(response, statuses) {
         assert.ok(!output.includes(value), 'Internal details escaped in the response');
     }
 }
+
+test('project generation is exact, bounded and cannot smuggle another action', async () => {
+    const projects = Array.from({ length: 5 }, (_, i) => ({ title: 'Idea ' + i, task: 'Draw ' + i }));
+    let output = { projects };
+    const { service, calls } = fixture({ generate: () => candidate([], output) });
+    const data = { ...question, projectCount: 5 };
+    const response = await service(request(data));
+    assert.deepEqual((await response.json()).projects, projects);
+    const schema = JSON.parse(calls.at(-1).body).text.format.schema.properties.projects;
+    assert.equal(schema.minItems, 5);
+    assert.equal(schema.maxItems, 5);
+    for (const projectCount of [0, 11, 1.5, '5']) {
+        await checkFailure(await service(request({ ...data, projectCount })), [400]);
+    }
+    for (output of [
+        { projects: projects.slice(1) }, { projects, actions: [action('rest')] },
+        { projects: projects.map(p => ({ ...p, title: 'Same' })) },
+        { projects: projects.map(p => ({ ...p, task: 'a\nb' })) },
+    ]) await checkFailure(await service(request(data)), [502]);
+});
 
 test('a question returns the reply and keeps the two sets of credentials separate', async () => {
     const { service, calls } = fixture();

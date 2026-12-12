@@ -132,7 +132,7 @@ function keyboard(): Group[] {
     return [
         ['Garden', [
             ['Quick actions', mod + ' K  or  /'], ['Shortcuts & gestures', '?'], ['Toggle board', 'B'],
-            ['Pan view', 'G'], ['Pan without the board', '← ↑ ↓ →'], ['Zoom in, out, fit', '+ − 0'],
+            ['Move garden with board hidden', '← ↑ ↓ →'], ['Zoom in, out, fit', '+ − 0'],
             ['Pen, eraser', 'D E'], ['Exit or deselect', 'Esc'],
         ]],
         ['Project', [
@@ -193,7 +193,6 @@ export function drawControls(modal: Modal) {
         for (const [heading, rows] of onTouch ? touch : keyboard()) {
             body.createEl('h3', { text: heading });
             for (const [label, value] of rows) {
-                if (value === 'Pinch' && document.documentElement.classList.contains('ios-garden')) continue;
                 const row = body.createDiv('controls-line');
                 row.createSpan({ text: label });
                 row.createEl(onTouch ? 'strong' : 'kbd', { text: value });

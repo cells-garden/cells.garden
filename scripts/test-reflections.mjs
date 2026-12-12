@@ -116,6 +116,10 @@ try {
         });
         const menu = async name => {
             await page.locator('.auth-pill, .garden-files-button').first().click();
+            if (name === 'Garden tour') {
+                assert.equal(await page.locator('.garden-context-menu .garden-menu-label:text-is("Garden tour"):visible').count(), 0);
+                await page.locator('.garden-context-menu .garden-menu-label:text-is("Help")').click();
+            }
             if (['Private notes', 'Project archive', 'Seeds and drafts'].includes(name)) {
                 await page.getByRole('button', { name: 'More logbook options', exact: true }).click();
             }

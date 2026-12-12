@@ -23,7 +23,8 @@ const IOS = isIos(nav.userAgent, nav.maxTouchPoints);
 if (IOS) document.documentElement.dataset.lite = 'true';
 const installed = (nav as Navigator & { standalone?: boolean }).standalone === true
     || window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
-if (installed && /iPhone|iPod/.test(nav.userAgent)) {
+const iphone = /iPhone|iPod/.test(nav.userAgent);
+if (installed && iphone) {
     const root = document.documentElement;
     root.dataset.standalone = 'iphone';
     const fitScreen = () => {
@@ -79,6 +80,7 @@ const iosGarden = EXTRAS && IOS && !!route && ['home', 'garden', 'invite'].inclu
 // dialogs outside #app. Safari can still start a pinch in a nested scroller.
 if (iosGarden) {
     document.documentElement.classList.add('ios-garden');
+    if (iphone) document.documentElement.classList.add('iphone-garden');
     // Board selection stops propagation. Cancel only the browser's default,
     // leaving the contacts for selection, drawing and the garden camera.
     document.addEventListener('touchmove', event => {

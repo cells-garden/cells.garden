@@ -70,6 +70,9 @@
     white-space: pre-wrap;
 }
 .pip-results > :not([hidden], :empty) { margin: 10px 12px; }
+.pip-suggestions details ~ button { position: sticky; bottom: 0; }
+.pip-suggestions summary { cursor: pointer; padding: 6px 0; }
+.pip-suggestions details div { color: var(--text-muted); padding: 0 0 6px 14px; }
 .pip-results .pip-status { color: var(--text-muted); }
 .pip-results :is(.pip-suggestions, .pip-options):not([hidden], :empty) {
     display: grid;

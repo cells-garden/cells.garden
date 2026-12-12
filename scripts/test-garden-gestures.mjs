@@ -223,10 +223,6 @@ async function check(browser, base, userAgent, width, height) {
         const box = await viewport.boundingBox();
         return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height * 0.3) };
     };
-    const perched = await camera();
-    await checkPip(page, { start, move, end, cancel, sky, frame }, userAgent === tablet);
-    assert.deepEqual(await camera(), perched, 'Pip interactions do not move the garden');
-    assert.equal(await snapshot(), original, 'local read commands do not change the garden');
     const pair = ({ x, y }, radius = 52) => [{ x: x - radius, y, id: 0 }, { x: x + radius, y, id: 1 }];
     const fit = async () => {
         await start(pair(await sky()));
@@ -237,6 +233,12 @@ async function check(browser, base, userAgent, width, height) {
         near(view.y + view.height / 2, box.y + box.height / 2, 'vertical center');
         near(Math.max(view.width / box.width, view.height / box.height) * 100, 90, 'fit');
     };
+
+    if (userAgent === phone) await fit();
+    const perched = await camera();
+    await checkPip(page, { start, move, end, cancel, sky, frame }, userAgent === tablet);
+    assert.deepEqual(await camera(), perched, 'Pip interactions do not move the garden');
+    assert.equal(await snapshot(), original, 'local read commands do not change the garden');
 
     if (userAgent === phone) {
         await page.locator('.garden-worm-hitbox').waitFor();
@@ -253,6 +255,7 @@ async function check(browser, base, userAgent, width, height) {
         await start(pair({ x: 180, y }));
         await move(pair({ x: 198, y }, 80));
         await cancel();
+        await page.waitForTimeout(400); // Let the zoom settle before measuring the next stroke.
         assert.equal(await ink(), 0, 'a pinch leaves no dot or line');
         const before = await camera();
         await start([{ x: 120, y, id: 0 }]);
@@ -263,23 +266,28 @@ async function check(browser, base, userAgent, width, height) {
         await tool('Exit drawing mode');
     }
 
-    for (const panView of [false, true]) {
-        if (panView) {
-            await page.locator('.garden-pan-toggle').tap();
-            await page.locator('.garden-pan-layer .garden-world').waitFor();
-            await frame();
-        }
+    if (userAgent === phone) {
+        const toggle = page.locator('.garden-board-toggle');
+        assert.equal(await toggle.getAttribute('aria-label'), 'Show the board');
+        await frame();
+        const closed = await camera();
+        await toggle.tap();
+        await frame();
+        assert.deepEqual(await camera(), closed, 'opening the board leaves the camera in place');
+    }
+    assert.equal(await page.locator('.garden-pan-toggle, .garden-pan-layer').count(), 0);
+    {
         await fit();
         const origin = await sky();
         const before = await camera();
         await start(pair(origin, 36));
         await move(pair(origin, 90));
         const enlarged = await camera();
-        assert.deepEqual(enlarged, before, 'iOS pinch leaves the camera fixed');
+        assert.ok(enlarged.width > before.width, 'pinch zooms only the garden');
         const shifted = { x: origin.x + 16, y: origin.y - 12 };
         await move(pair(shifted, 108));
         const zoomed = await camera();
-        assert.deepEqual(zoomed, before, 'two contacts cannot move the scene');
+        assert.ok(zoomed.width >= enlarged.width, 'pinch continues zooming');
         await end();
         await frame();
         assert.deepEqual(await page.evaluate(() => [scrollX, scrollY, visualViewport.scale]), [0, 0, 1]);
@@ -296,7 +304,7 @@ async function check(browser, base, userAgent, width, height) {
         await start([...pair(origin), { x: origin.x, y: origin.y + 55, id: 2 }]);
         await end();
         near((await camera()).width, zoomed.width, 'a third finger cancels the tap');
-        if (!panView) {
+        {
             const board = await page.locator('.kanban-scroll-container').boundingBox();
             await start([...pair(origin), { x: board.x + 12, y: board.y + 60, id: 2 }]);
             await end();
@@ -318,7 +326,6 @@ async function check(browser, base, userAgent, width, height) {
         await end();
         await fit();
     }
-    await page.locator('.garden-pan-exit').tap();
     await frame();
     const list = page.locator('.stem-zone .garden-item');
     await list.nth(1).evaluate(el => el.scrollIntoView({ block: 'center', inline: 'center' }));
@@ -391,6 +398,32 @@ async function check(browser, base, userAgent, width, height) {
     await expectSelection();
     assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'a board pinch leaves the page at native scale');
     assert.equal(await snapshot(), original);
+    const boardToggle = page.locator('.garden-board-toggle');
+    await boardToggle.tap();
+    await page.locator('.garden-bottom-half').waitFor({ state: 'hidden' });
+    await frame();
+    await fit();
+    const point = await page.evaluate(() => {
+        for (const part of document.querySelectorAll('.garden-part[data-item-id="bell"]')) {
+            const box = part.getBoundingClientRect();
+            for (let y = Math.ceil(box.top); y < box.bottom; y++) {
+                for (let x = Math.ceil(box.left); x < box.right; x++) {
+                    if (window.garden.view.partAt(x, y, document.elementFromPoint(x, y)) === part) return { x, y };
+                }
+            }
+        }
+    });
+    assert.ok(point);
+    await page.touchscreen.tap(point.x, point.y);
+    await page.locator('.garden-peek-chip.is-visible').waitFor();
+    assert.equal(await boardToggle.getAttribute('aria-label'), 'Show the board');
+    await page.locator('.garden-peek-pin').tap();
+    await page.locator('.garden-pin-jump').tap();
+    await frame();
+    assert.equal(await boardToggle.getAttribute('aria-label'), 'Show the board');
+    assert.equal(await page.locator('.garden-bottom-half').isVisible(), false);
+    await boardToggle.tap();
+    await page.locator('.garden-bottom-half').waitFor();
     assert.deepEqual(errors, []);
     await page.close();
     console.log(width + 'px garden taps, cancellation, pan, pinch and board selection passed.');

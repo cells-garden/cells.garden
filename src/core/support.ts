@@ -7,11 +7,12 @@ export const SUPPORT_EMAIL = 'cells.garden@proton.me';
 export const ABOUT_URL = 'https://cells.garden/about/';
 export const SUPPORT_URL = 'https://buymeacoffee.com/cells.garden';
 
-export function helpItem(openAbout: () => void): MenuItem {
+export function helpItem(openAbout: () => void, guides: [string, () => void][] = []): MenuItem {
     return {
         label: 'Help',
         panel: (panel, menu) => {
             for (const [label, open] of [
+                ...guides,
                 ['About cells.garden', openAbout],
                 ['Open a GitHub issue', () => window.open(ISSUE_URL, '_blank', 'noopener,noreferrer')],
                 [SUPPORT_EMAIL, () => window.open(`mailto:${SUPPORT_EMAIL}`, '_blank', 'noopener,noreferrer')],

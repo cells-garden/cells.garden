@@ -36,7 +36,16 @@ html.ios-garden, .ios-garden body, .ios-garden #app {
     overscroll-behavior: none;
     touch-action: none;
 }
-.ios-garden body { position: fixed; inset: 0; }
+.ios-garden body {
+    position: fixed;
+    inset: 0;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.ios-garden :is(input, textarea, [contenteditable]:not([contenteditable="false"])) {
+    -webkit-user-select: text;
+    user-select: text;
+}
 .ios-garden :is(.modal, .pip-results, .kanban-scroll-container, .modal-content) {
     overscroll-behavior: none;
 }

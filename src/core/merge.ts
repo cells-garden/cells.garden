@@ -18,7 +18,8 @@ import { settingsFrom, type Garden, type GardenSettings, type LayerName, type Pr
 type Prefer = 'local' | 'remote';
 
 const LAYERS: LayerName[] = ['roots', 'stem', 'flowers', 'minerals'];
-const PROJECT_FIELDS = ['name', 'seed', 'seedImagePath', 'standby', 'hue', 'plantType', 'sharedPlantId', 'tags', 'description'] as const;
+const PROJECT_FIELDS = ['name', 'seed', 'seedImagePath', 'standby', 'hue', 'plantType', 'sharedPlantId', 'tags', 'description',
+    'dueAt', 'createdAt', 'updatedAt'] as const;
 
 /** JSON with sorted keys, so two equal objects compare equal whatever their key order. */
 function canonical(value: unknown): string {
@@ -48,6 +49,9 @@ function mergeFields<T extends object>(base: T | undefined, local: T, remote: T,
         if (same(l[key], r[key])) value = r[key];
         else if (b && same(l[key], b[key])) value = r[key];
         else if (b && same(r[key], b[key])) value = l[key];
+        else if (key === 'updatedAt' && typeof r[key] === 'string' && typeof l[key] === 'string') {
+            value = Date.parse(l[key]) > Date.parse(r[key]) ? l[key] : r[key];
+        }
         else value = prefer === 'remote' ? r[key] : l[key];
         if (value !== undefined) out[key] = value;
     }

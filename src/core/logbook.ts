@@ -3,6 +3,7 @@ import { isComposing } from './ui';
 import { clip } from './assign';
 import { PLANT_TYPES, plantTypeName } from './assets';
 import { EXTRAS } from './extras';
+import { dateText } from './dates';
 import { sameData } from './merge';
 import { snapshot } from './store';
 import { BookView } from './logbook-view';
@@ -300,7 +301,7 @@ class Logbook extends PrivateModal {
         if (page) {
             const { left, stage, viewport, showFlower } = this.spread(page.cutting, true);
             left.createDiv({ cls: 'logbook-note', text: page.note, attr: { tabindex: '0', 'aria-label': 'Memory' } });
-            const date = new Date(page.date + 'T12:00:00').toLocaleDateString('en-GB', { dateStyle: 'medium' });
+            const date = dateText(page.date);
             left.prepend(createEl('time', { text: date, attr: { datetime: page.date } }));
             const footer = left.createEl('footer');
             const mark = drawCutting(footer, this.garden, page.cutting);
@@ -366,6 +367,7 @@ class Logbook extends PrivateModal {
             detail.ontoggle = () => {
                 if (!detail.open || detail.childElementCount > 1) return;
                 detail.createEl('small', { text: 'Private on this device' });
+                if (page.pressedAt) detail.createEl('p', { text: 'Pressed ' + dateText(page.pressedAt) });
                 detail.createEl('h3', { text: page.cutting.title });
                 detail.createEl('p', { text: page.note });
                 if (page.cutting.result) detail.createEl('p', { text: page.cutting.result });

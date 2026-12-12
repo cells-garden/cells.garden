@@ -6,6 +6,7 @@ import { allAssigned, assigneesOf, toggleAssignee } from './assign';
 import { PLANT_TYPES, plantTypeName } from './assets';
 import { avatarEl } from './avatar';
 import { drawTitle, readTitle } from './bold';
+import { markDue, showDates } from './date-editor';
 import { ICONS, setIcon } from './icons';
 import { zoneIcon } from './zone-icons';
 import { cleanTag, gardenTags, hasTag, isHidden, MAX_TAG_LENGTH, setTag, tagKey, tagsOf } from './tags';
@@ -2816,6 +2817,7 @@ export class GardenView extends View {
         const text = chip.createSpan({ cls: 'garden-peek-text' });
         if (cell.item) drawTitle(text, cell.item);
         else text.setText(cell.text);
+        if (EXTRAS) showDates(text, cell.item ?? cell.project);
         if (cell.zone && cell.item?.id === this._peekDraft) text.dataset.placeholder = ZONE_PLACEHOLDERS[cell.zone];
         // The seed wears its plant's hue, as on the board.
         if (!cell.zone) text.style.filter = `hue-rotate(${cell.project.hue ?? 0}deg)`;
@@ -3629,6 +3631,11 @@ export class GardenView extends View {
         updateSky();
         this.updateSky = () => {
             const now = new Date();
+            if (EXTRAS) {
+                for (const el of this.contentEl.querySelectorAll<HTMLElement>('[data-due]')) {
+                    if (el.dataset.due) markDue(el, el.dataset.due, now);
+                }
+            }
             const next = weather(now);
             const newDay = EXTRAS && now.toDateString() !== drawnOn.toDateString();
             if (newDay || next.snow !== snow || next.frost !== frost) this.scheduleRender();
@@ -5721,6 +5728,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         seedCell.createDiv({ cls: "column-drag-handle", text: "⠿" });
         const seedContent = seedCell.createDiv({ text: project.seed, cls: "seed-content draggable-cell", attr: { tabindex: "0" } });
         seedContent.dataset.id = project.id;
+        if (EXTRAS) showDates(seedContent, project);
         seedContent.contentEditable = "false";
         
         // Apply Hue Filter
@@ -5881,6 +5889,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             el.dataset.id = item.id;
             if (EXTRAS && item.id === this.app.focusTask && project.id === this.app.focusId) el.addClass('garden-item-highlighted');
             drawTitle(el, item);
+            if (EXTRAS) showDates(el, item);
             this.paintAssignees(el, item);
             if (item.highlighted) {
                 el.addClass('garden-item-highlighted');

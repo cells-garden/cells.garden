@@ -1,6 +1,8 @@
 /** A compact inbox under the bell. The garden stays visible and interactive. */
 import './shim';
 import { avatarEl } from './avatar';
+import { dateText } from './dates';
+import { EXTRAS } from './extras';
 import { ICONS, setIcon } from './icons';
 import type { NotificationCenter } from './notifications';
 import { badgeText, timeAgo, type CellTarget } from './notify-core';
@@ -152,7 +154,9 @@ export class NotificationBell {
                 const text = row.createSpan('garden-notification-text');
                 text.createSpan({ cls: 'garden-notification-title', text: n.title });
                 if (n.body) text.createSpan({ cls: 'garden-notification-body', text: n.body });
-                row.createSpan({ cls: 'garden-notification-time', text: timeAgo(new Date(n.createdAt)) });
+                row.createEl('time', { cls: 'garden-notification-time',
+                    text: EXTRAS ? dateText(n.createdAt, true).replace(' · ', '\n') : timeAgo(new Date(n.createdAt)),
+                    attr: { datetime: n.createdAt, title: dateText(n.createdAt) } });
                 if (!n.readAt) row.setAttribute('aria-label', `Unread. ${n.title}. ${n.body}`);
                 row.onclick = () => {
                     close();

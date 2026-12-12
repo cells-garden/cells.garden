@@ -2,6 +2,7 @@ import './shim';
 import { AssetManager } from './assets';
 import { GardenView } from './garden';
 import { mergeGardens } from './merge';
+import { stampActivity } from './dates';
 import type { Garden, GardenSettings, LayerItem, ProjectData } from './model';
 import { defaultSettings, emptyGarden, settingsFrom } from './model';
 import type { Person } from './people';
@@ -99,6 +100,7 @@ export class GardenApp {
      * against it, so edits made here and not saved yet survive the arrival.
      */
     private synced: Garden | null = null;
+    private activity: ProjectData[] = [];
     private updatedAt = emptyGarden().updatedAt;
     private _unsubscribe: (() => void) | null = null;
     private _persistQueue: Promise<void> = Promise.resolve();
@@ -479,6 +481,7 @@ export class GardenApp {
         this.settings = settingsFrom(garden.settings);
         this.updatedAt = garden.updatedAt;
         if (EXTRAS) {
+            this.activity = snapshot(this.gardenData);
             this.loadDecisions();
             this.pressings = pressedFlowers(this.logbookEntries());
         }
@@ -496,6 +499,7 @@ export class GardenApp {
         if (index === -1) return;
         const current = this.gardenData[index];
         this.gardenData[index] = this.assetManager.fitPlant({ ...data, id: current.id, order: current.order, sharedPlantId: current.sharedPlantId });
+        if (EXTRAS) this.activity = this.activity.map(p => p.id === id ? snapshot(this.gardenData[index]) : p);
         this.view?.scheduleRender();
     }
 
@@ -553,7 +557,9 @@ export class GardenApp {
             this.queued = null;
             // Read the garden when this save runs, not when it was queued: a merge that
             // landed in between is then part of what gets written.
+            if (EXTRAS) stampActivity(this.activity, this.gardenData, this.updatedAt);
             const garden = snapshot(this.toGarden());
+            if (EXTRAS) this.activity = garden.projects;
             if (mirror) {
                 writeJson(mirror.key + '/pending', garden.updatedAt);
                 await mirror.save(garden).catch(() => {});

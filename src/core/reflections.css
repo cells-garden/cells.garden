@@ -2,6 +2,56 @@
     width: min(100%, 510px);
     overflow-wrap: anywhere;
 }
+.garden-dates { max-width: 420px; }
+.garden-date-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 12px;
+}
+.garden-date-fields label {
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+.garden-date-fields input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    border-radius: 8px;
+    border: 1px solid var(--background-modifier-border);
+    background: var(--background-primary-alt);
+    padding: 6px;
+    color: var(--text-normal);
+    color-scheme: dark;
+    font-size: 16px;
+}
+.garden-dates .review-actions { justify-content: flex-end; }
+.garden-activity {
+    margin: 14px 0;
+    color: var(--text-muted);
+    white-space: pre-line;
+    line-height: 1.6;
+    font-size: 13px;
+}
+.garden-notification-time { white-space: pre-line; text-align: right; }
+[data-date-label]:not(.is-editing, [contenteditable="true"])::after {
+    content: attr(data-date-label);
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    color: var(--text-muted);
+    white-space: normal;
+}
+[data-date-label].is-overdue::after { color: var(--text-error, #f19c8e); }
+@media (max-width: 420px) {
+    .garden-date-fields { grid-template-columns: 1fr; }
+}
 .review-head { margin: 0 20px 16px 0; }
 .review-head span, .review-list span {
     display: block;

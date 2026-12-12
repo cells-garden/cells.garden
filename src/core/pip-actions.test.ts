@@ -65,6 +65,23 @@ function setup() {
     return { state, project, plan, other };
 }
 
+test('deadlines need a local request and confirmation with the original date still intact', async () => {
+    const { state, project, plan } = setup();
+    const request = action('set_due', 1, '2027-02-06');
+    assert.deepEqual(plan([request], true), []);
+    assert.deepEqual(plan([action('set_due', 0, '2027-02-30')], 'local'), []);
+    const [choice] = plan([request], 'local');
+    assert.equal(project.minerals[0].dueAt, undefined);
+    await choice.apply();
+    assert.equal(project.minerals[0].dueAt, '2027-02-06');
+    const [clear] = plan([action('set_due', 1)], 'local');
+    project.minerals[0].dueAt = '2027-02-07';
+    await assert.rejects(clear.apply(), /changed/);
+    assert.equal(state.saves, 1);
+    await plan([action('set_due', 1)], 'local')[0].apply();
+    assert.equal(project.minerals[0].dueAt, undefined);
+});
+
 test('direct requests use the same local confirmations and leave questions alone', () => {
     assert.deepEqual(directAction('Add task Sketch the cover'), action('add_task', 0, 'Sketch the cover'));
     assert.deepEqual(directAction('add a root: Connect with family'), action('add_root', 0, 'Connect with family'));

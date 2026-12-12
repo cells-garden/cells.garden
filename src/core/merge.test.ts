@@ -30,6 +30,20 @@ function copy<T>(value: T): T {
 const seeds = (g: Garden) => g.projects.map(p => p.seed);
 const stem = (g: Garden, i = 0) => g.projects[i].stem.map(s => s.content);
 
+test('new deadlines and the latest activity survive a concurrent title edit', () => {
+    const base = garden([plant('a', 0, { minerals: [item('sketch')] })]);
+    const local = copy(base), remote = copy(base);
+    local.projects[0].dueAt = '2027-01-01';
+    local.projects[0].minerals[0].dueAt = NOW;
+    local.projects[0].updatedAt = NOW;
+    remote.projects[0].minerals[0].content = 'Sketch the view';
+    remote.projects[0].updatedAt = '2026-09-17T11:30:00.000Z';
+    const [merged] = mergeGardens(base, local, remote, now).projects;
+    assert.equal(merged.dueAt, '2027-01-01');
+    assert.equal(merged.updatedAt, NOW);
+    assert.deepEqual(merged.minerals[0], item('sketch', 'Sketch the view', { dueAt: NOW }));
+});
+
 test('concurrent Weed actions keep both cells available to restore', () => {
     const base = garden([plant('a', 0, { minerals: [item('first'), item('second')] })]);
     const local = copy(base), remote = copy(base);

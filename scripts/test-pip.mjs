@@ -224,6 +224,15 @@ try {
         assert.equal(await page.evaluate(() => window.garden.gardenData.length), 7);
         await dialog.getByText('Planted “Atlas”.', { exact: true }).waitFor();
         assert.equal(await page.evaluate(() => window.garden.gardenData.at(-1).minerals[0].content), 'Draw routes');
+        const beforeSchedule = requests.length;
+        await send('Schedule #1 tomorrow at 15:30');
+        await suggestion.getByText(/Draw routes.*15:30/).waitFor();
+        assert.equal(await page.evaluate(() => window.garden.gardenData.at(-1).minerals[0].dueAt), undefined);
+        await suggestion.click();
+        await dialog.locator('.pip-status').getByText(/Due .*15:30/).waitFor();
+        await send('What is due tomorrow?');
+        await log.getByText(/15:30.*Atlas.*Draw routes/).waitFor();
+        assert.equal(requests.length, beforeSchedule);
         await send('Create a new project called Cancelled');
         await page.locator('.pip-seed').waitFor();
         await click('Stop');

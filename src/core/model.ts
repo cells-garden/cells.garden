@@ -1,7 +1,14 @@
 // --- Data model ---
 // Unchanged from the Obsidian plugin, minus the vault folder setting.
 
-export interface LayerItem {
+export interface GardenDates {
+    createdAt?: string;
+    updatedAt?: string;
+    dueAt?: string;
+}
+
+export interface LayerItem extends GardenDates {
+    completedAt?: string;
     id: string;
     content: string;
     /** Bold text ranges, in UTF-16 offsets with an exclusive end. Independent of plant highlighting. */
@@ -23,7 +30,7 @@ export interface LayerItem {
     assignees?: string[];
 }
 
-export interface ProjectData {
+export interface ProjectData extends GardenDates {
     id: string;
     name: string;
     seed: string;

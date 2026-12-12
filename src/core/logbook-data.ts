@@ -93,10 +93,7 @@ export function pressedFlowers(entries: Spread[]) {
     return index;
 }
 
-/** Calendar dates stay in their original year, even when read in another time zone. */
-export function localDate(now = new Date()): string {
-    return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
-}
+export { localDay as localDate } from './dates';
 
 export function volumes(spreads: Spread[], projectId?: string): Map<string, Spread[]> {
     const years = new Map<string, Spread[]>();

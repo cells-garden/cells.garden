@@ -26,6 +26,7 @@ import { parseDocument } from 'yaml';
 import { assigneesOf } from './assign';
 import { boldRanges } from './bold';
 import { descriptionOf } from './description';
+import { readDates } from './dates';
 import type { LayerItem, ProjectData } from './model';
 import { simpleHash } from './model';
 import { notionBackupFields } from './notion';
@@ -102,6 +103,14 @@ function stringifyProjectFrontmatter(p: ProjectData): string {
     // The people cells are assigned to, the same way, and only when there are
     // any: every other plant keeps the plugin's bytes. The plugin ignores the key.
     const zones = [p.flowers, p.stem, p.roots, p.minerals];
+    const dates: Record<string, unknown> = {};
+    const seedDates = readDates(p);
+    if (Object.keys(seedDates).length) dates.seed = seedDates;
+    for (const zone of ['flowers', 'stem', 'roots', 'minerals'] as const) {
+        const items = p[zone].map(readDates);
+        if (items.some(item => Object.keys(item).length)) dates[zone] = items;
+    }
+    if (Object.keys(dates).length) yaml += 'dates: ' + JSON.stringify(dates) + '\n';
     // The original format reserves **...** for Highlight. Keep text formatting
     // separate, just like notes and assignees, without changing plain exports.
     if (zones.some(zone => zone.some(item => item.bold?.length))) {
@@ -197,6 +206,7 @@ interface Frontmatter {
     plantType?: string;
     /** The line under the plant's name. Ours; absent from the plugin's files. */
     description?: unknown;
+    dates?: Record<string, unknown>;
     /** The plant's tags: a list, or one line of them split by commas. Ours too. */
     tags?: unknown;
     setAside?: unknown;
@@ -327,6 +337,7 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
             const imgPaths = Array.isArray(images[category]) ? images[category] : [];
             const zonePeople: unknown[] = Array.isArray(people[category]) ? people[category] : [];
             const notes = fm.notes?.[category];
+            const dates = fm.dates?.[category];
             const formatting = fm.bold?.[category];
             const pages = fm.notionPages?.[category];
             return sectionBody.split('\n')
@@ -349,6 +360,7 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
                     return {
                         id: notion?.id ?? generatedId(content, idx),
                         content: content,
+                        ...readDates(Array.isArray(dates) ? dates[idx] : undefined),
                         ...(bold.length ? { bold } : {}),
                         ...(typeof note === 'string' && note ? { note } : {}),
                         isComplete: false,
@@ -397,6 +409,7 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
         order: typeof fm.order === 'number' ? fm.order : 0,
         plantType: fm.plantType || 'plant_1',
         ...ownWordsOf(fm),
+        ...readDates(fm.dates?.seed),
         roots,
         stem,
         flowers,

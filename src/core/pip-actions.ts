@@ -1,12 +1,13 @@
 import type { GardenApp } from './app';
 import { EXTRAS } from './extras';
+import { dateText, readDates } from './dates';
 import { pressFlower } from './logbook';
 import type { LayerItem, ProjectData } from './model';
 import { privateReady } from './private-garden';
 
 export type PipAction = {
     kind: 'add_task' | 'add_root' | 'add_flower' | 'complete_task' | 'prioritize_task' | 'reopen_task'
-        | 'highlight_task' | 'focus' | 'rest' | 'resume' | 'press_flower';
+        | 'highlight_task' | 'focus' | 'rest' | 'resume' | 'press_flower' | 'set_due';
     text: string;
     index: number;
 };
@@ -112,7 +113,7 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
         if (index < 0 || (index > 0 && shared !== true && shared !== 'local')) continue;
         const taskChange = kind === 'prioritize_task' || kind === 'reopen_task' || kind === 'highlight_task';
         if (taskChange && (!index || action.text !== '')) continue;
-        if (index && !taskChange && kind !== 'focus' && kind !== 'complete_task' && kind !== 'press_flower') continue;
+        if (index && !taskChange && kind !== 'focus' && kind !== 'complete_task' && kind !== 'press_flower' && kind !== 'set_due') continue;
         const layer = kind === 'press_flower' ? 'flowers' : kind === 'reopen_task' ? 'stem' : 'minerals';
         const target = index ? targets[layer](project)[index - 1] : undefined;
         if (index && (!target?.id || !resolveTarget(project, layer, target.id, target.content))) continue;
@@ -144,6 +145,18 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
             });
         };
         switch (kind) {
+            case 'set_due': {
+                if (shared !== 'local' || (text && !readDates({ dueAt: text }).dueAt)) continue;
+                const initial = (target ?? project).dueAt;
+                const label = text ? subject + ' due ' + dateText(text) : 'Clear due date for ' + subject;
+                offer(label + audience, (live, item) => {
+                    const entry = item ?? live;
+                    if (text) entry.dueAt = text;
+                    else delete entry.dueAt;
+                    return save(text ? 'Due ' + dateText(text) + '.' : 'Due date cleared.');
+                }, (live, item) => (item ?? live).dueAt === initial && (initial ?? '') !== text);
+                break;
+            }
             case 'add_task':
             case 'add_root':
             case 'add_flower': {

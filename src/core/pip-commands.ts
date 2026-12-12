@@ -1,9 +1,58 @@
 import type { PipAction, pipContext } from './pip-actions';
+import { dateText, dueValue, localDay, overdue } from './dates';
+import type { ProjectData } from './model';
 
 type Outline = ReturnType<typeof pipContext>;
 type Request = { actions: PipAction[]; reply?: string };
 const reply = (text: string): Request => ({ actions: [], reply: text });
 const normalized = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+function tomorrow(now: Date) {
+    const next = new Date(now);
+    next.setDate(next.getDate() + 1);
+    return localDay(next);
+}
+
+export function calendarReply(text: string, projects: ProjectData[], now = new Date()) {
+    const question = normalized(text).replace(/[?!.]+$/, '');
+    if (/^(?:what time is it|what day is it|what(?:['’]s| is) (?:the |today['’]s )?(?:date(?: and time)?|time)(?: today)?|date|time)$/.test(question)) {
+        return now.toLocaleDateString('en-GB', { weekday: 'long' }) + ', ' + dateText(now.toISOString());
+    }
+    const activity = /^(?:show )?(?:recent activity|what changed(?: recently)?)$/.test(question);
+    const due = /^(?:(?:what(?:['’]s| is)|which tasks are|show(?: me)?|list) )?(?:my )?(due|overdue|deadlines|upcoming deadlines)(?: (today|tomorrow))?$/.exec(question);
+    if (!due && !activity) return;
+    const day = due?.[2] === 'today' ? localDay(now) : due?.[2] === 'tomorrow' ? tomorrow(now) : undefined;
+    const rows: { label: string; at: number }[] = [];
+    for (const p of projects) {
+        for (const entry of [p, ...p.minerals, ...p.roots, ...p.flowers, ...p.stem]) {
+            if (!activity && 'content' in entry && (entry.isComplete || p.stem.includes(entry))) continue;
+            const value = activity ? entry.updatedAt : entry.dueAt;
+            if (!value || !dateText(value)) continue;
+            const date = new Date(value.length === 10 ? value + 'T23:59:59' : value);
+            if (day && localDay(date) !== day) continue;
+            if (due?.[1] === 'overdue' && !overdue(value, now)) continue;
+            if (due?.[1] === 'upcoming deadlines' && overdue(value, now)) continue;
+            const name = (p.seed || p.name) + ('content' in entry ? ' · ' + entry.content : '');
+            rows.push({ label: dateText(value, true) + ' — ' + name, at: +date });
+        }
+    }
+    if (!rows.length) return activity ? 'No recent activity.' : due?.[1] === 'overdue' ? 'Nothing overdue.' : 'Nothing due' + (day ? ' ' + due?.[2] : '') + '.';
+    rows.sort((a, b) => activity ? b.at - a.at : a.at - b.at);
+    return rows.slice(0, activity ? 10 : rows.length).map(row => row.label).join('\n');
+}
+
+function deadline(value: string, now: Date) {
+    const match = /^(today|tomorrow|\d{4}-\d{2}-\d{2})(?: (?:at )?(\d{1,2})(?::(\d{2}))? ?(am|pm)?)?$/.exec(value);
+    if (!match) return;
+    const day = match[1] === 'today' ? localDay(now) : match[1] === 'tomorrow' ? tomorrow(now) : match[1];
+    if (!match[2]) return dueValue(day);
+    let hour = Number(match[2]);
+    if (match[4]) {
+        if (!hour || hour > 12) return;
+        hour = hour % 12 + (match[4] === 'pm' ? 12 : 0);
+    }
+    return dueValue(day, String(hour).padStart(2, '0') + ':' + (match[3] ?? '00'));
+}
 
 const lists = {
     tasks: { heading: 'Open tasks', noun: 'open task', limit: 25 },
@@ -60,6 +109,9 @@ function reference(target: string, group: Group) {
 }
 
 const commands = [
+    [/^(?:schedule|set (?:the )?(?:deadline|due date) for) (.+?) (?:for |on |to )?((?:today|tomorrow|\d{4}-\d{2}-\d{2})\b.*)$/, 'set_due', 'tasks'],
+    [/^(?:set )?((?:this |the )?project|task .+?|#\d+) (?:is )?due (.+)$/, 'set_due', 'tasks'],
+    [/^(?:clear|remove) (?:the )?(?:deadline|due date) (?:for|from) (.+)$/, 'set_due', 'tasks'],
     [/^(?:complete(?: task|(?= #))|done with task)(?: (.+))?$/, 'complete_task', 'tasks'],
     [/^prioritize(?: (.+))?$/, 'prioritize_task', 'tasks'],
     [/^focus(?: on|(?= #))(?: (.+))?$/, 'focus', 'tasks'],
@@ -70,7 +122,7 @@ const commands = [
 
 /** Match only explicit requests. Numbers refer to this outline, exactly as listed above.
  * The caller resolves the real row and asks for confirmation before every change. */
-export function localRequest(text: string, outline: Outline): Request | undefined {
+export function localRequest(text: string, outline: Outline, now = new Date()): Request | undefined {
     const [first, ...lines] = text.trim().split(/\r\n?|\n/);
     if (/^add tasks\s*:$/.test(normalized(first))) return addTasks(lines, outline);
     const input = normalized(text);
@@ -81,11 +133,16 @@ export function localRequest(text: string, outline: Outline): Request | undefine
     if (/^(?:show )?(?:project )?status$/.test(question)) return status(outline);
 
     for (const [pattern, kind, group] of commands) {
-        const match = pattern.exec(input) ?? pattern.exec(question);
+        const match = kind === 'set_due' ? pattern.exec(question) : pattern.exec(input) ?? pattern.exec(question);
         if (!match) continue;
         const { noun } = lists[group];
         const rows = outline[group].map(normalized);
         const raw = match[1] ?? '';
+        const date = kind === 'set_due' && match[2] ? deadline(match[2], now) : '';
+        if (date === undefined) return reply('Try “Schedule #1 tomorrow at 15:00” or use a date like 2027-04-21.');
+        if (kind === 'set_due' && /^(?:this |the )?project$/.test(raw)) {
+            return { actions: [{ kind, index: 0, text: date }] };
+        }
         if (input.endsWith('?') && (!raw || !rows.includes(raw))) return;
         const target = rows.includes(raw) ? raw : raw.replace(/\s*[!.]+$/, '');
         const named = rows.indexOf(target);
@@ -103,6 +160,6 @@ export function localRequest(text: string, outline: Outline): Request | undefine
         if (rows.indexOf(rows[index]) !== rows.lastIndexOf(rows[index])) {
             return reply('More than one ' + noun + ' has that name. Rename one on the board first.');
         }
-        return { actions: [{ kind, index: index + 1, text: '' }] };
+        return { actions: [{ kind, index: index + 1, text: date }] };
     }
 }

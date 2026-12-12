@@ -5,7 +5,7 @@ import type { ProjectData } from './model';
 import { directAction, pipContext, pipPlan, unavailableReason, type PipAction } from './pip-actions';
 import { PLANT_TYPES } from './assets';
 import { boardLink, boardRequest, surpriseIdeas, uniqueTitles, validIdeas, type ProjectIdea } from './pip-board';
-import { localRequest } from './pip-commands';
+import { calendarReply, localRequest } from './pip-commands';
 import { acceptFiles, checkFiles, prepareFiles } from './pip-files';
 import type { PipTurn } from './pip-request';
 import { privateReady } from './private-garden';
@@ -354,6 +354,13 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         choices.empty();
         options.hidden = true;
         if (signIn) signIn.hidden = true;
+        const calendar = !attached && calendarReply(text, app.visibleProjects);
+        if (calendar) {
+            showReply(calendar);
+            field.value = '';
+            update();
+            return;
+        }
         const parsed = boardRequest(text);
         const board = !attached || parsed?.kind === 'generate' ? parsed : undefined;
         if (board?.kind === 'copy') return copyBoard();
@@ -379,7 +386,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             const rows = app.visibleProjects.map(p => board.kind === 'summary'
                 ? localRequest('status', pipContext(p))?.reply : p.seed || p.name);
             showReply(board.kind === 'help'
-                ? 'Try “Create a project called Sketchbook”, “Fly to Sketchbook”, “Add a task Draw a fox”, “What’s due today?” or “Summarize my garden”.'
+                ? 'Try “Create a project called Sketchbook”, “Fly to Sketchbook”, “Add a task Draw a fox”, “Schedule #1 tomorrow at 15:00”, “What’s due today?” or “Recent activity”.'
                 : rows.join('\n') || 'No projects.');
             field.value = '';
             update();

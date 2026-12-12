@@ -1,5 +1,7 @@
 import type { GardenApp } from './app';
 import { EXTRAS } from './extras';
+import { activityText, dateText } from './dates';
+import { dateMenu } from './date-editor';
 import { openHarvest, openLogbook, pressFlower } from './logbook';
 import type { MenuItem } from './menu';
 import type { LayerItem, LayerName, ProjectData } from './model';
@@ -31,7 +33,6 @@ export function reflectionKey(event: KeyboardEvent, container: HTMLElement) {
 }
 
 const nameOf = (p: ProjectData) => p.seed || p.name;
-const dateOf = (value: string) => new Date(value).toLocaleDateString('en-GB', { dateStyle: 'medium' });
 
 export function reflectionMenu(app: GardenApp): MenuItem[] {
     if (!EXTRAS) return [];
@@ -50,6 +51,7 @@ export function reflectionMenu(app: GardenApp): MenuItem[] {
 export function projectMenu(app: GardenApp, project: ProjectData): MenuItem[] {
     if (!EXTRAS || !privateReady(app)) return [];
     return [
+        dateMenu(app, project),
         { label: 'Project history', sub: app.isResting(project) ? 'Resting' : undefined,
             onClick: () => openProjectHistory(app, project) },
         { label: 'Press flower', onClick: () => pressFlower(app, project) },
@@ -59,6 +61,7 @@ export function projectMenu(app: GardenApp, project: ProjectData): MenuItem[] {
 export function ideaMenu(app: GardenApp, project: ProjectData, item: LayerItem, layer: LayerName): MenuItem[] {
     if (!EXTRAS || !privateReady(app)) return [];
     return [
+        dateMenu(app, project, item, layer),
         ...(layer === 'flowers' ? [
             { label: app.pressedPage(project.id, item.id) ? 'View pressed flower' : 'Press flower',
                 onClick: () => pressFlower(app, project, item) },
@@ -146,7 +149,7 @@ class ProjectHistory extends PrivateModal {
             list.createEl('h3', { text: status === 'rest' ? 'Resting' : 'Composted' });
             for (const p of group) {
                 const b = action(list, nameOf(p), () => this.history(p.id));
-                b.createSpan({ text: dateOf(app.decision(p)!.date) });
+                b.createSpan({ text: dateText(app.decision(p)!.date) });
             }
         }
         if (!list.childElementCount) el.createEl('p', { text: 'No resting or composted projects.' });
@@ -161,6 +164,9 @@ class ProjectHistory extends PrivateModal {
         const archived = app.isArchived(p);
         const resting = app.isResting(p);
         const el = this.head(nameOf(p), archived ? 'Project archive' : resting ? 'Resting' : 'Project history');
+        const activity = activityText(p);
+        if (p.dueAt) section(el, 'Due', dateText(p.dueAt));
+        if (activity) el.createEl('p', { cls: 'garden-activity', text: activity });
         this.recall(el, p);
         const row = el.createDiv('review-actions');
         if (archived || resting) action(row, archived ? 'Restore project' : 'Resume project', () => {
@@ -182,7 +188,7 @@ class ProjectHistory extends PrivateModal {
         action(tools, 'Harvest basket', () => openHarvest(app, p));
         action(tools, 'Project archive', () => this.archive());
         const water = lastWatered(app, p);
-        if (water) section(more, 'Last watered', dateOf(water));
+        if (water) section(more, 'Last watered', dateText(water));
         const years = ringYears(app, p);
         if (years.length) section(more, 'Annual rings', years.join(' · '));
         const list = (label: string, count: number) => {
@@ -197,6 +203,9 @@ class ProjectHistory extends PrivateModal {
             for (const item of items) {
                 const entry = action(group, item.content, () => saveSeed(app, p, item));
                 entry.title = 'Save seeds';
+                if (item.dueAt) entry.createSpan({ text: 'Due ' + dateText(item.dueAt) });
+                const history = activityText(item);
+                if (history) entry.createSpan({ text: history });
                 if (item.note) entry.createSpan({ text: item.note });
             }
         }

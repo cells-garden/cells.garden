@@ -377,6 +377,24 @@ try {
             await result(id).click({ button: 'right' });
             await page.locator('.garden-context-menu .garden-menu-label').getByText(label, { exact: true }).click();
         };
+        const projectDate = async () => {
+            await page.getByRole('button', { name: 'Project menu for Picture book', exact: true }).click();
+            await page.locator('.garden-context-menu .garden-menu-label').getByText('Date and time', { exact: true }).click();
+        };
+        await projectDate();
+        await top.getByLabel('Due date').fill('2026-12-10');
+        await click('Save');
+        await page.locator('.seed-content[data-due="2026-12-10"].is-overdue').waitFor();
+        const task = page.locator('.garden-item[data-id="task-0"]');
+        await task.click({ button: 'right' });
+        await page.locator('.garden-context-menu .garden-menu-label').getByText('Date and time', { exact: true }).click();
+        await top.getByLabel('Due date').fill('2026-12-20');
+        await top.getByLabel('Time (optional)').fill('15:30');
+        await click('Save');
+        await page.locator('.garden-item[data-id="task-0"][data-due]').waitFor();
+        assert.equal(await task.textContent(), 'Paint Pip the crow');
+        assert.match(await task.getAttribute('title'), /Updated 12 Dec 2026/);
+        assert.match(await task.getAttribute('data-date-label'), /15:30/);
         await flower('bell').waitFor();
         await resultMenu('bell', 'Press flower');
         assert.equal(await top.locator('select').count(), 0);
@@ -426,6 +444,11 @@ try {
         await result('bell').waitFor({ state: 'detached' });
         await page.reload();
         await visible(1);
+        assert.match(await task.getAttribute('data-date-label'), /15:30/);
+        await projectDate();
+        assert.equal(await top.getByLabel('Due date').inputValue(), '2026-12-10');
+        await click('Clear due date');
+        await page.locator('.seed-content[data-due]').waitFor({ state: 'detached' });
         assert.equal(await flower('snowdrop').count(), 0);
         assert.equal(await flower('bell').count(), 0);
         assert.equal(await result('bell').count(), 0);

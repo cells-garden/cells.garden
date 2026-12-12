@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import type { GardenApp } from './app';
+import type { LayerItem, ProjectData } from './model';
+import type { PipAction } from './pip-actions';
+
+// Keep the real planner, replacing only the build flag and the three browser-facing imports.
+const stubs = new Map([
+    ['./extras', 'export const EXTRAS = true'],
+    ['./private-garden', 'export const privateReady = app => app.ready'],
+    ['./reflections', 'export const openReview = (app, project) => app.open("review", project)'],
+    ['./logbook', 'export const pressFlower = (app, project, item) => app.open("press", project, item)'],
+]);
+const hooks = registerHooks({
+    resolve(specifier, context, next) {
+        const code = context.parentURL?.endsWith('/pip-actions.ts') && stubs.get(specifier);
+        if (code) return { url: 'data:text/javascript,' + encodeURIComponent(code), shortCircuit: true };
+        return next(specifier, context);
+    },
+});
+const { directAction, pipContext, pipPlan } = await import('./pip-actions');
+hooks.deregister();
+
+function cell(id: string): LayerItem {
+    return {
+        id: 'secret-' + id, content: id, note: 'secret notes', isComplete: false, imagePath: 'secret art',
+        assignees: ['secret person'], bold: [[0, 1]], highlighted: true,
+        notion: { title: 'secret history', layer: 'minerals', isComplete: false },
+    };
+}
+const action = (kind: PipAction['kind'], index = 0, text = ''): PipAction => ({ kind, text, index });
+
+function setup() {
+    const project: ProjectData = {
+        id: 'secret project', seed: 'Picture book', name: 'secret name', order: 0, hue: 0, plantType: 'plant_1',
+        standby: false, description: 'secret description', tags: ['secret tag'], roots: [cell('Draw together')],
+        stem: [cell('First draft')], minerals: [cell('Cover'), cell('Sketch'), cell('Ink')], flowers: [cell('First print')],
+        setAside: [{ ...cell('secret aside'), layer: 'roots', position: 0 }],
+    };
+    const other = { ...structuredClone(project), id: 'another' };
+    const state = {
+        store: { key: 'garden' }, account: null as { userId: string } | null,
+        gardenData: [project, other], ready: true, archived: false, resting: false, privateSave: true,
+        focusId: null as string | null, saves: 0, renders: 0, saved: true, note: '',
+        screens: [] as string[],
+        view: { scheduleRender() { state.renders++; } },
+        assetManager: { assignRandomImage: (zone: string, type: string) => type + '/' + zone },
+        isArchived: () => state.archived, isResting: () => state.resting,
+        async saveGardenData() { state.saves++; return state.saved; },
+        decide(p: ProjectData, status: string, note?: string) {
+            assert.equal(p, state.gardenData[0]);
+            if (!state.privateSave) return false;
+            state.resting = status === 'rest';
+            if (note !== undefined) state.note = note;
+            return true;
+        },
+        open(screen: string, p: ProjectData, item?: LayerItem) {
+            assert.equal(p, state.gardenData[0]);
+            state.screens.push(screen + (item ? '/' + item.id : ''));
+        },
+        setFocus(p: ProjectData, item?: LayerItem) { state.open('focus', p, item); },
+    };
+    const plan = (actions: PipAction[], shared = true) => pipPlan(state as unknown as GardenApp, project, actions, shared);
+    return { state, project, plan, other };
+}
+
+test('direct requests use the same local confirmations and leave questions alone', () => {
+    assert.deepEqual(directAction('Add task Sketch the cover'), action('add_task', 0, 'Sketch the cover'));
+    assert.deepEqual(directAction('add a root: Connect with family'), action('add_root', 0, 'Connect with family'));
+    assert.deepEqual(directAction('PRESS A FLOWER'), action('press_flower'));
+    assert.deepEqual(directAction('Focus'), action('focus'));
+    assert.equal(directAction('What would you add to my tasks?'), undefined);
+    assert.equal(directAction('Add task'), undefined);
+    assert.equal(directAction('delete'), undefined);
+});
+
+test('context contains only bounded titles, in the same order used for indexing', () => {
+    const { project } = setup();
+    assert.deepEqual(pipContext(project), {
+        name: 'Picture book', tasks: ['Cover', 'Sketch', 'Ink'], finished: ['First draft'],
+        roots: ['Draw together'], flowers: ['First print'],
+    });
+    const many = Array.from({ length: 30 }, (_, i) => cell(String(i)));
+    project.seed = '';
+    project.name = 'a'.repeat(160);
+    project.minerals = [{ ...cell('Done'), isComplete: true }, cell('b'.repeat(200)), ...many];
+    project.stem = project.flowers = project.roots = many;
+    const context = pipContext(project);
+    assert.equal(context.name.length, 150);
+    assert.equal(context.tasks.length, 25);
+    assert.equal(context.tasks[0].length, 180);
+    assert.equal(context.roots.length, 5);
+    assert.equal(context.flowers.length, 10);
+    assert.deepEqual(context.finished, ['25', '26', '27', '28', '29']);
+    assert.doesNotMatch(JSON.stringify(context), /secret/);
+});
+
+test('unshared, malformed and out-of-range references cannot become operations', () => {
+    const { project, plan } = setup();
+    assert.deepEqual(plan([action('focus', 1), action('complete_task', 1), action('press_flower', 1)], false), []);
+    assert.deepEqual(plan([
+        action('complete_task'), action('add_task', 0, '  '), action('add_root', 1, 'Hello'), action('add_flower', 0, 'a\nb'),
+        action('add_root', 0, 'x'.repeat(181)), action('add_task', 0, 'a\u202Eb'),
+        action('press_flower', 2), action('review', 1), action('focus', 1.5), action('focus', -1), action('resume'),
+        { kind: 'delete', index: 0, text: '' } as unknown as PipAction, null as unknown as PipAction,
+    ]), []);
+    project.minerals.push(...Array.from({ length: 30 }, (_, i) => cell(String(i))));
+    assert.deepEqual(plan([action('complete_task', 26)]), []);
+    project.roots.push(cell('Cover'));
+    assert.deepEqual(plan([action('complete_task', 1)]), []);
+});
+
+test('new cells need individual confirmation and current art, with no inherited metadata', async () => {
+    const { project, plan, state, other } = setup();
+    state.account = { userId: 'owner' };
+    const snapshot = structuredClone(state.gardenData);
+    const input = [action('add_task', 0, 'Revise'), action('add_root', 0, 'Together'), action('add_flower', 0, 'Print')];
+    const buttons = plan(input, false);
+    assert.equal(buttons.length, 3);
+    assert.deepEqual(state.gardenData, snapshot);
+    assert.equal(state.saves, 0);
+    input[0].text = 'Changed after confirmation';
+    assert.match(buttons[0].label, /Revise.*Picture book.*everyone with access/);
+    for (const button of buttons) {
+        assert.equal(button.opensView, false);
+        const first = button.apply();
+        await assert.rejects(button.apply(), /already used/);
+        await first;
+    }
+    const added = [project.minerals[0], project.roots[0], project.flowers[0]];
+    assert.deepEqual(added.map(item => item.content), ['Revise', 'Together', 'Print']);
+    assert.deepEqual(added.map(item => item.isComplete), [false, false, true]);
+    assert.deepEqual(added.map(item => item.imagePath), ['plant_1/minerals', 'plant_1/roots', 'plant_1/flowers']);
+    assert.equal(new Set(added.map(item => item.id)).size, 3);
+    assert.doesNotMatch(JSON.stringify(added), /secret/);
+    assert.deepEqual(other, snapshot[1]);
+    assert.equal(state.saves, 3);
+    assert.equal(state.renders, 3);
+});
+
+test('completion captures IDs and preserves all other fields across reordering and sync', async () => {
+    const { project, plan, state, other } = setup();
+    project.sharedPlantId = 'shared';
+    const [first, second, focus] = plan([action('complete_task', 1, 'bogus'), action('complete_task', 2), action('focus', 3)]);
+    assert.match(first.label, /Cover.*Picture book.*everyone with access/);
+    assert.doesNotMatch(first.label, /bogus/);
+    await first.apply();
+    const live = state.gardenData[0] = structuredClone(project);
+    live.minerals[0].note = 'Edited during sync';
+    live.minerals.reverse();
+    await second.apply();
+    await focus.apply();
+    assert.deepEqual(live.minerals, [cell('Ink')]);
+    assert.deepEqual(live.stem.slice(-2), [
+        { ...cell('Cover'), imagePath: 'plant_1/stem' },
+        { ...cell('Sketch'), imagePath: 'plant_1/stem', note: 'Edited during sync' },
+    ]);
+    assert.deepEqual(state.screens, ['focus/secret-Ink']);
+    assert.equal(other.minerals.length, 3);
+    assert.equal(state.saves, 2);
+});
+
+test('changing scope, account, project or target invalidates pending buttons', async () => {
+    for (const invalidate of [
+        ({ state }) => { state.ready = false; },
+        ({ state }) => { state.store = { ...state.store }; },
+        ({ state }) => { state.store.key = 'different'; },
+        ({ state }) => { state.account = { userId: 'another' }; },
+        ({ state }) => { state.archived = true; },
+        ({ state }) => { state.focusId = 'another'; },
+        ({ state }) => { state.gardenData.shift(); },
+        ({ project }) => { project.sharedPlantId = 'new'; },
+        ({ project }) => { project.seed = 'Renamed'; },
+        ({ project }) => { project.minerals[0].content = 'Renamed'; },
+        ({ project }) => { project.minerals.shift(); },
+    ] as ((scope: ReturnType<typeof setup>) => void)[]) {
+        const scope = setup();
+        const [button] = scope.plan([action('complete_task', 1)]);
+        invalidate(scope);
+        await assert.rejects(button.apply(), /changed/);
+        assert.equal(scope.state.saves, 0);
+    }
+    const { state, plan, project } = setup();
+    state.gardenData[0] = structuredClone(project);
+    assert.deepEqual(plan([action('review')]), []);
+});
+
+test('rest and resume stay private, and views only open after confirmation', async () => {
+    const { plan, state } = setup();
+    const [rest, focus, review, press] = plan([
+        action('rest', 0, 'Begin with the cover'), action('focus'), action('review'), action('press_flower'),
+    ], false);
+    assert.match(rest.label, /Private note.*Begin with the cover/);
+    assert.equal(state.resting, false);
+    assert.equal(rest.opensView, false);
+    await rest.apply();
+    assert.equal(state.resting, true);
+    assert.equal(state.note, 'Begin with the cover');
+    await plan([action('resume')])[0].apply();
+    assert.equal(state.resting, false);
+    assert.deepEqual(state.screens, []);
+    const [flower] = plan([action('press_flower', 1)]);
+    assert.match(flower.label, /First print/);
+    for (const button of [focus, review, press, flower]) {
+        assert.equal(button.opensView, true);
+        await button.apply();
+    }
+    assert.deepEqual(state.screens, ['focus', 'review', 'press', 'press/secret-First print']);
+    assert.equal(state.saves, 0);
+    assert.doesNotMatch(JSON.stringify(state.gardenData), /Begin with the cover/);
+});
+
+test('failed private writes and pending garden saves are never reported as successes', async () => {
+    const { state, plan } = setup();
+    state.privateSave = state.saved = false;
+    const [rest, add] = plan([action('rest'), action('add_task', 0, 'Paint')]);
+    await assert.rejects(rest.apply(), /Could not save/);
+    await assert.rejects(add.apply(), /could not save/);
+    await assert.rejects(add.apply(), /already used/);
+    assert.equal(state.saves, 1);
+});

@@ -194,6 +194,8 @@ function buildFiles() {
 }
 
 const secretPatterns = [
+    [/\bAQ\.[A-Za-z0-9_-]{45,}/, 'a private service key'],
+    [/^\s*(?:export\s+)?(?:VITE_)?PIP_KEY\s*=\s*\S+/m, 'a companion credential assignment'],
     [/\bntn_[A-Za-z0-9_-]{30,}/, 'a Notion integration token'],
     [/^\s*(?:export\s+)?(?:VITE_)?NOTION_(?:API_KEY|TOKEN|ACCESS_TOKEN)\s*=\s*\S+/m, 'a Notion credential assignment'],
     [/-----BEGIN (?:EC |ENCRYPTED )?PRIVATE KEY-----/, 'a PEM private key'],

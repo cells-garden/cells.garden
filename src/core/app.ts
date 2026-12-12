@@ -11,6 +11,7 @@ import { EXTRAS } from './extras';
 import { closePrivate, expectPrivateUser, privateKey, readPrivate, writePrivate } from './private-garden';
 import { decisionsFrom, visiblePlants, type Decision } from './review-state';
 import { linkFlowers, pressedFlowers, recordsFrom } from './logbook-data';
+import type { AskPip } from './pip-request';
 import { upgradeLegacyTutorial } from './tutorial';
 
 export type SyncState = 'local' | 'syncing' | 'synced' | 'error';
@@ -87,6 +88,9 @@ export class GardenApp {
     accounts = false;
     /** Set while someone is signed in. */
     account: Account | null = null;
+    /** Only the signed-in dev web shell provides an online connection. */
+    askPip?: AskPip;
+    signInForPip?: () => void;
 
     private mirror: GardenStore | null = null;
     /**
@@ -124,6 +128,7 @@ export class GardenApp {
     focusTask: string | null = null;
 
     preparePrivateUser(uid: string | null) {
+        this.askPip = undefined;
         expectPrivateUser(this, uid);
         this.decisions.clear();
         this.pressings.clear();

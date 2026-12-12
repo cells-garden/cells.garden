@@ -1,0 +1,42 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PipAction, pipContext } from './pip-actions';
+
+export type PipTurn = { role: 'user' | 'model'; text: string };
+export type AskPip = (
+    input: { messages: PipTurn[]; project?: ReturnType<typeof pipContext> },
+    signal: AbortSignal,
+) => Promise<{ reply: string; actions: PipAction[] }>;
+
+const messages: Record<number, string> = {
+    400: 'Shorten your message and try again.',
+    401: 'Sign in again to talk to Pip.',
+    402: 'Pip is out of credits. Your message is still here.',
+    403: 'Pip is only online in the dev garden.',
+    413: 'Try a shorter message.',
+    422: 'Try asking a different way.',
+    429: 'Pip needs a short break. Try again in a minute.',
+    503: 'Pip is offline right now. Try again later.',
+    504: 'Pip took too long to reply. Try again.',
+};
+
+/** Send exactly the selected chat turns and optional project outline, never a garden snapshot. */
+export function pipRequest(client: SupabaseClient, userId: string): AskPip {
+    return async (input, signal) => {
+        const { data: { session } } = await client.auth.getSession();
+        if (!session || session.user.id !== userId) throw new Error(messages[401]);
+        signal.throwIfAborted();
+        const response = await window.fetch('/api/pip', {
+            method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+            body: JSON.stringify(input),
+        });
+        if (!response.ok) throw new Error(messages[response.status] || 'Pip could not reply. Try again.');
+        const value: unknown = await response.json();
+        if (!value || typeof value !== 'object' || !('reply' in value) || typeof value.reply !== 'string'
+            || !value.reply.trim() || !('actions' in value) || !Array.isArray(value.actions)) {
+            throw new Error('Pip could not reply. Try again.');
+        }
+        // pipPlan validates each suggestion against the selected project before rendering it.
+        return { reply: value.reply, actions: value.actions.slice(0, 4) as PipAction[] };
+    };
+}

@@ -12,6 +12,8 @@ import { AboutModal, helpItem } from './support';
 import { AuthPill, type AuthOptions } from './auth';
 import { menuRow, openMenu, type MenuItem } from './menu';
 import { reflectionMenu } from './reflections';
+import { installLogbookOrientation } from './logbook-orientation';
+import { pipRequest } from './pip-request';
 import { privateReady } from './private-garden';
 import { gardenTags, tagKey } from './tags';
 import { NotificationCenter, sendAssignNotice } from './notifications';
@@ -171,6 +173,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     // The corner button shows or hides the board. On the host, not in the view,
     // which rebuilds itself.
     new BoardToggleButton(host);
+    if (routes && EXTRAS) installLogbookOrientation(app);
 
     // M1: when the build has Supabase config, offer sign-in and sync.
     const supabase = createSupabase();
@@ -196,6 +199,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
 
     options.onClient?.(supabase);
     const pill = new AuthPill(supabase, host, options);
+    const pipOnline = EXTRAS && routes && location.origin === 'https://dev.cells.garden';
+    if (pipOnline) app.signInForPip = () => pill.signIn('Sign in to chat with Pip.');
     let offline: LocalStore | null = null;
     app.onSyncState = state => pill.setSyncState(state === 'local' && app.store === offline ? 'error' : state);
     app.accounts = true;
@@ -769,6 +774,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 const directory = new People(supabase, uid, () => app.view?.refreshAssignees());
                 people = directory;
                 app.account = makeAccount(uid, directory);
+                if (pipOnline) app.askPip = pipRequest(supabase, uid);
                 app.view?.refreshAssignees();
                 const inbox = new NotificationCenter(supabase, uid, (n) => notify(host, n.title));
                 center = inbox;

@@ -2,9 +2,10 @@ import type { GardenApp } from './app';
 import { clip } from './assign';
 import { PLANT_TYPES, plantTypeName } from './assets';
 import { EXTRAS } from './extras';
+import { BookView } from './logbook-view';
 import { localDate, pressing, recordsFrom, replaceRecord, volumes, type Harvest, type Pressing, type Spread } from './logbook-data';
 import { FIXED_STACK_STEP, PIXEL_SCALE, type LayerItem, type ProjectData } from './model';
-import { PrivateModal, readPrivate, writePrivate } from './private-garden';
+import { PrivateModal, privateReady, readPrivate, writePrivate } from './private-garden';
 import { saveSeed } from './project-tools';
 import emptyBasketUrl from '../assets/reflections/basket-01.png';
 import fullBasketUrl from '../assets/reflections/basket-02.png';
@@ -33,6 +34,17 @@ export function openLogbook(app: GardenApp, project?: ProjectData) {
     const book = new Logbook(app);
     book.open();
     book.browse(project?.id);
+}
+
+/** A rotation owns only the reader that it opened. Never discard an editor. */
+export function openCollection(app: GardenApp): (() => void) | undefined {
+    if (!EXTRAS || !privateReady(app) || !app.logbookEntries().length) return;
+    const book = new Logbook(app);
+    book.open();
+    book.browse();
+    return () => {
+        if (book.modalEl.hasClass('is-reading') && book.containerEl.isConnected) book.close();
+    };
 }
 
 export function pressFlower(app: GardenApp, project: ProjectData, flower?: LayerItem) {
@@ -90,12 +102,25 @@ function menu(parent: HTMLElement) {
 
 /** Neither private notes nor feedback is written into a plant, including shared plants. */
 class Logbook extends PrivateModal {
+    private view?: BookView;
+
     constructor(private readonly garden: GardenApp) {
         super(garden);
         this.modalEl.addClass('garden-logbook');
+        this.modalEl.addEventListener('logbook-landscape', () => this.view?.resize());
+    }
+
+    close() {
+        this.view?.dispose();
+        this.view = undefined;
+        super.close();
     }
 
     private page(title: string, icon?: string) {
+        this.view?.dispose();
+        this.view = undefined;
+        this.modalEl.removeClass('is-reading');
+        this.modalEl.onkeydown = null;
         const el = this.contentEl;
         el.empty();
         this.modalEl.setAttribute('aria-label', title);
@@ -137,7 +162,7 @@ class Logbook extends PrivateModal {
         page.createEl('figcaption', { text: plantTypeName(cutting.type) });
     }
 
-    private spread(cutting: Pressing) {
+    private spread(cutting: Pressing, reading = false) {
         const stage = this.contentEl.createDiv('logbook-stage');
         const viewport = stage.createDiv('logbook-viewport');
         const spread = viewport.createDiv('logbook-spread');
@@ -146,114 +171,114 @@ class Logbook extends PrivateModal {
         left.createEl('h3', { text: cutting.title });
         const right = spread.createEl('figure', { cls: 'logbook-right' });
         this.specimen(right, cutting);
-        const tabs = this.contentEl.createDiv('setting-item-control logbook-tabs');
+        const toggle = reading ? null : button(this.contentEl.createDiv('setting-item-control logbook-tabs'),
+            'View flower', () => showFlower(!viewport.classList.contains('show-flower')));
         const showFlower = (show: boolean) => {
             viewport.toggleClass('show-flower', show);
-            note.setAttribute('aria-pressed', String(!show));
-            flower.setAttribute('aria-pressed', String(show));
+            toggle?.setText(show ? 'Write note' : 'View flower');
         };
-        const note = button(tabs, 'Note', () => showFlower(false));
-        const flower = button(tabs, 'Flower', () => showFlower(true));
-        left.addEventListener('focusin', () => showFlower(false));
+        if (!reading) left.addEventListener('focusin', () => showFlower(false));
         showFlower(false);
-        return { left, right, showFlower, stage };
+        return { left, right, showFlower, stage, viewport };
     }
 
-    /** Move a copy from its actual shelf position. The live pages and controls stay usable underneath. */
-    private openVolume(stage: HTMLElement, volume: HTMLButtonElement) {
-        volume.focus({ preventScroll: true });
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-        const origin = volume.querySelector('img')!.getBoundingClientRect();
-        const cover = stage.createDiv({ cls: 'logbook-cover', attr: { 'aria-hidden': 'true' } });
-        cover.createEl('img', { attr: { src: bookUrl, alt: '' } });
-        const target = cover.getBoundingClientRect();
-        cover.setCssProps({
-            '--shelf-x': (origin.left - target.left) + 'px',
-            '--shelf-y': (origin.top + origin.height / 2 - target.top - target.height / 2) + 'px',
-            '--shelf-scale': String(origin.height / target.height),
-        });
-        cover.addEventListener('animationend', () => cover.remove(), { once: true });
-        stage.addClass('is-opening');
-    }
-
-    browse(projectId?: string, year?: string, pageId?: string, motion?: 'open' | 'back' | 'next') {
-        const el = this.page('Logbook');
+    browse(projectId?: string, year?: string, pageId?: string, direction?: 1 | -1) {
         const entries = this.entries();
         const books = volumes(entries, projectId);
+        const pages = [...books.values()].flat();
         const selected = year && books.has(year) ? year : [...books.keys()][0];
-        const pages = books.get(selected) ?? [];
-        const index = Math.max(0, pages.findIndex(page => page.id === pageId));
+        const target = books.get(selected)?.find(p => p.id === pageId) ?? books.get(selected)?.[0];
+        const index = target ? pages.indexOf(target) : 0;
         const page = pages[index];
-        const filters = el.createDiv('logbook-row');
+        const el = this.contentEl;
+        if (!page) this.page('Logbook');
+        else {
+            el.empty();
+            this.modalEl.addClass('is-reading');
+            this.modalEl.setAttribute('aria-label', 'Logbook');
+            this.modalEl.focus({ preventScroll: true });
+        }
+        const nav = createDiv('setting-item-control logbook-row logbook-actions');
+        const more = menu(nav);
         const projects = this.garden.gardenData;
         const project = projects.find(p => p.id === projectId);
         const options = new Map(projects.map(p => [p.id, clip(p.seed, 55) + (this.garden.isArchived(p) ? ' · Archived' : '')]));
         for (const { cutting } of entries) {
             if (!options.has(cutting.projectId)) options.set(cutting.projectId, clip(cutting.title, 55));
         }
-        if (options.size > 1) picker(filters, 'Project', [['', 'All projects'], ...options], projectId ?? '', id => this.browse(id || undefined));
-        const shelf = el.createDiv({ cls: 'logbook-shelf', attr: { role: 'group', 'aria-label': 'Years' } });
-        let currentVolume: HTMLButtonElement | undefined;
-        for (const y of [...books.keys()].reverse()) {
-            const yearButton = button(shelf, y, () => this.browse(projectId, y, undefined, 'open'));
-            yearButton.setAttribute('aria-pressed', String(y === selected));
-            yearButton.prepend(createEl('img', { attr: { src: bookUrl, alt: '' } }));
-            yearButton.addEventListener('keydown', event => {
+        if (options.size > 1 || projectId) {
+            picker(page ? more : el, 'Project', [['', 'All projects'], ...options], projectId ?? '', id => this.browse(id || undefined));
+        }
+        if (books.size > 1) {
+            const shelf = more.createDiv({ cls: 'logbook-shelf', attr: { role: 'group', 'aria-label': 'Years' } });
+            for (const y of books.keys()) {
+                const yearButton = button(shelf, y, () => this.browse(projectId, y, undefined, y < selected ? 1 : -1));
+                yearButton.setAttribute('aria-pressed', String(y === selected));
+                yearButton.prepend(createEl('img', { attr: { src: bookUrl, alt: '' } }));
+            }
+        }
+        if (page) {
+            const { left, stage, viewport, showFlower } = this.spread(page.cutting, true);
+            left.createDiv({ cls: 'logbook-note', text: page.note, attr: { tabindex: '0', 'aria-label': 'Memory' } });
+            const date = new Date(page.date + 'T12:00:00').toLocaleDateString('en-GB', { dateStyle: 'medium' });
+            left.createEl('footer').createEl('time', { text: date, attr: { datetime: page.date } });
+            const turns = nav.createDiv('logbook-row logbook-turns');
+            const turn = (step: 1 | -1) => {
+                if (more.parentElement?.hasAttribute('open')) {
+                    more.parentElement.removeAttribute('open');
+                    return;
+                }
+                if (this.view?.flipSide(step)) return;
+                const to = pages[index + step];
+                if (to) this.browse(projectId, to.date.slice(0, 4), to.id, step);
+            };
+            const back = button(turns, '‹', () => turn(-1));
+            back.setAttribute('aria-label', 'Previous');
+            const counter = turns.createSpan({ attr: { 'aria-live': 'polite' } });
+            const next = button(turns, '›', () => turn(1));
+            next.setAttribute('aria-label', 'Next');
+            this.modalEl.onkeydown = event => {
+                if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+                    more.parentElement?.hasAttribute('open')) return;
                 if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
                 event.preventDefault();
-                const next = event.key === 'ArrowLeft' ? yearButton.previousElementSibling : yearButton.nextElementSibling;
-                if (next instanceof HTMLButtonElement) next.focus();
-            });
-            if (y === selected) currentVolume = yearButton;
-        }
-        if (currentVolume) shelf.scrollLeft = currentVolume.offsetLeft - (shelf.clientWidth - currentVolume.offsetWidth) / 2;
-
-        const nav = createDiv('setting-item-control logbook-row logbook-actions');
-        const more = menu(nav);
-        if (page) {
-            const { left, stage } = this.spread(page.cutting);
-            const note = left.createDiv({ cls: 'logbook-note', text: page.note, attr: { tabindex: '0', 'aria-label': 'Memory' } });
-            const foot = left.createEl('footer');
-            const date = new Date(page.date + 'T12:00:00').toLocaleDateString('en-GB', { dateStyle: 'medium' });
-            foot.createEl('time', { text: date, attr: { datetime: page.date } });
-            if (note.scrollHeight > note.clientHeight + 1) {
-                const full = el.createEl('details', { cls: 'logbook-full' });
-                full.createEl('summary', { text: 'Read full entry' });
-                full.createEl('p', { text: page.note });
-            }
-            if (page.cutting.result) el.createEl('p', { cls: 'logbook-result', text: page.cutting.result });
-            if (pages.length > 1) {
-                const turns = nav.createDiv('logbook-row logbook-turns');
-                const back = button(turns, '‹', () => this.browse(projectId, selected, pages[index - 1].id, 'back'));
-                back.setAttribute('aria-label', 'Previous');
-                back.disabled = index === 0;
-                turns.createSpan({ text: String(index + 1) + ' / ' + String(pages.length) });
-                const next = button(turns, '›', () => this.browse(projectId, selected, pages[index + 1].id, 'next'));
-                next.setAttribute('aria-label', 'Next');
-                next.disabled = index + 1 === pages.length;
-                if (motion === 'back' || motion === 'next') {
-                    stage.addClass('turn-' + motion);
-                    const target = motion === 'next' ? next : back;
-                    queueMicrotask(() => (target.disabled ? (target === next ? back : next) : target).focus());
-                }
-            }
+                turn(event.key === 'ArrowLeft' ? -1 : 1);
+            };
+            const detail = more.createEl('details', { cls: 'logbook-full' });
+            detail.createEl('summary', { text: 'Entry details' });
+            detail.ontoggle = () => {
+                if (!detail.open || detail.childElementCount > 1) return;
+                detail.createEl('small', { text: 'Private on this device' });
+                detail.createEl('h3', { text: page.cutting.title });
+                detail.createEl('p', { text: page.note });
+                if (page.cutting.result) detail.createEl('p', { text: page.cutting.result });
+            };
             button(more, 'Edit entry', () => this.write([page.cutting], projectId, page));
             removeButton(more, 'Delete entry', () => {
                 const remaining = replaceRecord(this.entries(), page, true);
                 if (this.save('logbook', remaining)) this.browse(projectId, selected);
             });
-            if (motion === 'open' && currentVolume) this.openVolume(stage, currentVolume);
+            el.append(nav);
+            this.view ??= new BookView(this.garden);
+            this.view.mount(stage, page, direction, turn, (single, flower) => {
+                showFlower(single && flower);
+                const count = pages.length * (single ? 2 : 1);
+                const position = single ? index * 2 + Number(flower) : index;
+                turns.hidden = count < 2;
+                back.disabled = position === 0;
+                next.disabled = position === count - 1;
+                counter.setText(String(position + 1) + ' / ' + String(count));
+                viewport.setAttribute('aria-label', single ? flower ? 'Flower' : 'Note' : 'Open spread');
+            }, !!pageId && direction === -1);
         } else {
-            shelf.createEl('img', { attr: { src: bookUrl, alt: '' } });
-            el.createEl('p', { text: projects.length
-                ? 'Press a flower, even from an unfinished project.'
-                : 'Start a project first.' });
+            el.createDiv('logbook-shelf').createEl('img', { attr: { src: bookUrl, alt: '' } });
+            el.createEl('p', { text: projects.length ? 'Press a flower to start your collection.' : 'Start a project first.' });
+            el.append(nav);
         }
-        el.append(nav);
         const current = page ? projects.find(p => p.id === page.cutting.projectId) : project ?? this.garden.visibleProjects[0] ?? projects[0];
         if (current) {
             button(more, 'Harvest basket', () => this.basket(current, page?.cutting.flowerId));
-            button(nav, 'Press flower', () => this.press(current), 'mod-cta');
+            button(page ? more : nav, 'Press flower', () => this.press(current), page ? '' : 'mod-cta');
         } else if (!page) nav.remove();
     }
 

@@ -180,6 +180,28 @@ try {
         await top.getByLabel('Memory').fill('Afternoons together.');
         await click('Press flower');
         await top.getByText('Afternoons together.', { exact: true }).waitFor();
+        const reader = top.locator('.garden-logbook');
+        const bookMenu = reader.locator('.logbook-menu-items');
+        const readerOnly = async () => {
+            await reader.locator('.logbook-note').waitFor();
+            assert.equal(await reader.locator('header, .logbook-tabs, .logbook-result, .logbook-shelf:not(.logbook-menu *)').count(), 0);
+            assert.equal(await reader.getByRole('button', { name: 'Press flower', exact: true }).count(), 0);
+            assert.equal(await reader.getByRole('combobox', { name: 'Project' }).count(), 0);
+        };
+        const openBookMenu = async () => {
+            await reader.locator('.logbook-menu > summary').click();
+            await bookMenu.waitFor();
+            // Check clipping by the modal and its scrolling ancestors, as well as by the screen.
+            const fit = await bookMenu.evaluate(el => new Promise(resolve => {
+                const observer = new IntersectionObserver(([entry]) => {
+                    observer.disconnect();
+                    resolve({ visible: entry.intersectionRatio, overflow: el.scrollWidth - el.clientWidth });
+                });
+                observer.observe(el);
+            }));
+            assert.ok(fit.visible >= 0.995 && fit.overflow <= 1, JSON.stringify(fit));
+        };
+        await readerOnly();
         await shot('spread');
         await leave();
         await click('Restore project');
@@ -187,21 +209,51 @@ try {
         await visible(2);
         await menu('Logbook');
         await top.getByText('Afternoons together.', { exact: true }).waitFor();
-        await click('Press flower');
+        await readerOnly();
+        await openBookMenu();
+        assert.equal(await bookMenu.getByRole('button', { name: '2026', exact: true }).count(), 0);
+        const bookProject = bookMenu.getByRole('combobox', { name: 'Project', exact: true });
+        await bookProject.selectOption({ label: 'Picture book' });
+        if (!await bookMenu.isVisible()) await openBookMenu();
+        assert.equal(await bookProject.inputValue(), 'plant-0');
+        await bookMenu.getByRole('button', { name: 'Press flower', exact: true }).click();
         await top.getByLabel('Memory').fill('Our first sketch.');
         await top.getByLabel('Entry date').fill('2025-11-02');
         await click('Press flower');
         await top.getByText('Our first sketch.', { exact: true }).waitFor();
+        await readerOnly();
+        await openBookMenu();
+        assert.equal(await bookMenu.getByRole('button', { name: /^202[56]$/ }).count(), 2);
+        await shot('book-menu');
         await click('2026');
         await top.getByText('Afternoons together.', { exact: true }).waitFor();
         await top.locator('.logbook-cover').waitFor({ state: 'hidden' });
         if (width < 500) {
-            await click('Flower');
-            await top.locator('.show-flower .logbook-specimen img').first().waitFor();
-            await click('Note');
+            const note = reader.locator('.logbook-viewport:not(.show-flower) .logbook-note');
+            const specimen = reader.locator('.logbook-viewport.show-flower .logbook-specimen');
+            const onPage = async part => {
+                assert.ok(await part.evaluate(async el => {
+                    const spread = el.closest('.logbook-spread');
+                    await Promise.allSettled(spread.getAnimations().map(a => a.finished));
+                    const side = el.getBoundingClientRect();
+                    const viewport = el.closest('.logbook-viewport').getBoundingClientRect();
+                    return side.left >= viewport.left - 1 && side.right <= viewport.right + 1;
+                }));
+            };
+            await note.tap();
+            await specimen.locator('img').first().waitFor();
+            await onPage(specimen);
+            await shot('flower-side');
+            await specimen.tap();
+            await onPage(note);
+            await click('Next');
+            await onPage(specimen);
+            await click('Previous');
+            await onPage(note);
         }
         await shot('years');
         await page.emulateMedia({ reducedMotion: 'reduce' });
+        await openBookMenu();
         await click('2025');
         await top.getByText('Our first sketch.', { exact: true }).waitFor();
         assert.equal(await top.locator('.logbook-cover').count(), 0);
@@ -276,7 +328,12 @@ try {
         assert.equal(await flower('bell').count(), 0);
         await resultMenu('bell', 'View pressed flower');
         await top.getByText('The last bell in the snow.', { exact: true }).waitFor();
-        await top.locator('.logbook-menu > summary').click();
+        await readerOnly();
+        await openBookMenu();
+        await bookMenu.getByRole('button', { name: /^Edit\b/ }).click();
+        assert.equal(await top.getByLabel('Memory').inputValue(), 'The last bell in the snow.');
+        await click('Cancel');
+        await openBookMenu();
         await click('Delete entry');
         await click('Confirm deletion');
         await flower('bell').waitFor();

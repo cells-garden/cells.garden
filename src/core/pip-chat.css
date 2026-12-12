@@ -1,0 +1,51 @@
+.pip-modes .pip-clear {
+    margin-left: auto;
+}
+.pip-chat .pip-check {
+    margin: 0;
+}
+.pip-chat-log {
+    position: relative;
+    max-height: min(32dvh, 280px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    white-space: pre-wrap;
+    line-height: 1.45;
+}
+.pip-chat-log:empty,
+.pip-chat .pip-suggestions:empty {
+    display: none;
+}
+.pip-question {
+    width: fit-content;
+    max-width: 90%;
+    margin: 12px 0 8px auto;
+    padding: 6px 10px;
+    border-radius: 10px 10px 2px 10px;
+    background: var(--background-primary-alt);
+    color: var(--text-muted);
+}
+.pip-answer {
+    padding: 2px 4px 4px 0;
+}
+.pip-journal .pip-suggestions button:not(.mod-cta) {
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--background-modifier-border);
+    color: var(--text-normal);
+    line-height: 1.4;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+}
+.pip-chat button:disabled,
+.pip-modes .pip-clear:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+.pip-chat .pip-hint:not(:empty) {
+    margin-top: 6px;
+    line-height: 1.4;
+}

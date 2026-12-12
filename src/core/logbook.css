@@ -119,81 +119,87 @@
 .logbook-shelf button[aria-pressed=true] { color: var(--interactive-accent); }
 .logbook-shelf button[aria-pressed=true] img { transform: perspective(245px) rotateY(-17deg); }
 .logbook-shelf button:is(:hover, :focus-visible) img { transform: perspective(245px) translateZ(20px) rotateY(0deg); }
-.logbook-tabs button[aria-pressed=true] { border-color: var(--interactive-accent); }
-
-/* The cover travels from its year to the binding. Turn a half of the same
-   native spread around the binding, leaving the actual entry underneath. */
-.logbook-stage { position: relative; overflow-x: clip; }
-.logbook-cover { display: none; }
+/* The reader alone fills the screen. A spread is always available to assistive
+   technology, and doubles as the portrait and non-WebGL reading surface. */
+.garden-logbook.is-reading.modal {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+        max(4px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    box-sizing: border-box;
+    border: 0;
+    border-radius: 0;
+    background: linear-gradient(#0006, #0006), url('../assets/ground_tile.png') center / 48px 48px;
+    background-color: var(--background-primary);
+}
+.garden-logbook.is-reading .modal-close-button {
+    top: max(4px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    width: 44px;
+    height: 44px;
+    color: var(--text-muted);
+    z-index: 1;
+}
+.is-reading .modal-content {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: 100%;
+}
+.is-reading .logbook-stage {
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    position: relative;
+    touch-action: pan-y pinch-zoom;
+}
+.is-reading .logbook-viewport {
+    width: min(96%, 155dvh);
+    filter: drop-shadow(0 10px 12px #0006);
+}
+.logbook-mesh {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    filter: drop-shadow(0 12px 14px #0008);
+}
+.logbook-mesh[hidden],
+.garden-logbook .logbook-turns[hidden] { display: none; }
+.is-reading .has-mesh .logbook-viewport { opacity: 0; pointer-events: none; }
+.is-reading .has-mesh .logbook-mesh { pointer-events: auto; cursor: zoom-in; }
+.is-reading .is-zoomed .logbook-mesh { cursor: zoom-out; }
+.garden-logbook.is-reading .logbook-actions {
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    min-height: 44px;
+    padding: 0 8px;
+}
+.is-reading .logbook-turns { grid-column: 2; color: var(--text-muted); }
+.is-reading .logbook-turns button { width: 44px; min-height: 44px; }
+.is-reading .logbook-menu-items {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: calc(100dvh - 90px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 10px;
+    width: min(285px, calc(100cqw - 24px));
+    box-sizing: border-box;
+}
+.is-reading .logbook-menu-items .logbook-shelf { padding: 0; }
+.is-reading .logbook-shelf img { width: 44px; }
+.is-reading .logbook-menu-items select { width: 100%; }
+.is-reading .logbook-full { margin-top: 0; padding: 0 12px; }
+.is-reading .logbook-full summary { color: var(--text-normal); }
+.is-reading .logbook-full small { color: var(--text-muted); }
+.is-reading > .modal-content:has(.logbook-menu[open]) .logbook-stage { cursor: default; }
 @media (prefers-reduced-motion: no-preference) {
     .logbook-shelf button img { transition: transform 230ms ease; }
-    .logbook-cover, .logbook-stage:is(.is-opening, .turn-next, .turn-back)::after {
-        position: absolute;
-        top: 0;
-        left: 50%;
-        width: 50%;
-        height: 100%;
-        transform-origin: left center;
-        image-rendering: pixelated;
-        pointer-events: none;
-    }
-    .logbook-stage.is-opening .logbook-viewport { animation: book-reveal 700ms ease both; }
-    .logbook-stage.is-opening .logbook-cover {
-        display: block;
-        z-index: 1;
-        transform-style: preserve-3d;
-        animation: book-open 850ms ease both;
-    }
-    .logbook-cover img, .logbook-cover::after {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        backface-visibility: hidden;
-    }
-    .logbook-cover::after {
-        content: '';
-        transform: rotateY(180deg);
-        background: url('../assets/reflections/pages.png') left center / 200% 100% no-repeat;
-        animation: book-inside 850ms ease both;
-    }
-    .logbook-stage:is(.is-opening, .turn-next, .turn-back)::after {
-        content: '';
-        background: url('../assets/reflections/pages.png') right center / 200% 100% no-repeat;
-        animation: book-turn 420ms ease-in-out both;
-    }
-    .logbook-stage.is-opening::after { animation-delay: 600ms; }
-    .logbook-stage.turn-back::after {
-        background-position: left center;
-        left: 0;
-        transform-origin: right center;
-        --page-angle: 175deg;
-    }
-    @container logbook (max-width: 580px) {
-        .logbook-cover, .logbook-stage:is(.is-opening, .turn-next, .turn-back)::after {
-            left: 0;
-            width: 100%;
-        }
-    }
-}
-@keyframes book-open {
-    0% { transform: translate(var(--shelf-x), var(--shelf-y)) scale(var(--shelf-scale)) perspective(950px) rotateY(-25deg); }
-    27% { transform: translate(calc(var(--shelf-x) * .5), calc(var(--shelf-y) * .65)) scale(.56) perspective(950px) rotateY(-42deg); }
-    50% { transform: perspective(950px) rotateY(0deg); }
-    100% { transform: perspective(950px) rotateY(-177deg); }
-}
-@keyframes book-inside {
-    0%, 80% { opacity: 1; }
-    100% { opacity: 0; }
-}
-@keyframes book-reveal {
-    0%, 45% { opacity: .14; }
-    100% { opacity: 1; }
-}
-@keyframes book-turn {
-    0% { opacity: 0; transform: perspective(950px) rotateY(0deg); }
-    12%, 68% { opacity: 1; }
-    100% { opacity: 0; transform: perspective(950px) rotateY(var(--page-angle, -175deg)); }
+    .logbook-spread { transition: transform 350ms cubic-bezier(.22,.72,.24,1); }
 }
 
 /* Position the text on the native pages. Keep the book's aspect ratio at every size. */
@@ -324,6 +330,11 @@
     .garden-logbook .logbook-tabs { display: flex; justify-content: center; margin-top: 4px; }
     .logbook-spread { width: 200%; font-size: clamp(16px, 5cqw, 21px); }
     .show-flower .logbook-spread { transform: translateX(-50%); }
+    .is-reading .logbook-viewport { width: min(100%, 80dvh); cursor: pointer; }
+}
+@media (orientation: landscape) {
+    .is-reading .logbook-viewport { width: min(96%, 152dvh); }
+    .is-reading .logbook-spread { width: 100%; font-size: clamp(12px, 2.8cqw, 22px); }
 }
 @container logbook (max-width: 385px) {
     .garden-logbook .logbook-actions button { padding-inline: 9px; }

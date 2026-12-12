@@ -42,6 +42,7 @@
     margin: 0;
 }
 .pip-heading span,
+.pip-hint,
 .pip-history time,
 .pip-recall span,
 .pip-journal .pip-check + p,
@@ -105,6 +106,7 @@
     flex: 1 1 auto;
 }
 .pip-journal .pip-extras[hidden],
+.pip-journal .pip-footer[hidden],
 .pip-journal .setting-item-control[hidden] { display: none; }
 .pip-journal details {
     min-width: 0;

@@ -1,5 +1,6 @@
 import './pip.css';
 import './shim';
+import { pipChat } from './pip-chat';
 import { journalFrom, journalLines, keepLine, type JournalEntry } from './pip-journal';
 import type { GardenApp } from './app';
 import { EXTRAS } from './extras';
@@ -55,6 +56,9 @@ function chooseLine(parent: HTMLElement, text: string) {
 class PipJournal extends PrivateModal {
     private status!: HTMLElement;
     private image!: HTMLImageElement;
+    private title!: HTMLElement;
+    private subtitle!: HTMLElement;
+    private chat?: ReturnType<typeof pipChat>;
     private timer?: number;
 
     constructor(private readonly garden: GardenApp, private readonly start?: ProjectData) {
@@ -73,19 +77,28 @@ class PipJournal extends PrivateModal {
     }
 
     close() {
+        this.chat?.dispose();
+        this.chat = undefined;
         window.clearTimeout(this.timer);
         super.close();
+    }
+
+    private heading(online: boolean) {
+        const title = online ? 'Pip · Online' : 'Private journal';
+        this.modalEl.setAttribute('aria-label', title);
+        this.title.setText(title);
+        this.subtitle.setText(online ? 'Sends recent chat. Your journal stays here.' : 'On this device only');
     }
 
     onOpen() {
         const app = this.garden;
         this.modalEl.addClass('pip-journal');
-        this.modalEl.setAttribute('aria-label', 'Private journal');
         const head = this.contentEl.createDiv('pip-heading');
         this.image = head.createEl('img', { attr: { alt: '' } });
         const heading = head.createDiv();
-        heading.createEl('h2', { text: 'Private journal' });
-        heading.createSpan({ text: 'On this device only' });
+        this.title = heading.createEl('h2');
+        this.subtitle = heading.createSpan();
+        this.heading(false);
         const projects = app.visibleProjects.slice();
         if (this.start && !projects.some(p => p.id === this.start?.id)) projects.unshift(this.start);
         if (!projects.length) {
@@ -98,9 +111,13 @@ class PipJournal extends PrivateModal {
         if (this.start) select.value = this.start.id;
         const body = this.contentEl.createDiv();
         const show = () => {
+            const online = this.chat?.visible;
+            this.chat?.dispose();
+            this.chat = undefined;
+            this.heading(false);
             body.empty();
             const project = projects.find(p => p.id === select.value);
-            if (project) this.showProject(body, project, select);
+            if (project) this.showProject(body, project, select, online);
         };
         select.onchange = show;
         show();
@@ -114,7 +131,7 @@ class PipJournal extends PrivateModal {
         return saved;
     }
 
-    private showProject(body: HTMLElement, project: ProjectData, select: HTMLSelectElement) {
+    private showProject(body: HTMLElement, project: ProjectData, select: HTMLSelectElement, online = false) {
         const app = this.garden;
         const recall = body.createDiv('pip-recall');
         const composer = body.createDiv();
@@ -150,18 +167,44 @@ class PipJournal extends PrivateModal {
 
         const draft = composer.createDiv('pip-draft');
         const modes = draft.createDiv({ cls: 'setting-item-control pip-modes', attr: { role: 'group', 'aria-label': 'Writing mode' } });
-        const prompt = draft.createEl('p', { text: 'What do you want to remember?', attr: { role: 'status' } });
+        const local = draft.createDiv();
+        const prompt = local.createDiv({ attr: { role: 'status' } });
+        prompt.createEl('p', { text: 'What do you want to remember?' });
         prompt.hidden = true;
-        const area = draft.createDiv('setting-item-control').createEl('textarea', {
+        const area = local.createDiv('setting-item-control').createEl('textarea', {
             attr: { 'aria-label': 'Private note', placeholder: 'Write a note…', rows: '4', autocomplete: 'off' },
         });
+        if (app.signInForPip && !app.account) {
+            const signIn = action(prompt.createDiv('setting-item-control'), 'Sign in to chat with Pip', () => {
+                if (area.value.trim()) {
+                    this.status.setText('Save your private note first.');
+                    return;
+                }
+                this.close();
+                app.signInForPip?.();
+            });
+            signIn.addClass('pip-hint');
+        }
         const actions = footer.createDiv('setting-item-control pip-actions');
         const listen = (question: boolean) => {
             this.play('listen');
-            prompt.hidden = !question;
-            recall.hidden = question;
             ask.setAttribute('aria-pressed', String(question));
             quiet.setAttribute('aria-pressed', String(!question));
+            const chat = question && !!app.askPip;
+            this.heading(chat);
+            local.hidden = footer.hidden = this.status.hidden = chat;
+            recall.hidden = question;
+            prompt.hidden = !question || chat;
+            if (chat) {
+                this.chat ??= pipChat(draft, modes, app, project, {
+                    play: name => this.play(name),
+                    close: () => this.close(),
+                    hasNote: () => !!area.value.trim(),
+                });
+                this.chat.show();
+                return;
+            }
+            this.chat?.hide();
             area.focus();
         };
         const quiet = action(modes, 'Just listen', () => listen(false));
@@ -245,6 +288,7 @@ class PipJournal extends PrivateModal {
             if (!this.save('pip-hints', hints.checked)) hints.checked = !hints.checked;
         };
         if (!app.settings.petCrow) more.createEl('p', { text: 'Turn on the crow in the pets menu for visits.' });
+        if (online && app.askPip) listen(true);
     }
 
     private showHistory(host: HTMLElement, project: ProjectData, journal: JournalEntry[], refresh: () => void) {

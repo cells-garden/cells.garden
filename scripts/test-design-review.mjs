@@ -54,7 +54,10 @@ try {
     const identical = await buildGardenReview('void-tile', { root: temporary });
     assert.equal(identical.sourceExercised, true, 'Void must be visible in the actual garden fixture.');
     assert.equal(identical.decodedImages.candidate.decoded, true);
-    assert(identical.comparisons.every(comparison => comparison.changedPixels === 0), 'Identical artwork must produce pixel-identical real garden screenshots.');
+    for (const comparison of identical.comparisons) {
+        assert.equal(comparison.changedPixels, 0,
+            `Identical artwork must produce pixel-identical real garden screenshots. ${comparison.viewport} had ${comparison.changedPixels} changed pixels (max channel delta ${comparison.maxChannelDelta}).`);
+    }
     assert(identical.comparisons.every(comparison => comparison.beforeScene.plants === 1 && comparison.beforeScene.cells > 10));
     assert.equal(validateGardenReview('void-tile', { root: temporary }).candidateSha256, sha256(productionBytes));
     assert.equal(readFileSync(resolve(temporary, 'dist/sentinel.txt'), 'utf8'), 'untouched build');

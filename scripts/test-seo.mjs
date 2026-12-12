@@ -16,7 +16,9 @@ const server = createServer(async (req, res) => {
     const matches = r => {
         if (!r.source.endsWith('/:path*')) return r.source === url.pathname;
         const prefix = r.source.slice(0, -'/:path*'.length);
-        return url.pathname === prefix || url.pathname.startsWith(prefix + '/');
+        // The production wildcard matches the bare prefix and named children.
+        // A trailing slash with no segment needs its own header rule.
+        return url.pathname === prefix || (url.pathname.startsWith(prefix + '/') && url.pathname.length > prefix.length + 1);
     };
     const rewrite = config.rewrites.find(matches);
     const pathname = rewrite?.destination ?? url.pathname;

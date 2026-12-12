@@ -106,11 +106,16 @@ async function capture(browser, url, fixture, assetBytes, viewport, path) {
         page.on('pageerror', error => failures.push(error.message));
         await page.clock.install({ time: new Date(FIXED_TIME) });
         await page.clock.pauseAt(new Date(FIXED_TIME));
-        await page.goto(url, { waitUntil: 'networkidle' });
-        await page.clock.runFor(2000);
-        await page.waitForFunction(() => window.garden && !document.querySelector('.garden-render-stage') && [...document.querySelectorAll('.garden-plant-wrapper')].every(element => element.dataset.width), undefined, { timeout: 10000 });
+        await page.goto(url);
+        // Inline sprites can finish decoding after the network goes idle. Keep time
+        // frozen until the garden has mounted and its ant and worm timers exist.
+        await page.waitForFunction(count => {
+            const plants = [...document.querySelectorAll('.garden-plant-wrapper')];
+            return window.garden && !document.querySelector('.garden-render-stage')
+                && plants.length === count && plants.every(element => element.dataset.width);
+        }, fixture.projects.length, { timeout: 10000 });
         await page.evaluate(() => document.fonts.ready);
-        await page.clock.runFor(1000);
+        await page.clock.runFor(3000);
         requireThat(failures.length === 0, `Garden review page failed: ${failures.join('; ')}`);
         const sourceExercised = await page.evaluate(data => {
             if (window.garden.accounts) throw new Error('Garden review unexpectedly enabled accounts.');

@@ -26,6 +26,9 @@ if (process.env.OBSIDIAN_TEST_FORCE_BUILD || !existsSync(join(DIST, 'main.js')))
 }
 
 const manifest = JSON.parse(readFileSync(join(DIST, 'manifest.json'), 'utf8'));
+assert.deepEqual(manifest, JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8')), 'ship the manifest advertised by the directory');
+const versions = JSON.parse(readFileSync(join(ROOT, 'versions.json'), 'utf8'));
+assert.equal(versions[manifest.version], manifest.minAppVersion, 'list the advertised version and its required app version');
 assert(manifest.id === 'cells-garden', `unexpected plugin id ${manifest.id}`);
 assert(manifest.id !== 'garden-cells', "must not clash with Max's plugin id");
 const mainJs = readFileSync(join(DIST, 'main.js'), 'utf8');

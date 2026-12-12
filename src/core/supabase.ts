@@ -76,6 +76,10 @@ export class SupabaseStore implements GardenStore {
         this.rowId = gardenId ?? null;
     }
 
+    get key(): string {
+        return `${LOCAL_KEY}/user/${this.userId}${this.gardenId ? `/garden/${this.gardenId}` : ''}`;
+    }
+
     private get baseKey(): string {
         return `${LOCAL_KEY}/base/${this.gardenId ?? `user/${this.userId}`}`;
     }

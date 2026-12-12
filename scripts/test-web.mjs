@@ -94,7 +94,7 @@ function seedMetaOf(selector) {
 /** A cell's menu: another of its kind first; in a build with accounts, Assign follows the highlight. */
 async function cellMenu(page, highlight, kind) {
     const accounts = (await page.$('.auth-pill')) !== null;
-    return [`New ${kind}`, 'Delete', highlight, ...(accounts ? ['Assign'] : []), 'Move to', 'Convert to stem'];
+    return [`New ${kind}`, 'Pin to garden', 'Delete', highlight, ...(accounts ? ['Assign'] : []), 'Move to', 'Convert to stem'];
 }
 
 // The zone icons are the pixel art in src/assets/pack/kanban_icons, masked in
@@ -283,6 +283,31 @@ async function chipState(page) {
             part: p && [p.left, p.top, p.right, p.bottom].map(Math.round),
         };
     });
+}
+
+// The note may open above or below the frame, which replaces the preview.
+async function pinFrame(page, selector = '.garden-pin') {
+    return page.locator(selector).evaluate(el => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        return [left, top, width, height];
+    });
+}
+
+// Measure against the rendered canvas, independently of the saved pin data.
+async function canvasPoint(page, selector = '.garden-pin') {
+    return page.locator(selector).evaluate(el => {
+        const world = document.querySelector('.garden-world');
+        const rect = world.getBoundingClientRect();
+        const zoom = rect.width / world.offsetWidth;
+        const sky = parseFloat(getComputedStyle(world).getPropertyValue('--sky'));
+        const pin = el.getBoundingClientRect();
+        return [(pin.left - rect.left) / zoom, (pin.top - rect.top) / zoom - sky];
+    });
+}
+
+function samePoint(actual, expected, message) {
+    assert(actual.every((value, i) => Math.abs(value - expected[i]) < 0.01),
+        `${message}: ${actual} vs ${expected}`);
 }
 
 // Wait for the chip, its ring and any menu to be gone; say what stayed if they do not go.
@@ -510,13 +535,34 @@ async function snowScenario(browser, errors) {
     await shot(falling.page, '22-snow.png');
     await falling.ctx.close();
     // iPhones and iPads run the garden light (data-lite); the snow falls there too.
-    const lite = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+    // Installed iOS can report a viewport one status bar shorter than the screen.
+    const lite = await browser.newContext({
+        viewport: { width: 390, height: 797 }, screen: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    });
+    await lite.addInitScript(() => { Object.defineProperty(navigator, 'standalone', { value: true }); });
     const litePage = await lite.newPage();
     watchErrors(litePage, 'snow lite', errors);
     await litePage.goto(`${BASE}?snow`, { waitUntil: 'networkidle' });
     await litePage.waitForSelector('.garden-snow-layer');
     assert.equal(await litePage.evaluate(() => document.documentElement.dataset.lite), 'true', 'an iPhone runs the garden light');
     assert.equal(await litePage.evaluate(() => getComputedStyle(document.querySelector('.garden-snow-layer')).display), 'block', 'the snow falls in lite mode');
+    await litePage.tap('.garden-pan-toggle');
+    const heights = await litePage.locator('.garden-pan-layer .garden-canvas-viewport').evaluate(garden => ({
+        viewport: innerHeight, screen: screen.height, app: document.querySelector('#app').clientHeight,
+        pan: garden.closest('.garden-pan-layer').clientHeight, garden: garden.clientHeight,
+    }));
+    assert.deepEqual(heights, { viewport: 797, screen: 844, app: 844, pan: 844, garden: 844 },
+        'the installed garden and its detached pan view must reach the bottom of the physical screen');
+    await litePage.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'));
+    await litePage.goto(BASE, { waitUntil: 'networkidle' });
+    await litePage.tap('.garden-pan-toggle');
+    const ant = litePage.locator('.garden-pan-layer .garden-ant');
+    const start = await ant.evaluate(el => el.style.left);
+    await litePage.waitForFunction(left => {
+        const now = document.querySelector('.garden-pan-layer .garden-ant')?.style.left;
+        return now && now !== left;
+    }, start, { timeout: 5000 });
     await lite.close();
     for (const [url, options, why] of [
         [`${BASE}?snow=0`, {}, '?snow=0 turns it off'],
@@ -1153,6 +1199,43 @@ async function scenario(browser, errors) {
     assert.deepEqual(deskFocused, [deskFocus.itemId], `a click should focus the cell of the part lit under the mouse: ${JSON.stringify({ deskFocus, deskFocused })}`);
     await checkFlash(page, 'desktop');
 
+    // Board cells have no floating preview. Their notes share the side column.
+    const boardItems = page.locator('.kanban-scroll-container .garden-item[data-id]');
+    for (const index of [0, 1]) {
+        await boardItems.nth(index).click({ button: 'right' });
+        await page.getByText('Pin to garden', { exact: true }).click();
+    }
+    const tabs = page.locator('.garden-pin-stack .garden-pin');
+    assert.equal(await tabs.count(), 2);
+    await tabs.first().locator('.garden-pin-title').click();
+    assert.equal(await tabs.first().locator('.garden-pin-body').isVisible(), false);
+    assert.equal(await tabs.last().locator('.garden-pin-body').isVisible(), true);
+    const [upper, lower] = await tabs.evaluateAll(cards => cards.map(c => c.getBoundingClientRect().toJSON()));
+    assert(upper.left === lower.left && upper.bottom <= lower.top, 'the side tabs should stack without overlapping');
+    const stack = '.garden-pin-stack';
+    const stackAnchor = await canvasPoint(page, stack);
+    const free = await emptySpot(page);
+    await page.mouse.move(free.x, free.y);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(free.x + 65, free.y + 24, { steps: 4 });
+    assert(Math.abs((await pinFrame(page, stack))[0] - upper.left) > 10, 'panning moves the column');
+    samePoint(await canvasPoint(page, stack), stackAnchor, 'the whole stack tracks the canvas');
+    await page.mouse.move(free.x, free.y);
+    await page.mouse.up({ button: 'middle' });
+    const grip = await tabs.first().locator('.garden-pin-remove').boundingBox();
+    const dragFrom = await tabs.first().boundingBox();
+    const untouched = await tabs.last().boundingBox();
+    await page.mouse.move(grip.x + 10, grip.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 250, grip.y + 50, { steps: 6 });
+    await page.mouse.up();
+    assert.equal(await tabs.count(), 2, 'releasing a drag must not unpin');
+    assert.deepEqual(await tabs.first().boundingBox(), { ...dragFrom, x: dragFrom.x + 240, y: dragFrom.y + 40 });
+    assert.deepEqual(await tabs.last().boundingBox(), untouched, 'dragging one tab leaves the other at its own position');
+    await tabs.first().locator('.garden-pin-remove').click();
+    await tabs.first().locator('.garden-pin-remove').click();
+    await gardenSettled(page);
+
     // With the board hidden the garden speaks for itself one part at a time:
     // hovering a flower rings that flower and shows its one cell beside it.
     await page.click('.garden-board-toggle');
@@ -1224,6 +1307,28 @@ async function scenario(browser, errors) {
     assert(afterMenu.count === 1 && afterMenu.pinned && afterMenu.id === deskFlower.itemId, `Escape should close the menu and keep the chip: ${JSON.stringify(afterMenu)}`);
     await page.keyboard.press('Escape');
     await peekGone(page, 'a second Escape');
+
+    // Two previews become independent notes, even via the context menu.
+    const preview = '.garden-peek-chip.is-visible.is-selected';
+    await page.mouse.click(deskFlower.x, deskFlower.y);
+    const firstFrame = await pinFrame(page, preview);
+    await page.click('.garden-peek-pin');
+    assert.deepEqual(await pinFrame(page), firstFrame, 'the first note opens in place');
+    await page.click('.garden-pin-title');
+    await page.mouse.click(deskStem.x, deskStem.y);
+    const secondFrame = await pinFrame(page, preview);
+    await page.click(preview, { button: 'right' });
+    await page.getByText('Pin to garden', { exact: true }).click();
+    const flowerPin = `.garden-pin[data-id="${deskFlower.itemId}"]`;
+    const stemPin = `.garden-pin[data-id="${deskStem.itemId}"]`;
+    assert.deepEqual(await pinFrame(page, stemPin), secondFrame, 'the menu also pins at the preview');
+    assert.deepEqual(await pinFrame(page, flowerPin), firstFrame, 'a second pin leaves the first in place');
+    await page.evaluate(() => window.garden.view.onOpen());
+    assert.deepEqual(await pinFrame(page, stemPin), secondFrame, 'a redraw preserves the second pin');
+    await page.click(stemPin + ' .garden-pin-remove');
+    assert.deepEqual(await pinFrame(page), firstFrame, 'unpinning leaves the first in place');
+    await page.click('.garden-pin-remove');
+    await gardenSettled(page);
 
     // A click on the empty garden lets it go, and so does a drag of the garden.
     await page.mouse.click(deskFlower.x, deskFlower.y);
@@ -1581,6 +1686,8 @@ async function scenario(browser, errors) {
         `mobile garden opened with the horizon misplaced: ${mobileGround}`);
 
     for (const text of ['First stem', 'Second stem']) {
+        // The previous edit redraws the board, replacing the add button.
+        await gardenSettled(mpage);
         await tapAt('.stem-zone .zone-add-btn');
         await mpage.waitForSelector('.garden-item.is-draft');
         await mpage.fill('.garden-item.is-draft', text);
@@ -1878,8 +1985,8 @@ async function scenario(browser, errors) {
     assert.deepEqual(panOpen.viewport, [0, 0, 390, 844], `pan view should fill the screen: ${JSON.stringify(panOpen)}`);
     assert(panOpen.world[0] <= 1 && panOpen.world[1] >= 843, `the garden should fill pan view from top to bottom: ${JSON.stringify(panOpen)}`);
     assert(!panOpen.inHost && !panOpen.boardShown && panOpen.onTop, `pan view should lie over the app and hide the board: ${JSON.stringify(panOpen)}`);
-    assert(Math.abs(panOpen.exit.left - panButton.left) <= 1 && Math.abs(panOpen.exit.top - panButton.top) <= 1,
-        `the X should sit where the pan button was: ${JSON.stringify({ button: panButton, exit: panOpen.exit })}`);
+    assert(panOpen.exit.right >= 374 && panOpen.exit.right <= 390 && panOpen.exit.top >= 0 && panOpen.exit.width >= 44 && panOpen.exit.height >= 44,
+        `the X should be a finger-sized target at the top right: ${JSON.stringify(panOpen.exit)}`);
 
     const openPan = await camera();
     await mpage.evaluate(() => {
@@ -2028,8 +2135,7 @@ async function scenario(browser, errors) {
     await peekGone(mpage, 'two fingers pinching the garden');
     await mpage.waitForTimeout(500);
 
-    // Pan view: the same chip, and it only shows: no writing in it, and a hold
-    // on a part shows its chip without a menu.
+    // In pan view, only the chip's pin control takes input.
     await tapAt('.garden-pan-toggle');
     await mpage.waitForSelector('.garden-pan-layer .garden-canvas-viewport', { state: 'attached' });
     await gardenSettled(mpage);
@@ -2054,11 +2160,55 @@ async function scenario(browser, errors) {
     await touch('touchEnd', panFlower.x, panFlower.y);
     await mpage.waitForTimeout(200);
     assert(!(await mpage.$('.garden-context-menu')) && (await chipState(mpage)).count === 1, 'a hold in pan view shows the chip and no menu');
-    await tapAt('.garden-pan-exit');
+    const phoneFrame = await pinFrame(mpage, '.garden-peek-chip.is-visible');
+    await tapAt('.garden-peek-pin');
+    await mpage.waitForSelector('.garden-pan-layer .garden-pin');
+    assert.deepEqual(await pinFrame(mpage), phoneFrame, 'a tap pins the frame exactly where it was');
+    const anchor = await canvasPoint(mpage);
+    const noteAnchor = await canvasPoint(mpage, '.garden-pin-body');
+    await touch('touchStart', 340, 140);
+    await touch('touchMove', 180, 260);
+    const movedFrame = await pinFrame(mpage);
+    assert(movedFrame[0] < phoneFrame[0] - 25, 'dragging the garden moves the pinned panel');
+    samePoint(await canvasPoint(mpage), anchor, 'the title moves with the garden');
+    samePoint(await canvasPoint(mpage, '.garden-pin-body'), noteAnchor, 'the open note follows the title');
+    await touch('touchMove', 340, 140);
+    await touch('touchEnd', 340, 140);
+    await mpage.waitForTimeout(300);
+    samePoint(await canvasPoint(mpage), anchor, 'the panel stays attached through camera settling');
+    const beforeZoom = await camera();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pinch(30) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(45) });
+    assert.notEqual((await camera()).zoom, beforeZoom.zoom, 'the garden still zooms with a pinned note');
+    samePoint(await canvasPoint(mpage), anchor, 'the title stays at its garden location when zooming');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(30) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await tapAt('.garden-pin-edit');
+    await mpage.fill('.garden-pin textarea', 'Discard this draft');
+    await mpage.keyboard.press('Escape');
+    assert(await mpage.isVisible('.garden-pan-layer .garden-pin-edit'), 'Escape cancels the draft without leaving pan view');
+    await tapAt('.garden-pin-edit');
+    assert.equal(await mpage.inputValue('.garden-pin textarea'), '');
+    await mpage.fill('.garden-pin textarea', 'Before the weekend\n- [ ] Water the plants\n- Bring compost');
+    await mpage.keyboard.press('Control+Enter');
+    await tapAt('.garden-pin input[type=checkbox]');
+    await mpage.waitForFunction(() => JSON.parse(localStorage.getItem('cells.garden/v1')).projects[0].flowers[0].note.includes('[x] Water'));
+    await shot(mpage, '04d-mobile-pinned-note.png');
+    const beforeFold = await pinFrame(mpage);
+    await tapAt('.garden-pin-title');
+    assert.equal(await mpage.isVisible('.garden-pin-body'), false, 'tap the title to fold the pinned note');
+    assert.deepEqual(await pinFrame(mpage), beforeFold, 'folding does not move the note');
+    await mpage.focus('.garden-pin-title');
+    await mpage.keyboard.press('Escape');
+    await mpage.waitForSelector('.garden-pan-layer', { state: 'detached' });
+    await tapAt('.garden-pan-toggle');
+    await mpage.waitForSelector('.garden-pan-layer .garden-pin');
+    samePoint(await canvasPoint(mpage), anchor, 'returning to pan view restores the canvas anchor');
+    await tapAt('.garden-pin-jump');
     await mpage.waitForFunction(() => !document.querySelector('.garden-pan-layer'));
-    await peekGone(mpage, 'leaving pan view');
-    await tapAt('.garden-board-toggle');
     await mpage.waitForFunction(() => document.documentElement.dataset.board === 'shown');
+    await mpage.waitForSelector(`.garden-item.is-selected[data-id="${panFlower.itemId}"]`);
+    await peekGone(mpage, 'jump to board from a pinned note');
 
     // Everything was saved.
     await mpage.waitForTimeout(300);
@@ -2074,6 +2224,48 @@ async function scenario(browser, errors) {
     const reloadedPhoneSeed = await phoneMeta();
     assert(reloadedPhoneSeed.description === phoneCut && reloadedPhoneSeed.tags.join() === 'Herbs' && !reloadedPhoneSeed.active,
         `the description and tags should survive a reload on the phone: ${JSON.stringify(reloadedPhoneSeed)}`);
+    assert.equal(await mpage.getAttribute('.garden-pin-title', 'aria-expanded'), 'false', 'folding survives a reload');
+    await tapAt('.garden-pin-title');
+    assert(await mpage.isChecked('.garden-pin input[type=checkbox]'), 'checked tasks survive a reload');
+    await tapAt('.garden-pin-edit');
+    await mpage.fill('.garden-pin textarea.is-editing', 'Save through reload');
+    await mpage.reload({ waitUntil: 'networkidle' });
+    await mpage.locator('.garden-pin-body').getByText('Save through reload', { exact: true }).waitFor();
+    await tapAt('.garden-pan-toggle');
+    await mpage.waitForSelector('.garden-pan-layer .garden-pin');
+    samePoint(await canvasPoint(mpage), anchor, 'the canvas anchor survives reload and a shorter pane');
+    await tapAt('.garden-pin-remove');
+    await mpage.waitForSelector('.garden-pin', { state: 'detached' });
+    assert.equal(await mpage.locator(`.garden-item[data-id="${panFlower.itemId}"]`).count(), 1, 'unpinning keeps the task');
+
+    // Reproduce a preview touching the lower edge. Wrapping the title in
+    // its new controls must not push the frame up when the note opens.
+    await pinChip();
+    const bottomFrame = '.garden-peek-chip.is-visible.is-selected';
+    await mpage.locator(bottomFrame).evaluate(chip => {
+        chip.style.top = (chip.parentElement.clientHeight - chip.offsetHeight - 8) + 'px';
+    });
+    const beforePin = await pinFrame(mpage, bottomFrame);
+    await tapAt('.garden-peek-pin');
+    assert.deepEqual(await pinFrame(mpage), beforePin, 'a pin at the bottom edge stays put');
+    const bodyAbove = await pinFrame(mpage, '.garden-pin-body');
+    assert(bodyAbove[3] > 0 && bodyAbove[1] + bodyAbove[3] <= beforePin[1], 'the note opens above its title');
+    const [gx, gy] = await center('.garden-pin-remove');
+    const still = await camera();
+    await touch('touchStart', gx, gy);
+    await touch('touchMove', gx + 12, gy - 60);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    assert.deepEqual(await pinFrame(mpage), beforePin, 'canceling a drag restores its original position');
+    await touch('touchStart', gx, gy);
+    await touch('touchMove', gx + 20, gy - 80);
+    await touch('touchEnd', gx + 20, gy - 80);
+    const droppedFrame = await pinFrame(mpage);
+    samePoint(droppedFrame.slice(0, 2), [beforePin[0] + 20, beforePin[1] - 80], 'the rounded grip moves the panel');
+    assert.deepEqual(await camera(), still, 'dragging a note leaves the garden in place');
+    const droppedAnchor = await canvasPoint(mpage);
+    await mpage.reload({ waitUntil: 'networkidle' });
+    await gardenSettled(mpage);
+    samePoint(await canvasPoint(mpage), droppedAnchor, 'the new canvas position survives a reload');
     await mctx.close();
 }
 
@@ -2146,7 +2338,7 @@ async function standInSupabase(ctx, withShared = false) {
         user: { id: ME, aud: 'authenticated', role: 'authenticated', email: 'iver@example.com', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' },
     };
     const profiles = {
-        [ME]: { id: ME, display_name: 'Iver', avatar_seed: 'iver-seed', avatar_drawing: null },
+        [ME]: { id: ME, display_name: 'Iver', avatar_seed: 'iver-seed', avatar_drawing: null, bio: null, website: null },
         [ANA]: { id: ANA, display_name: 'Ana', avatar_seed: 'ana-seed', avatar_drawing: null },
         [BO]: { id: BO, display_name: 'Bo', avatar_seed: 'bo-seed', avatar_drawing: 'd1:e' + '0000000' + '0055500' + '0555550' + '0505050' + '0555550' + '0055500' + '0000000' },
         [CY]: { id: CY, display_name: 'Cy', avatar_seed: 'cy-seed', avatar_drawing: null },
@@ -2272,19 +2464,38 @@ async function standInSupabase(ctx, withShared = false) {
             }
             return json([]);
         }
-        if (path === '/rest/v1/profiles') return json(profiles[eq('id')] ? [profiles[eq('id')]] : []);
+        if (path === '/rest/v1/profiles') {
+            if (req.method() === 'PATCH') {
+                if (eq('id') !== ME) return json([], 403);
+                Object.assign(profiles[ME], req.postDataJSON());
+                return json([{ id: ME }]);
+            }
+            return json(profiles[eq('id')] ? [profiles[eq('id')]] : []);
+        }
         if (path === '/rest/v1/rpc/friends') {
             return json([ANA, BO, CY, DEE].map((id) => ({ user_id: id, display_name: profiles[id].display_name, avatar_seed: profiles[id].avatar_drawing ?? profiles[id].avatar_seed, gardens: 1, plants: 0 })));
         }
         if (path === '/rest/v1/notifications') {
             if (req.method() === 'PATCH') {
                 const ids = /^in\.\((.*)\)$/.exec(url.searchParams.get('id') ?? '')?.[1]?.split(',') ?? [];
-                const { read_at } = JSON.parse(req.postData() ?? '{}');
-                state.marked.push(...ids);
-                for (const n of state.notifications) if (ids.includes(n.id)) n.read_at = read_at;
+                const { read_at, dismissed_at } = req.postDataJSON();
+                if (eq('user_id') !== ME || eq('dismissed_at') !== 'is.null') return json([], 403);
+                const through = url.searchParams.get('created_at')?.replace(/^lte\./, '');
+                if (dismissed_at) {
+                    for (const n of state.notifications) {
+                        if (!n.dismissed_at && (n.id === eq('id') || n.created_at <= through)) Object.assign(n, { read_at, dismissed_at });
+                    }
+                    return route.fulfill({ status: 204, headers });
+                }
+                if (eq('read_at') !== 'is.null') return json([], 403);
+                for (const n of state.notifications) {
+                    if (n.read_at || n.dismissed_at || !(ids.includes(n.id) || n.created_at <= through)) continue;
+                    state.marked.push(n.id);
+                    n.read_at = read_at;
+                }
                 return route.fulfill({ status: 204, headers });
             }
-            return json(state.notifications);
+            return json(state.notifications.filter(n => !n.dismissed_at || eq('dismissed_at') !== 'is.null'));
         }
         if (req.method() === 'GET' || path.startsWith('/rest/v1/rpc/')) {
             if (!/^\/rest\/v1\/(push_subscriptions|plant_offers|rpc\/plant_offers_for_me)/.test(path)) state.unknown.push(`${req.method()} ${path}?${url.search}`);
@@ -2406,9 +2617,17 @@ async function accountRouteScenario(browser, errors) {
     await page.getByRole('heading', { name: 'Iver', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Edit profile' }).click();
     await page.getByRole('heading', { name: 'Profile', exact: true }).waitFor();
-    await page.keyboard.press('Escape');
+    await page.getByLabel('Bio', { exact: true }).fill('Growing herbs on the balcony.');
+    await page.getByLabel('Website', { exact: true }).fill('example.org/herbs');
+    await page.getByRole('button', { name: 'Save profile' }).click();
+    await page.locator('.profile-bio').waitFor();
+    await page.reload({ waitUntil: 'load' });
+    assert.equal(await page.textContent('.profile-bio'), 'Growing herbs on the balcony.');
+    assert.equal(await page.getAttribute('.profile-website', 'href'), 'https://example.org/herbs');
+    await shot(page, '24-profile.png');
     await page.goto(`${BASE}user/${ANA}`, { waitUntil: 'load' });
     await page.getByRole('heading', { name: 'Ana', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Edit profile' }).count(), 0, 'a peer cannot edit this profile');
     await page.goto(`${BASE}user/${GONE}`, { waitUntil: 'load' });
     await page.getByText('This profile is unavailable.', { exact: false }).waitFor();
     await page.goto(`${BASE}invite/3f2c9a1e-5b7d-4c8e-9f10-2a3b4c5d6e7f`, { waitUntil: 'load' });
@@ -2445,6 +2664,10 @@ async function accountScenario(browser, errors) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await ctx.grantPermissions(['notifications'], { origin: new URL(BASE).origin });
     const state = await standInSupabase(ctx);
+    state.notifications.push({
+        ...state.notifications[1], id: 'aaaaaaaa-0000-4000-8000-000000000003', actor_id: CY, item_id: 's_four',
+        title: 'Cy assigned you', body: 'Build the trellis · Tomatoes', created_at: new Date(Date.now() - 86400_000).toISOString(), read_at: null,
+    });
     const page = await ctx.newPage();
     watchErrors(page, 'account', errors);
     await page.goto(BASE, { waitUntil: 'load' });
@@ -2461,7 +2684,7 @@ async function accountScenario(browser, errors) {
 
     // The bell, between the board toggle and the corner's left, counts the unread notification.
     await page.waitForSelector('.garden-bell-toggle .garden-bell-badge');
-    assert.equal(await page.textContent('.garden-bell-toggle .garden-bell-badge'), '1', 'one unread notification on the bell');
+    assert.equal(await page.textContent('.garden-bell-toggle .garden-bell-badge'), '2', 'two unread notifications on the bell');
     assert.equal(await page.locator('.auth-pill .garden-bell-badge, .auth-pill-badge').count(), 0, 'the pill no longer counts them');
     const [bellBox, boardBox] = await Promise.all(['.garden-bell-toggle', '.garden-board-toggle'].map((sel) => page.$eval(sel, (el) => el.getBoundingClientRect().toJSON())));
     assert(bellBox.right <= boardBox.left && boardBox.left - bellBox.right < 16 && Math.abs(bellBox.top - boardBox.top) < 8, `the bell sits just left of the board toggle: ${JSON.stringify([bellBox, boardBox])}`);
@@ -2501,18 +2724,36 @@ async function accountScenario(browser, errors) {
 
     // Notifications: the bell opens the list, and a tap opens the cell.
     await page.click('.garden-bell-toggle');
-    await page.waitForSelector('.modal .garden-notification');
-    const list = await page.$$eval('.modal .garden-notification', (els) => els.map((e) => [
+    await page.waitForSelector('.garden-notifications-panel .garden-notification');
+    assert.equal(await page.locator('.modal-container').count(), 0, 'the bell does not dim the garden');
+    const list = await page.$$eval('.garden-notifications-panel .garden-notification', (els) => els.map((e) => [
         e.querySelector('.garden-notification-title').textContent, e.querySelector('.garden-notification-body').textContent, e.classList.contains('is-unread'),
         e.querySelector('.garden-notification-time').textContent,
     ]));
-    assert.deepEqual(list, [['Ana assigned you', 'Plant the beans · Beans', true, '5m'], ['Bo assigned you', 'Water the tomatoes · Tomatoes', false, '3h']]);
+    assert.deepEqual(list, [
+        ['Ana assigned you', 'Plant the beans · Beans', true, '5m'],
+        ['Bo assigned you', 'Water the tomatoes · Tomatoes', false, '3h'],
+        ['Cy assigned you', 'Build the trellis · Tomatoes', true, '1d'],
+    ]);
+    assert.deepEqual(state.marked, [], 'looking at the list leaves unread assignments alone');
+    assert.equal(await page.locator('.garden-notification-read').count(), 2, 'only unread rows offer Mark as read');
     await shot(page, '12-notifications.png');
-    await page.click('.modal .garden-notification.is-unread');
-    await page.waitForFunction(() => !document.querySelector('.modal-container'));
+    await page.locator('.garden-notifications-panel .garden-notification.is-unread').first().click();
+    await page.waitForFunction(() => !document.querySelector('.garden-notifications-panel'));
     await page.waitForSelector('.kanban-scroll-container .garden-item[data-id="s_free"].is-selected');
+    await page.waitForFunction(() => document.querySelector('.garden-bell-badge')?.textContent === '1');
     assert.deepEqual(state.marked, ['aaaaaaaa-0000-4000-8000-000000000001'], 'the tapped notification is marked read');
+    await page.click('.garden-bell-toggle');
+    await page.getByRole('button', { name: 'Mark all read', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('.garden-bell-toggle .garden-bell-badge'));
+    assert.equal(await page.locator('.garden-notification').count(), 3, 'marking all read keeps the list open and intact');
+    assert(state.notifications.every(n => n.read_at && !n.dismissed_at), 'all three rows are saved as read');
+    await page.locator('.garden-notification-dismiss').first().click();
+    await page.waitForFunction(() => document.querySelectorAll('.garden-notification').length === 2);
+    await page.click('.garden-notifications-clear');
+    await page.waitForFunction(() => !document.querySelector('.garden-notification'));
+    assert(state.notifications.every(n => n.dismissed_at), 'clearing persists for every row in the inbox');
+    await page.keyboard.press('Escape');
 
     // A cell's address, followed with the app open, and at a cold start.
     await page.evaluate(() => { location.hash = '#cell=m_me&project=proj_a'; });
@@ -2749,7 +2990,8 @@ async function accountScenario(browser, errors) {
 
     // --- iPhone in Safari, not added to the Home Screen -------------------------------
     const ictx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: IPHONE_UA, colorScheme: 'dark' });
-    await standInSupabase(ictx);
+    const phoneState = await standInSupabase(ictx);
+    phoneState.notifications[1].read_at = null;
     const phone = await ictx.newPage();
     watchErrors(phone, 'account iphone', errors);
     await phone.goto(BASE, { waitUntil: 'load' });
@@ -2766,6 +3008,56 @@ async function accountScenario(browser, errors) {
     const iphone = await assigneeGeometry(phone, ['f_one', 's_four', 's_plain', 's_long', 'r_gone', 'm_me']);
     checkAssignees(iphone, 'iPhone');
     await shot(phone, '15-assignees-iphone.png');
+
+    // The same bell works in pan view. Reading one row there keeps the garden in place.
+    const inbox = phone.locator('.garden-notifications-panel');
+    await phone.tap('.garden-pan-toggle');
+    const panBell = phone.locator('.garden-pan-layer .garden-bell-toggle');
+    await panBell.tap();
+    const bellBounds = await panBell.boundingBox();
+    const panBounds = await inbox.boundingBox();
+    assert(panBounds.y >= bellBounds.y + bellBounds.height && panBounds.height <= phone.viewportSize().height * 0.55);
+    assert.equal(await panBell.locator('.garden-bell-badge').textContent(), '2');
+    await inbox.getByRole('button', { name: /Mark as read.*Bo assigned you/ }).tap();
+    await phone.waitForFunction(() => document.querySelector('.garden-bell-badge')?.textContent === '1');
+    assert.deepEqual(phoneState.marked, [phoneState.notifications[1].id]);
+    assert.equal(await inbox.locator('.garden-notification').count(), 2);
+    assert.equal(await inbox.locator('.garden-notification.is-unread .garden-notification-title').textContent(), 'Ana assigned you');
+    await panBell.tap();
+    await inbox.waitFor({ state: 'detached' });
+    await phone.tap('.garden-pan-exit');
+
+    // A real finger drag on the unread row must never open the assigned cell.
+    await phone.tap('#app .garden-bell-toggle');
+    const unread = await inbox.locator('.garden-notification.is-unread').boundingBox();
+    const panelBox = await inbox.boundingBox();
+    assert(panelBox.height <= phone.viewportSize().height * 0.55, 'the phone inbox leaves the garden visible');
+    await shot(phone, '15-notifications-iphone.png');
+    const phoneSession = await ictx.newCDPSession(phone);
+    const swipeLeft = async distance => {
+        const x = unread.x + unread.width * 0.8;
+        const y = unread.y + unread.height / 2;
+        for (let step = 0; step <= 8; step++) {
+            await phoneSession.send('Input.dispatchTouchEvent', {
+                type: step ? 'touchMove' : 'touchStart', touchPoints: [{ x: x - distance * step / 8, y }],
+            });
+        }
+        await phoneSession.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await swipeLeft(35);
+    assert.equal(await inbox.locator('.garden-notification').count(), 2, 'a short drag keeps both notifications');
+    await swipeLeft(150);
+    await phoneSession.detach();
+    await phone.waitForFunction(() => document.querySelectorAll('.garden-notification').length === 1);
+    assert.equal(await inbox.locator('.garden-notification-title').textContent(), 'Bo assigned you');
+    assert.equal(await phone.locator('.garden-bell-badge').count(), 0, 'dismissing the unread row clears the count');
+    await phone.touchscreen.tap(6, 250);
+    await inbox.waitFor({ state: 'detached' });
+    await phone.tap('.garden-bell-toggle');
+    await inbox.waitFor();
+    await phone.tap('.garden-bell-toggle');
+    await inbox.waitFor({ state: 'detached' });
+
     // A finger: the + and the ⋯ are 44px each, and a tap on a ⋯ opens its
     // garden's actions without moving the focus into them, and without
     // moving the row it belongs to.

@@ -1,5 +1,5 @@
 /**
- * Settings: the signed-in user's profile (picture and name), the choices that
+ * Settings: the signed-in user's profile, the choices that
  * stay on this device (the scene), and the garden's own settings, stored with
  * the garden and shared with everyone in it. Signed out, the profile is left out.
  */
@@ -14,7 +14,7 @@ import { DEFAULT_SETTINGS, type GardenSettings, type SkyNode } from './model';
 import { ShortcutsModal } from './modals';
 import { currentScene, setScene, type Scene } from './scene';
 import { attempt } from './share-ui';
-import { getProfile, updateProfile } from './sharing';
+import { BIO_LIMIT, getProfile, type ProfileDetails, updateProfile, WEBSITE_LIMIT } from './sharing';
 import { Modal, Setting } from './ui';
 import { pushSetting } from './web-push';
 
@@ -25,6 +25,8 @@ export interface SettingsAccount {
     onAvatar: (avatar: string) => void;
     /** And the name, which is how others see you on the cells they assign you. */
     onName?: (name: string) => void;
+    /** The profile page also edits the bio and website visible to friends. */
+    onDetails?: (details: ProfileDetails) => void;
 }
 
 const randomSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
@@ -43,7 +45,7 @@ export class SettingsModal extends Modal {
         const { contentEl } = this;
         contentEl.empty();
         contentEl.createEl('h2', { text: this.app ? 'Settings' : 'Profile' });
-        const status = contentEl.createDiv('auth-status');
+        const status = contentEl.createDiv({ cls: 'auth-status', attr: { role: 'status' } });
         const say = (text: string) => status.setText(text);
 
         if (this.account) {
@@ -96,24 +98,22 @@ export class SettingsModal extends Modal {
                 picture.addButton((b) => b.setButtonText('Draw').onClick(drawPicture));
                 showPicture();
 
-                let name = profile.name;
-                new Setting(contentEl)
-                    .setName('Name')
-                    .setDesc('What friends see.')
-                    .addText((t) => {
-                        t.setValue(name);
-                        t.onChange((v) => { name = v; });
-                        t.inputEl.addEventListener('blur', () => {
-                            const trimmed = name.trim();
-                            if (!trimmed || trimmed === profile.name) return;
-                            void attempt(say, 'save the name', async () => {
-                                await updateProfile(client, userId, { name: trimmed });
-                                profile.name = trimmed;
-                                this.account?.onName?.(trimmed);
-                                say('Name saved.');
-                            });
+                const name = new Setting(contentEl).setName('Name').setDesc('What friends see.')
+                    .controlEl.createEl('input', { type: 'text', value: profile.name, attr: { 'aria-label': 'Name' } });
+                if (this.account.onDetails && profile.details) {
+                    this.profileFields(this.account, name, profile.details, say);
+                } else {
+                    name.addEventListener('blur', () => {
+                        const trimmed = name.value.trim();
+                        if (!trimmed || trimmed === profile.name) return;
+                        void attempt(say, 'save the name', async () => {
+                            await updateProfile(client, userId, { name: trimmed });
+                            profile.name = trimmed;
+                            this.account?.onName?.(trimmed);
+                            say('Name saved.');
                         });
                     });
+                }
             } catch (e) {
                 say(`Could not load your profile: ${(e as Error).message}`);
             }
@@ -144,6 +144,38 @@ export class SettingsModal extends Modal {
             }));
 
         contentEl.appendChild(status);
+    }
+
+    private profileFields(account: SettingsAccount, name: HTMLInputElement, details: ProfileDetails, say: (text: string) => void) {
+        this.modalEl.addClass('profile-editor');
+        const bio = new Setting(this.contentEl).setName('Bio').setDesc('Visible to people who share a garden or plant with you.')
+            .controlEl.createEl('textarea', { value: details.bio, attr: { 'aria-label': 'Bio', maxlength: String(BIO_LIMIT) } });
+        const website = new Setting(this.contentEl).setName('Website')
+            .controlEl.createEl('input', { type: 'text', value: details.website, attr: {
+                'aria-label': 'Website', inputmode: 'url', autocomplete: 'url', maxlength: String(WEBSITE_LIMIT),
+                placeholder: 'https://example.com', autocapitalize: 'none', spellcheck: 'false',
+            } });
+        const fields = [name, bio, website];
+        for (const field of fields) field.addEventListener('input', () => say(''));
+        new Setting(this.contentEl).addButton((b) => b.setButtonText('Save profile').setCta().onClick(async () => {
+            const trimmed = name.value.trim();
+            if (!trimmed) {
+                say('Enter a name.');
+                name.focus();
+                return;
+            }
+            const next = { bio: bio.value.trim(), website: website.value.trim() };
+            b.buttonEl.disabled = true;
+            for (const field of fields) field.readOnly = true;
+            await attempt(say, 'save your profile', async () => {
+                await updateProfile(account.client, account.userId, { name: trimmed, details: next });
+                account.onName?.(trimmed);
+                account.onDetails?.(next);
+                this.close();
+            });
+            for (const field of fields) field.readOnly = false;
+            b.buttonEl.disabled = false;
+        }));
     }
 }
 

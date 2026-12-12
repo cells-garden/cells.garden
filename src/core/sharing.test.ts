@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Garden } from './model';
-import { APP_URL, createSpace, inviteTokenFromHash, inviteUrl, plantInviteUrl, plantTokenFromHash, shownAvatar } from './sharing';
+import {
+    APP_URL, BIO_LIMIT, createSpace, getProfile, inviteTokenFromHash, inviteUrl, plantInviteUrl,
+    plantTokenFromHash, profileWebsite, shownAvatar, updateProfile, WEBSITE_LIMIT,
+} from './sharing';
 import { parseRoute } from './routes';
 
 const TOKEN = '3f2c9a1e-5b7d-4c8e-9f10-2a3b4c5d6e7f';
@@ -86,4 +89,47 @@ test('a profile shows its drawing, else its seed, else the fallback', () => {
     assert.equal(shownAvatar(null, TOKEN), TOKEN);
     // Something that only looks like a drawing is passed over.
     assert.equal(shownAvatar({ display_name: 'a', avatar_seed: 'seed', avatar_drawing: 'd1:<svg>' }, TOKEN), 'seed');
+});
+
+test('profile websites are ordinary web links without embedded credentials', () => {
+    assert.equal(profileWebsite(' example.org/notes?q=1#today '), 'https://example.org/notes?q=1#today');
+    assert.equal(profileWebsite('HTTP://Example.org:8080'), 'http://example.org:8080/');
+    for (const value of [
+        '', '/local', '//example.org', 'not a URL', 'javascript:alert(1)', 'data:text/html,test',
+        'mailto:a@example.org', 'a@example.org', 'ftp://example.org', 'https://me:password@example.org',
+        'https://example.org\n/notes', 'https://example.org/' + 'a'.repeat(WEBSITE_LIMIT),
+    ]) assert.equal(profileWebsite(value), '', value);
+});
+
+test('profile details save, clear and still load before the columns exist', async () => {
+    const row: Record<string, string | null> = { display_name: 'Fern' };
+    const client = {
+        from(table: string) {
+            assert.equal(table, 'profiles');
+            return {
+                select: () => ({ eq: () => ({ limit: () => ({ data: [row] }) }) }),
+                update: (patch: Record<string, string | null>) => ({
+                    eq: (field: string, id: string) => ({
+                        select: () => {
+                            assert.equal(field, 'id');
+                            if (id !== TOKEN) return { data: [] };
+                            Object.assign(row, patch);
+                            return { data: [{ id }] };
+                        },
+                    }),
+                }),
+            };
+        },
+    } as unknown as SupabaseClient;
+    assert.equal((await getProfile(client, TOKEN)).details, null);
+    const details = { bio: '  My garden\n<sprouts> ', website: 'example.org' };
+    await updateProfile(client, TOKEN, { details });
+    assert.deepEqual((await getProfile(client, TOKEN)).details, { bio: 'My garden\n<sprouts>', website: 'https://example.org/' });
+    await assert.rejects(updateProfile(client, TOKEN, { details: { ...details, bio: 'x'.repeat(BIO_LIMIT + 1) } }), /too long/);
+    await assert.rejects(updateProfile(client, TOKEN, { details: { ...details, website: 'javascript:alert(0)' } }), /website/);
+    await assert.rejects(updateProfile(client, 'another', { details }), /unavailable/);
+    row.website = 'javascript:alert(1)';
+    assert.equal((await getProfile(client, TOKEN)).details?.website, '');
+    await updateProfile(client, TOKEN, { details: { bio: ' ', website: '' } });
+    assert.deepEqual(row, { display_name: 'Fern', bio: null, website: null });
 });

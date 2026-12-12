@@ -21,6 +21,7 @@ import { snowCap, snowing } from './weather';
 import { startSnowfall } from './snowfall';
 import { renderGardenItems } from './items';
 import { PanView } from './pan';
+import { PinnedNotes } from './pins';
 import { HOLD_MS } from './touch';
 import { renderGardenPets, type GardenPets, type PetSpot } from './pets';
 import type { LayerItem, LayerName, ProjectData, ViewState } from './model';
@@ -915,7 +916,7 @@ export class GardenView extends View {
                 if (this.antX < 30) this.antDirection = 1;
             }
 
-            const antEl = this.containerEl.querySelector('.garden-ant') as HTMLElement;
+            const antEl = world?.querySelector<HTMLElement>('.garden-ant');
             if (antEl) {
                 antEl.style.left = `${this.antX}px`;
                 antEl.style.transform = this.antDirection === 1 ? 'scaleX(1)' : 'scaleX(-1)';
@@ -1359,6 +1360,17 @@ export class GardenView extends View {
     constructor(host: HTMLElement, app: GardenApp) {
         super(host);
         this.app = app;
+        this.notes = new PinnedNotes(app, {
+            jump: ({ project, item }) => {
+                if (this.panView.active) this.panView.exit();
+                if (this.boardHidden()) host.querySelector<HTMLElement>('.garden-board-toggle')?.click();
+                this.showCell(item.id, project.id);
+            },
+            menu: ({ project, item }, e) => {
+                this.forwardMenu(this.kanbanCell(item.id, project.id), e.clientX, e.clientY);
+            },
+            unpin: ({ project, item }) => this.togglePin(project.id, item.id),
+        });
         this.panView = new PanView(host, this.contentEl, {
             beforeMove: (entering) => this.beforePanMove(entering),
             afterMove: (entering) => this.afterPanMove(entering),
@@ -1396,7 +1408,7 @@ export class GardenView extends View {
     private isTyping(): boolean {
         const active = this.containerEl.ownerDocument.activeElement as HTMLElement | null;
         // A description or a tag being written under a plant's name counts too.
-        return !!active && this.contentEl.contains(active) && (active.isContentEditable || active.matches('.seed-meta input'));
+        return !!active && this.contentEl.contains(active) && (active.isContentEditable || active.matches('.seed-meta input, .garden-pins textarea'));
     }
 
     async onOpen() {
@@ -1477,6 +1489,7 @@ export class GardenView extends View {
             while (stage.firstChild) container.appendChild(stage.firstChild);
             stage.remove();
             this.settleCamera(false);
+            this.drawPins();
             this.restorePeek();
             if (this.isDrawingMode) this.attachDrawingMode();
             // Canvas is now ground-only; offset by old ground line to align content
@@ -2267,8 +2280,25 @@ export class GardenView extends View {
     // it) and that part is ringed, with its one cell beside it in a chip, in the
     // board's own look. A click or a tap pins the chip; pinned, a double-click
     // or a second tap writes in it and a right-click or a hold opens the cell's
-    // menu, through the board's own cell. Pan view shows the chip and nothing
-    // more. The camera, the plants and the layout stay where they are.
+    // menu, through the board's own cell. In pan view only the pin button
+    // takes taps, leaving the rest of the chip free for gestures.
+
+    private readonly notes: PinnedNotes;
+
+    private drawPins() {
+        const area = this.viewport?.parentElement;
+        if (area) this.notes.render(area, this.shownPlants());
+    }
+
+    private togglePin(projectId: string, itemId: string) {
+        // Capture the preview before hiding it, including when its own menu
+        // triggered the pin. A board-only pin has no preview to anchor to.
+        const chip = this._peek?.projectId === projectId && this._peek.itemId === itemId ? this._peekEl : null;
+        this.notes.toggle(projectId, itemId, chip);
+        chip?.addClass('is-instant');
+        this.hidePeek();
+        this.drawPins();
+    }
 
     /** The part the chip speaks for, by the ids its board cell carries. */
     private _peek: { itemId: string; projectId: string } | null = null;
@@ -2491,6 +2521,17 @@ export class GardenView extends View {
         // Its people, as on the board: after the text, never in it.
         const people = assigneesOf(cell.item);
         if (people.length > 0) chip.appendChild(this.assigneesEl(people));
+        if (cell.item && cell.item.id !== this._peekDraft) {
+            const id = cell.item.id;
+            const label = this.notes.has(cell.project.id, id) ? 'Unpin from garden' : 'Pin to garden';
+            const pin = chip.createEl('button', {
+                cls: 'garden-peek-pin', attr: { type: 'button', title: label, 'aria-label': label },
+            });
+            pin.onclick = e => {
+                e.stopPropagation();
+                this.togglePin(cell.project.id, id);
+            };
+        }
     }
 
     /**
@@ -2547,6 +2588,10 @@ export class GardenView extends View {
                 return b.right > reach.left && b.left < reach.right && b.bottom > reach.top && b.top < reach.bottom;
             })
             .map(el => inFrame(drawnRect(el)));
+        // Place the next preview around existing notes. Never move a note
+        // that is already pinned to make room for a new one.
+        const notes = Array.from(viewport.parentElement?.querySelectorAll('.garden-pin, .garden-pin-body:not([hidden])') ?? [])
+            .map(el => inFrame(el.getBoundingClientRect()));
         const overlap = (a: typeof box, x: number, y: number) =>
             Math.max(0, Math.min(x + w, a.right) - Math.max(x, a.left)) * Math.max(0, Math.min(y + h, a.bottom) - Math.max(y, a.top));
         const vw = viewport.clientWidth, vh = viewport.clientHeight;
@@ -2574,7 +2619,8 @@ export class GardenView extends View {
             // Covering the part is out; covering a neighbour is weighed against being pushed off the spot.
             const covered = overlap(box, x, y);
             const hidden = others.reduce((sum, other) => sum + overlap(other, x, y), 0);
-            const cost = covered * 100 + hidden / 2 + Math.abs(x - spot.x) + Math.abs(y - spot.y) + i;
+            const obscured = notes.reduce((sum, note) => sum + overlap(note, x, y), 0);
+            const cost = covered * 100 + obscured * 10 + hidden / 2 + Math.abs(x - spot.x) + Math.abs(y - spot.y) + i;
             if (cost < bestCost) {
                 bestCost = cost;
                 best = { x, y };
@@ -2856,6 +2902,7 @@ export class GardenView extends View {
         // Standard 2D camera math: origin at top-left makes centering predictable
         world.setCssStyles({ transformOrigin: '0 0' });
         world.style.transform = `translate(${this.currentTranslateX}px, ${this.currentTranslateY}px) scale(${this.zoom})`;
+        this.notes.move(this.currentTranslateX, this.currentTranslateY + this._dynamicGroundLineY * this.zoom, this.zoom);
         this.followPeek();
     }
 
@@ -3332,7 +3379,7 @@ export class GardenView extends View {
     
     /** Find the board copy of one cell without relying on CSS-escaped ids. */
     private kanbanCell(itemId: string, projectId: string): HTMLElement | null {
-        const board = this.containerEl.querySelector<HTMLElement>('.kanban-scroll-container');
+        const board = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
         if (!board) return null;
         const column = Array.from(board.querySelectorAll<HTMLElement>('.project-column'))
             .find((el) => el.dataset.projectId === projectId);
@@ -3616,13 +3663,16 @@ export class GardenView extends View {
         }
     }
 
-    private shortcutsBlocked(target: EventTarget | null): boolean {
+    private shortcutsBlocked(target: EventTarget | null, leavingPan = false): boolean {
         if (document.documentElement.dataset.context === 'popup') return true;
         if (document.querySelector('.modal-container')) return true;
         const el = target as HTMLElement | null;
         if (!el || !el.closest) return false;
+        // Pin controls keep board shortcuts out, but Escape can still leave
+        // pan view once the note editor has closed.
+        if (el.closest('.garden-pins, .garden-peek-pin')) return !leavingPan || !!el.closest('textarea');
         // A menu's arrows walk its rows; Escape there closes the menu alone.
-        return !!el.closest('input, textarea, select, [contenteditable="true"], .garden-context-menu');
+        return !!el.closest('input, textarea, select, [contenteditable="true"], .garden-context-menu, .garden-notifications-panel');
     }
 
     /** Where a cell element lives in the garden. */
@@ -3748,7 +3798,7 @@ export class GardenView extends View {
     }
 
     private handleShortcut = (e: KeyboardEvent) => {
-        if (this.shortcutsBlocked(e.target)) return;
+        if (this.shortcutsBlocked(e.target, this.panView.active && e.key === 'Escape')) return;
         const mod = e.ctrlKey || e.metaKey;
         const key = e.key;
 
@@ -4067,6 +4117,7 @@ export class GardenView extends View {
         item.content = text;
         const live = this.liveItem(item.id);
         if (live && live !== item) live.content = text;
+        this.drawPins();
         void this.app.saveGardenData();
     }
 
@@ -4325,6 +4376,10 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
         openMenu([
             ...grow,
+            ...multi ? [] : [{
+                label: this.notes.has(one.project.id, one.item.id) ? 'Unpin from garden' : 'Pin to garden',
+                onClick: () => this.togglePin(one.project.id, one.item.id),
+            }],
             {
                 label: 'Delete',
                 onClick: () => {

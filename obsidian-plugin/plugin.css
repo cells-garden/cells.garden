@@ -19,8 +19,15 @@
 }
 
 .cells-garden-host .auth-pill,
+.cells-garden-host .garden-bell-toggle,
+.cells-garden-host .garden-notifications-panel,
 .cells-garden-host .garden-board-toggle,
 .cells-garden-host .garden-pan-toggle,
 .cells-garden-host .garden-files-button {
     position: absolute;
+}
+
+.cells-garden-host .garden-notifications-panel {
+    max-width: calc(100% - 2 * var(--corner-gap));
+    max-height: min(420px, 54%, calc(100% - var(--inbox-top) - 8px));
 }

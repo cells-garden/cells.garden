@@ -62,6 +62,16 @@ function roundTrip(p: ProjectData): ProjectData {
 
 // --- The format itself ----------------------------------------------------
 
+test('multiline notes stay with their cells, separate from the task title', () => {
+    const note = 'Pack "blue" pots\n- [x] Water\n- [ ] Prune\n## Flowers\n---';
+    const p = plant({ minerals: [item('First'), item('Second', { note })] });
+    const back = roundTrip(p);
+    assert.equal(back.minerals[0].note, undefined);
+    assert.equal(back.minerals[1].content, 'Second');
+    assert.equal(back.minerals[1].note, note);
+    assert.equal(back.flowers.length, 0);
+});
+
 test('a plant writes the frontmatter and sections the plugin writes', () => {
     const md = projectToMarkdown(plant({
         flowers: [item('Runs in a browser')],

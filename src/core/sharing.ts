@@ -43,6 +43,8 @@ interface ProfileRow {
     display_name: string | null;
     avatar_seed?: string | null;
     avatar_drawing?: string | null;
+    bio?: string | null;
+    website?: string | null;
 }
 
 /** The picture a profile shows: the drawing when there is a good one, else the seed, else `fallback`. */
@@ -365,7 +367,30 @@ export async function declinePlantOffer(client: SupabaseClient, plantId: string,
     if (error) fail(error);
 }
 
-// --- The signed-in user's own profile -----------------------------------------
+// --- Profiles visible to their owner and garden or plant peers -----------------
+
+export const BIO_LIMIT = 500;
+export const WEBSITE_LIMIT = 2048;
+
+export interface ProfileDetails {
+    bio: string;
+    website: string;
+}
+
+/** Validate on display too. Another client may have written the profile. */
+export function profileWebsite(value: string): string {
+    const text = value.trim();
+    if (!text || /[\s\\]/.test(text)) return '';
+    try {
+        const absolute = /^https?:\/\//i.test(text);
+        if (!absolute && !/^[^/:?#]+\.[^/:?#]+(?:[/?#]|$)/.test(text)) return '';
+        const url = new URL(absolute ? text : 'https://' + text);
+        if (url.username || url.password || url.href.length > WEBSITE_LIMIT) return '';
+        return url.href;
+    } catch {
+        return '';
+    }
+}
 
 interface Profile {
     name: string;
@@ -377,6 +402,8 @@ interface Profile {
     drawing: string | null;
     /** False before migration 0011, when there is nowhere to keep a drawing. */
     canDraw: boolean;
+    /** Absent before migration 0016. */
+    details: ProfileDetails | null;
 }
 
 export async function getProfile(client: SupabaseClient, userId: string): Promise<Profile> {
@@ -389,6 +416,9 @@ export async function getProfile(client: SupabaseClient, userId: string): Promis
         seed: row?.avatar_seed || userId,
         drawing: isDrawing(row?.avatar_drawing) ? row.avatar_drawing : null,
         canDraw: !row || 'avatar_drawing' in row,
+        details: row && 'bio' in row && 'website' in row
+            ? { bio: row.bio ?? '', website: profileWebsite(row.website ?? '') }
+            : null,
     };
 }
 
@@ -396,7 +426,7 @@ export async function getProfile(client: SupabaseClient, userId: string): Promis
 export async function updateProfile(
     client: SupabaseClient,
     userId: string,
-    changes: { name?: string; avatar?: string; drawing?: string | null },
+    changes: { name?: string; avatar?: string; drawing?: string | null; details?: ProfileDetails },
 ): Promise<void> {
     const patch: Record<string, string | null> = {};
     if (changes.name !== undefined) patch.display_name = changes.name;
@@ -405,9 +435,18 @@ export async function updateProfile(
         if (changes.drawing !== null && !isDrawing(changes.drawing)) throw new ShareError('That is not a drawing.');
         patch.avatar_drawing = changes.drawing;
     }
-    const { error } = await client.from('profiles').update(patch).eq('id', userId);
+    if (changes.details) {
+        const bio = changes.details.bio.trim();
+        const website = profileWebsite(changes.details.website);
+        if (bio.length > BIO_LIMIT) throw new ShareError('Your bio is too long.');
+        if (changes.details.website.trim() && !website) throw new ShareError('Enter a website like https://example.com.');
+        patch.bio = bio || null;
+        patch.website = website || null;
+    }
+    const { data, error } = await client.from('profiles').update(patch).eq('id', userId).select('id');
     if (error && changes.drawing !== undefined && NO_COLUMN.has(error.code ?? '')) {
         throw new ShareError('Drawn pictures are not available yet.');
     }
     if (error) fail(error);
+    if (!data?.length) throw new ShareError('This profile is unavailable.');
 }

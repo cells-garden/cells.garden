@@ -4,6 +4,8 @@
 export interface LayerItem {
     id: string;
     content: string;
+    /** Optional multiline notes on a task. Pinning the task is a local view preference. */
+    note?: string;
     isComplete: boolean;
     /** Key into the asset pack, e.g. "plant_1/stem/plant_1_part3.png". */
     imagePath?: string;

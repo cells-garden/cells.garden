@@ -7,9 +7,8 @@
  *
  * The button shows on touch screens only. It lifts the view's content into a
  * layer on the body: position: fixed alone stays trapped inside a transformed
- * or contained ancestor, which an Obsidian workspace leaf can be. The X sits
- * exactly where the button is, and it or Escape puts the content back where it
- * came from.
+ * or contained ancestor, which an Obsidian workspace leaf can be. The X in
+ * the safe top corner or Escape puts the content back where it came from.
  */
 import './shim';
 import { ICONS, setIcon } from './icons';
@@ -31,7 +30,7 @@ const GESTURES = ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'pointer
  */
 function keepGesture(e: Event) {
     e.stopPropagation();
-    if (e.type === 'touchmove' && e.cancelable) e.preventDefault();
+    if (e.type === 'touchmove' && e.cancelable && !(e.target as Element).closest('.garden-pins')) e.preventDefault();
 }
 
 /** One per garden view: its pan button, the layer the button opens, and the way back. */
@@ -39,7 +38,6 @@ export class PanView {
     /** The corner button that opens pan view, on the host so the view's re-renders leave it be. */
     readonly button: HTMLButtonElement;
     private layer: HTMLElement | null = null;
-    private exitButton: HTMLButtonElement | null = null;
     /** Keeps the content's place in the host while it is away. */
     private marker: Comment | null = null;
 
@@ -71,9 +69,10 @@ export class PanView {
         this.marker = doc.createComment('cells.garden pan view');
         this.content.before(this.marker);
         layer.prepend(this.content);
+        // The host sits behind this layer. Keep the same bell, badge and inbox.
+        const bell = this.host.querySelector('.garden-bell-toggle');
+        if (bell) layer.appendChild(bell);
         doc.body.appendChild(layer);
-        this.placeExit();
-        doc.defaultView?.addEventListener('resize', this.placeExit);
         this.hooks.afterMove(true);
     }
 
@@ -83,8 +82,9 @@ export class PanView {
         this.hooks.beforeMove(false);
         marker.replaceWith(this.content);
         this.marker = null;
+        const bell = this.layer?.querySelector('.garden-bell-toggle');
+        if (bell) this.host.appendChild(bell);
         this.layer?.remove();
-        this.host.ownerDocument.defaultView?.removeEventListener('resize', this.placeExit);
         this.hooks.afterMove(false);
     }
 
@@ -103,25 +103,6 @@ export class PanView {
         });
 
         this.layer = layer;
-        this.exitButton = exit;
         return layer;
     }
-
-    /**
-     * The X goes exactly where the pan button is, which the layer covers but
-     * leaves laid out, so a turn of the phone moves both alike. Without the
-     * button on screen, the X keeps to its corner in chrome.css.
-     */
-    private placeExit = () => {
-        const layer = this.layer;
-        const exit = this.exitButton;
-        if (!layer || !exit) return;
-        const at = this.button.getBoundingClientRect();
-        const frame = layer.getBoundingClientRect();
-        const shown = at.width > 0 && at.height > 0;
-        exit.setCssProps({
-            '--pan-exit-top': shown ? `${at.top - frame.top}px` : '',
-            '--pan-exit-right': shown ? `${frame.right - at.right}px` : '',
-        });
-    };
 }

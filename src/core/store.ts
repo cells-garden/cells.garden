@@ -7,6 +7,8 @@ import { local } from './local';
  * same UI runs on localStorage and on Supabase.
  */
 export interface GardenStore {
+    /** Device preferences for this account and garden, separate from shared data. */
+    readonly key: string;
     load(): Promise<Garden | null>;
     /**
      * Write the garden. A store that found newer work on the server merges it in

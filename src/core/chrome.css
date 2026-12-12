@@ -149,7 +149,7 @@
     display: none;
 }
 
-/* --- The notification bell (notifications.ts), left of the board toggle --- */
+/* --- The notification bell (notify-panel.ts), left of the board toggle --- */
 .garden-bell-toggle {
     position: fixed;
     top: var(--corner-top);
@@ -170,6 +170,12 @@
 }
 .garden-bell-toggle:hover { opacity: 1; }
 .garden-bell-toggle[hidden] { display: none; }
+.garden-pan-layer .garden-bell-toggle {
+    position: absolute;
+    right: calc(var(--corner-right) + 48px);
+    width: 44px;
+    height: 44px;
+}
 .garden-bell-toggle svg {
     width: 16px;
     height: 16px;
@@ -228,8 +234,10 @@
 .garden-pan-exit {
     display: flex;
     position: absolute;
-    top: var(--pan-exit-top, var(--corner-top));
-    right: var(--pan-exit-right, calc(var(--corner-right) + var(--corner-step)));
+    top: var(--corner-top);
+    right: var(--corner-right);
+    width: 44px;
+    height: 44px;
     z-index: 50;
 }
 
@@ -240,7 +248,8 @@
     inset: 0;
     z-index: 40;
     background: var(--background-primary);
-    touch-action: none;
+    /* The viewport handles its own gestures. Allow native note scrolling. */
+    touch-action: pan-y;
     overscroll-behavior: none;
 }
 /* Out of its host, the view's content brings its own size. */

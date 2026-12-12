@@ -64,7 +64,7 @@ export function installTouchAdapter(host: HTMLElement): void {
         }
 
         const cell = target.closest<HTMLElement>(CELL);
-        if (cell?.classList.contains('is-editing')) {
+        if (cell?.classList.contains('is-editing') || target.closest('.garden-peek-pin')) {
             start = null; // typing: leave the caret alone
             return;
         }

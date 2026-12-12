@@ -2170,44 +2170,105 @@
     }
 }
 
-/* --- Notifications (notifications.ts): the list --- */
-.garden-notifications-head {
+/* --- Notifications (notify-panel.ts): below the bell, clear of the safe area. --- */
+.garden-notifications-panel {
+    --inbox-top: calc(var(--corner-top) + var(--corner-button) + 4px);
+    --inbox-gap: calc(var(--corner-gap) + env(safe-area-inset-right, 0px));
+    position: fixed;
+    top: var(--inbox-top);
+    right: var(--inbox-gap);
+    z-index: 10000;
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    /* Clear of the modal's close button. */
-    padding-right: 28px;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: min(360px, calc(100vw - var(--inbox-gap) - var(--corner-gap) - env(safe-area-inset-left, 0px)));
+    max-height: min(420px, 54dvh, calc(100dvh - var(--inbox-top) - env(safe-area-inset-bottom, 0px) - 8px));
+    overflow: hidden;
+    background: var(--background-primary);
+    color: var(--text-normal);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 10px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
-.garden-notifications-head .garden-notifications-read {
+.garden-notifications-panel.is-pan {
+    --inbox-top: calc(var(--corner-top) + 48px);
+}
+
+.garden-notifications-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    flex: none;
+    padding: 4px 4px 4px 12px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.garden-notifications-head h2 {
+    margin: 0 auto 0 0;
+    font-size: 15px;
+}
+
+.garden-notifications-head button,
+.garden-notifications .garden-notification-read,
+.garden-notifications .garden-notification-dismiss {
     flex-shrink: 0;
     height: auto;
-    padding: 4px;
+    min-height: 32px;
+    padding: 0 6px;
     background: none;
     border: none;
+    border-radius: 6px;
     box-shadow: none;
     color: var(--text-muted);
     font-size: 12px;
-    text-decoration: underline;
     cursor: pointer;
 }
 
+.garden-notifications .garden-notification-read {
+    min-width: 32px;
+    font-size: 16px;
+}
+
+.garden-notifications-panel button[hidden] { display: none; }
+.garden-notifications-panel [aria-busy] { opacity: 0.6; }
+.garden-notification-dismiss svg,
+.garden-notifications-close svg { display: block; width: 16px; height: 16px; margin: auto; }
+
+.garden-notifications-panel button:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: -2px;
+}
+
+.garden-notifications-message:not(:empty) {
+    padding: 12px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
 .garden-notifications {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 4px;
+}
+
+.garden-notification-item {
     display: flex;
-    flex-direction: column;
-    margin: 4px -8px 0;
+    align-items: stretch;
+    touch-action: pan-y;
 }
 
 /* Scoped to the list so it outranks the button look (ui.css, and Obsidian's). */
 .garden-notifications .garden-notification {
     display: flex;
+    flex: 1;
+    min-width: 0;
     align-items: flex-start;
-    gap: 10px;
-    width: 100%;
+    gap: 8px;
     height: auto;
     margin: 0;
-    padding: 10px 8px;
+    padding: 10px 0 10px 8px;
     background: none;
     border: none;
     border-radius: 6px;
@@ -2215,11 +2276,28 @@
     color: var(--text-normal);
     font: inherit;
     text-align: left;
+    white-space: normal;
     cursor: pointer;
 }
 
-.garden-notifications .garden-notification:hover {
+.garden-notifications-panel button:hover {
     background: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+@media (pointer: coarse) {
+    .garden-notifications-head button,
+    .garden-notifications .garden-notification-read,
+    .garden-notifications .garden-notification-dismiss {
+        min-height: 44px;
+    }
+
+    .garden-notifications .garden-notification-read,
+    .garden-notifications .garden-notification-dismiss,
+    .garden-notifications-head .garden-notifications-close {
+        min-width: 44px;
+        padding: 0;
+    }
 }
 
 .garden-notification-avatar {
@@ -2236,9 +2314,11 @@
 .garden-notification-text {
     flex: 1 1 auto;
     min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .garden-notification-title {
+    display: block;
     font-size: 14px;
     line-height: 1.3;
 }
@@ -2266,7 +2346,7 @@
     align-items: flex-end;
     gap: 6px;
     font-size: 11px;
-    color: var(--text-faint);
+    color: var(--text-muted);
 }
 
 /* Unread: a dot under its time. */

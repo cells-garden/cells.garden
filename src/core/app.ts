@@ -171,6 +171,7 @@ export class GardenApp {
     }
 
     async unmount() {
+        this.finishNoteEdit();
         window.removeEventListener('pagehide', this.flush);
         this.clearRetry();
         this._unsubscribe?.();
@@ -384,7 +385,13 @@ export class GardenApp {
         return saved;
     }
 
+    /** A reload or closing a tab can skip blur. The content follows the garden into pan view. */
+    private finishNoteEdit() {
+        this.view?.contentEl.querySelector<HTMLTextAreaElement>('.garden-pins textarea')?.blur();
+    }
+
     private flush = () => {
+        this.finishNoteEdit();
         // Make sure a pending camera/scroll save lands before the tab goes away.
         this.view?.saveViewStateNow();
     };

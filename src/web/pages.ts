@@ -6,7 +6,7 @@ import { openMenu } from '../core/menu';
 import { gardenPath } from '../core/routes';
 import { applyScene } from '../core/scene';
 import { SettingsModal } from '../core/settings';
-import { getProfile, listFriends } from '../core/sharing';
+import { getProfile, listFriends, type ProfileDetails, profileWebsite } from '../core/sharing';
 import { LOCAL_KEY, LocalStore } from '../core/store';
 import { createSupabase } from '../core/supabase';
 import { installTouchAdapter } from '../core/touch';
@@ -61,16 +61,24 @@ export async function tutorialPage(host: HTMLElement) {
 
 export function profilePage(host: HTMLElement, id: string) {
     const content = page(host, 'Gardener');
-    const body = content.createDiv({ attr: { 'aria-live': 'polite' } });
+    const body = content.createDiv({ cls: 'profile', attr: { 'aria-live': 'polite' } });
     const client = createSupabase();
     if (!client) {
         body.createEl('p', { text: 'Profiles need an account. This build works locally.' });
         return;
     }
     const pill = new AuthPill(client, host);
+    pill.setLabel('Account');
     let generation = 0;
+    let editor: SettingsModal | undefined;
     client.auth.onAuthStateChange((_event, session) => {
         pill.setSession(session);
+        // A token refresh should not detach the profile being edited.
+        if (session?.user.id === id && editor?.containerEl.isConnected) return;
+        if (session?.user.id !== id) {
+            editor?.close();
+            pill.setAvatar(null);
+        }
         const revision = ++generation;
         body.empty();
         pill.beforeSignOut = session ? () => forgetDevice(client, session.user.id) : null;
@@ -85,28 +93,45 @@ export function profilePage(host: HTMLElement, id: string) {
         window.setTimeout(() => {
             void (async () => {
                 const own = session.user.id === id;
-                const person = own ? await getProfile(client, id) : (await listFriends(client)).find(f => f.userId === id);
+                const [person, friends] = await Promise.all([getProfile(client, id), own ? [] : listFriends(client)]);
+                const friend = friends.find(f => f.userId === id);
                 if (revision !== generation) return;
                 body.empty();
-                if (!person) {
+                if (!own && !friend) {
                     body.createEl('p', { text: 'This profile is unavailable. Profiles are visible to the people who share a garden or plant with them.' });
                     return;
                 }
-                body.appendChild(avatarEl(person.avatar, 64, 'profile-avatar'));
-                body.createEl('h2', { text: person.name || 'Gardener' });
+                const heading = body.createDiv('profile-heading');
+                const picture = heading.createSpan('profile-avatar');
+                const showPicture = (avatar: string) => {
+                    picture.replaceChildren(avatarEl(avatar, 64));
+                    if (own && revision === generation) pill.setAvatar(avatar);
+                };
+                showPicture(person.avatar);
+                const name = heading.createEl('h2', { text: person.name || 'Gardener' });
+                const details = body.createDiv();
+                const showDetails = ({ bio, website }: ProfileDetails) => {
+                    details.empty();
+                    if (bio) details.createEl('p', { cls: 'profile-bio', text: bio });
+                    const href = profileWebsite(website);
+                    if (href) details.createEl('a', { cls: 'profile-website', text: href, attr: {
+                        href, target: '_blank', rel: 'noopener noreferrer',
+                    } });
+                };
+                if (person.details) showDetails(person.details);
                 if (own) {
-                    body.createEl('p', { text: 'This is how you appear to the people you grow with.' });
-                    body.createEl('button', { text: 'Edit profile', attr: { type: 'button' } }).addEventListener('click', () => {
-                        new SettingsModal({
+                    heading.createEl('button', { text: 'Edit profile', attr: { type: 'button' } }).addEventListener('click', () => {
+                        editor = new SettingsModal({
                             client, userId: id,
-                            onName: (name) => body.querySelector('h2')?.setText(name || 'Gardener'),
-                            onAvatar: (avatar) => { body.querySelector('.profile-avatar')?.remove(); body.prepend(avatarEl(avatar, 64, 'profile-avatar')); },
-                        }).open();
+                            onName: (value) => name.setText(value || 'Gardener'),
+                            onAvatar: showPicture,
+                            onDetails: showDetails,
+                        });
+                        editor.open();
                     });
-                } else if ('gardens' in person) {
-                    body.createEl('p', { text: `You share ${person.gardens} garden(s) and ${person.plants} plant(s).` });
+                } else if (friend) {
+                    body.createEl('p', { text: `You share ${friend.gardens} garden(s) and ${friend.plants} plant(s).` });
                 }
-                link(body, 'Back to my garden →', '/').addClass('site-action');
             })().catch(() => {
                 if (revision === generation) body.setText('Could not load this profile. Please try again.');
             });

@@ -99,6 +99,15 @@ function stringifyProjectFrontmatter(p: ProjectData): string {
     // The people cells are assigned to, the same way, and only when there are
     // any: every other plant keeps the plugin's bytes. The plugin ignores the key.
     const zones = [p.flowers, p.stem, p.roots, p.minerals];
+    if (zones.some(zone => zone.some(item => item.note))) {
+        // JSON strings are valid YAML here and keep line breaks, including checklists.
+        yaml += 'notes:\n';
+        for (const zone of ['flowers', 'stem', 'roots', 'minerals'] as const) {
+            if (p[zone].some(item => item.note)) {
+                yaml += `  ${zone}: ${JSON.stringify(p[zone].map(item => item.note ?? ''))}\n`;
+            }
+        }
+    }
     if (zones.some(zone => zone.some(item => assigneesOf(item).length > 0))) {
         const peopleArr = (arr: LayerItem[]) =>
             arr.map(item => `[${assigneesOf(item).map(yamlString).join(', ')}]`).join(', ');
@@ -162,6 +171,7 @@ interface Frontmatter {
     /** The plant's tags: a list, or one line of them split by commas. Ours too. */
     tags?: unknown;
     images?: Record<string, string[]>;
+    notes?: Record<string, unknown>;
     /** Per zone, per cell: the account ids it is assigned to. Ours; absent from the plugin's files. */
     assignees?: Record<string, unknown>;
     // Old format: items in frontmatter YAML arrays
@@ -271,6 +281,7 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
             const sectionBody = sections[sectionName] || '';
             const imgPaths = Array.isArray(images[category]) ? images[category] : [];
             const zonePeople: unknown[] = Array.isArray(people[category]) ? people[category] : [];
+            const notes = fm.notes?.[category];
             return sectionBody.split('\n')
                 .map(line => line.trim())
                 // "- x" and a bare "-" (an emptied cell); "---" and "-- x" are not list items.
@@ -284,10 +295,12 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
                     const raw = imgPaths[idx];
                     const imgPath: string | undefined = raw ? fromVaultAssetPath(String(raw)) : undefined;
                     const assignees = assigneesOf({ assignees: zonePeople[idx] });
+                    const note: unknown = Array.isArray(notes) ? notes[idx] : undefined;
 
                     return {
                         id: 'item_' + simpleHash(content) + '_' + idx,
                         content: content,
+                        ...(typeof note === 'string' && note ? { note } : {}),
                         isComplete: false,
                         highlighted: isHighlighted || undefined,
                         imagePath: imgPath,

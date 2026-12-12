@@ -40,7 +40,9 @@ Run them in order in the SQL editor. Each one is safe to run more than once.
 | `migrations/0011_avatar_drawing.sql` | `profiles.avatar_drawing` (a drawn picture, format checked by a constraint); `friends()` and `plant_offers_for_me()` send it in place of the seed |
 | `migrations/0012_notifications.sql` | Private notification inboxes, device subscriptions, account-aware registration and realtime |
 | `migrations/0013_push_keys.sql` | Persistent VAPID signing keys accessible only through a service-only RPC |
-| `migrations/0012_notifications.sql` | `notifications` (written only by the `notify` function; the recipient reads them and sets `read_at`, nothing else; in the realtime publication), `push_subscriptions` (each device's Web Push subscription, its owner's alone), `save_push_subscription(...)` |
+| `migrations/0014_avatar_drawing_12.sql` | Accepts both 7×7 and 12×12 profile pictures |
+| `migrations/0015_notification_dismissal.sql` | Lets recipients dismiss their own notifications while preserving sender rate limits |
+| `migrations/0016_profile_details.sql` | Optional bio and website for the gardener page, covered by the existing profile policies |
 
 ## Shared gardens (M4)
 
@@ -48,7 +50,7 @@ An owner shares their one garden by link. The link is `https://cells.garden/#joi
 
 - Members read and update the owner's row. Only the owner inserts or deletes it, makes or turns off the link, and removes people. A member can leave.
 - `user_id` cannot change and `rev` cannot be forged: the update trigger sets both.
-- People who share a garden can read each other's `profiles.display_name`, nothing else.
+- People who share a garden or plant can read each other's profiles, including the picture, display name, optional bio and website. Only the owner can edit a profile.
 - Checked with simulated users against the live project: outsiders and anon see nothing, direct membership inserts and ownership changes are refused, members never see invite tokens.
 
 In the app: the pill menu lists the user's gardens, and the ⋯ on each one's row offers Share garden (owner) or Leave garden (member) for that garden. The chosen garden is remembered per account on each device. A garden that is no longer reachable falls back to the user's own with a notice.
@@ -69,16 +71,20 @@ A cell can be assigned to anyone who can see it: the owner and members of its ga
 
 Being assigned by someone else notifies you. The app saves the cell, then calls the Edge Function `notify` (`functions/notify/index.ts`) with the user's token. The function trusts nothing in the request: with the service role it checks that the caller can open the garden, that the saved cell names each recipient, and that each recipient can see the cell (garden owner or member, or on the shared plant). It takes the text from the saved garden and the name from the caller's profile, writes one `notifications` row per person, and sends a Web Push to each of their devices (VAPID, aes128gcm, WebCrypto only, no dependencies). A device whose push service answers 404 or 410 is forgotten. At most 30 notifications per sender per minute, and the same cell from the same person once per ten minutes.
 
-Every build lists notifications in the app (pill menu, Notifications, with the unread count on the pill) and hears new ones over realtime. Only the web app (and the installed PWA) gets pushes. On iPhone and iPad that needs iOS 16.4 or later and the app added to the Home Screen and opened from there: Safari tabs never get pushes. Tapping a notification opens the app on that cell (`#cell=...&project=...&garden=...`).
+The bell shows the same inbox in the garden and in pan view. Opening it leaves unread assignments alone. Tap a notification to read it and open its cell, or use ✓ to mark it as read without leaving the list. **Mark all read** keeps the notifications in the inbox. Swipe left or use × to dismiss one, or choose **Clear all** to empty the inbox. Both bulk actions include older pages and leave newer assignments alone.
+
+Clearing marks notifications read and sets `dismissed_at`. Other devices receive the change over realtime. The rows stay in the table for the sender's rate limit and duplicate checks. Until 0015 is applied, the bell still lists notifications and lets recipients mark them read.
+
+Only the web app and installed PWA get pushes. On iPhone and iPad that needs iOS 16.4 or later and the app added to the Home Screen and opened from there. Tapping a notification opens the app on that cell (`#cell=...&project=...&garden=...`).
 
 Until the function is deployed, assigning still works and nobody is notified; until 0012 is run, the app shows no Notifications at all.
 
 ### Set up (once)
 
-1. Apply `migrations/0012_notifications.sql` and `migrations/0013_push_keys.sql` in order.
+1. Apply the migrations in order, including `0012_notifications.sql`, `0013_push_keys.sql` and `0015_notification_dismissal.sql`.
 2. Deploy `functions/notify/index.ts` as the `notify` Edge Function. It has no imports. Keep JWT verification on; the handler also validates the user token against Supabase Auth before accessing data.
 3. No keys need copying. Supabase provides its server credentials. On first use the function creates a VAPID pair and stores it in `private.push_keys` through a service-only RPC. Concurrent first calls use the same persistent pair. The app requests only the public key before showing the Turn on button. Never delete the stored pair unless intentionally rotating it: existing devices must subscribe again after a rotation.
-4. **Try it on an iPhone** (iOS 16.4+): open `https://cells.garden` (or `dev.cells.garden`) in Safari, Share, Add to Home Screen, open it from the Home Screen and sign in (the Home Screen app keeps its own sign-in). Settings, Notifications, Turn on, Allow. From another account in a garden you both share, right-click (or hold) a cell, Assign, pick the iPhone's account. Lock the phone: the notification arrives with the cell's text, the icon shows the unread count, and tapping it opens the app on the cell. Opening Notifications in the pill menu and tapping it (or Mark all read) clears the count.
+4. **Try it on an iPhone** (iOS 16.4+). Open `https://cells.garden` (or `dev.cells.garden`) in Safari, Share, Add to Home Screen, open it from the Home Screen and sign in (the Home Screen app keeps its own sign-in). Settings, Notifications, Turn on, Allow. From another account in a garden you both share, right-click (or hold) a cell, Assign, pick the iPhone's account. Lock the phone. The notification arrives with the cell's text, the icon shows the unread count, and tapping it opens the app on the cell. Open the bell and choose **Mark all read** to clear the count.
 
 If nothing arrives: Edge Functions, `notify`, Logs shows what the function did (`push refused` with the push service's status). `select * from push_subscriptions` shows the devices; `select * from notifications order by created_at desc` the rows.
 

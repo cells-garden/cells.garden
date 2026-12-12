@@ -12,7 +12,8 @@ import { AboutModal, helpItem } from './support';
 import { AuthPill, type AuthOptions } from './auth';
 import { menuRow, type MenuItem } from './menu';
 import { gardenTags, tagKey } from './tags';
-import { NotificationBell, NotificationCenter, NotificationsModal, sendAssignNotice } from './notifications';
+import { NotificationCenter, sendAssignNotice } from './notifications';
+import { NotificationBell } from './notify-panel';
 import { cellTargetFromHash, type CellTarget } from './notify-core';
 import { People } from './people';
 import { PlantSync } from './plants';
@@ -185,10 +186,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     let center: NotificationCenter | null = null;
     /** The row id of the signed-in user's own garden, once asked; it never changes. */
     let ownId: string | null = null;
-    const bell = new NotificationBell(host, () => {
-        const inbox = center;
-        if (inbox?.available) new NotificationsModal(inbox, (id) => people?.get(id), (target) => void openCell(target)).open();
-    });
+    const bell = new NotificationBell(host, (id) => people?.get(id), (target) => void openCell(target));
 
     const ownGardenRow = async (uid: string): Promise<string | null> => {
         ownId ??= (await ownGardenId(supabase, uid).catch(() => null))?.id ?? null;
@@ -372,7 +370,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     /** The count on the bell and on the app's icon. */
     const showUnread = () => {
         const unread = center?.unread ?? 0;
-        bell.show(center?.available ? unread : null);
+        bell.show(center?.available ? center : null);
         setAppBadge(unread);
     };
 

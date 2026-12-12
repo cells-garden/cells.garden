@@ -3,19 +3,14 @@
  *
  * They are rows of the `notifications` table (migration 0012), written only by
  * the notify function (supabase/functions/notify), which also pushes them to
- * the devices that asked (web-push.ts). Here the list is read, marked read,
- * and kept up to date over realtime while the app is open. Before the
- * migration there is no table, and the app shows no Notifications at all.
+ * the devices that asked (web-push.ts). Dismissing a row (migration 0015)
+ * keeps it for the sender's rate limit and removes it from the recipient's
+ * inbox on every device. The bell and panel live in notify-panel.ts.
  */
-import './shim';
 import { REALTIME_SUBSCRIBE_STATES, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { AssignNotice } from './assign';
-import { avatarEl } from './avatar';
-import { ICONS, setIcon } from './icons';
-import { badgeText, timeAgo, type CellTarget } from './notify-core';
-import { NOBODY_AVATAR, type Person } from './people';
+import type { CellTarget } from './notify-core';
 import { notThereYet } from './sharing';
-import { Modal } from './ui';
 
 export interface GardenNotification {
     id: string;
@@ -38,11 +33,23 @@ interface NotificationRow {
     body: string | null;
     created_at: string;
     read_at: string | null;
+    dismissed_at?: string | null;
 }
 
 const COLUMNS = 'id, actor_id, garden_id, plant_id, project_id, item_id, title, body, created_at, read_at';
 /** The newest this many; older ones stay in the table. */
 const SHOWN = 50;
+
+type InboxChange = (list: GardenNotification[]) => GardenNotification[];
+
+/** Realtime and REST can use different UTC offsets. Date.parse handles those,
+ * but PostgreSQL also orders the last three digits of a fractional second. */
+function compareTimes(a: string, b: string): number {
+    const milliseconds = Date.parse(a) - Date.parse(b);
+    if (milliseconds) return milliseconds;
+    const fraction = (time: string) => Number((/\.(\d+)/.exec(time)?.[1] ?? '').padEnd(6, '0'));
+    return fraction(a) - fraction(b);
+}
 
 function fromRow(row: NotificationRow): GardenNotification {
     return {
@@ -83,22 +90,40 @@ export class NotificationCenter {
     list: GardenNotification[] = [];
     /** False until the table answers; stays false before migration 0012. */
     available = false;
+    /** A deployment still on 0012 can list notifications and mark them read. */
+    canDismiss = true;
+    private pendingLoad: InboxChange[] | null = null;
+    private olderUnread = 0;
+    private refreshPage: number | null = null;
     private channel: RealtimeChannel | null = null;
     private stopped = false;
-    private retry: ReturnType<typeof setTimeout> | null = null;
+    private retry: number | null = null;
     private retryDelay = 1000;
     private lastRefresh = 0;
     private readonly watchers = new Set<() => void>();
 
-    constructor(
-        private readonly client: SupabaseClient,
-        private readonly userId: string,
-        /** A new one came in while the app is open. */
-        private readonly arrived: (notification: GardenNotification) => void,
-    ) {}
+    private readonly client: SupabaseClient;
+    private readonly userId: string;
+    private readonly arrived: (notification: GardenNotification) => void;
+
+    constructor(client: SupabaseClient, userId: string, arrived: (notification: GardenNotification) => void) {
+        this.client = client;
+        this.userId = userId;
+        this.arrived = arrived;
+    }
 
     get unread(): number {
-        return this.list.filter(n => !n.readAt).length;
+        return this.olderUnread + this.list.filter(n => !n.readAt).length;
+    }
+
+    /** A burst of realtime events (e.g. Clear all on another device) only
+     * needs one refresh to refill the first page and check the older count. */
+    private refreshFullPage() {
+        if (this.list.length < SHOWN || this.refreshPage !== null) return;
+        this.refreshPage = window.setTimeout(() => {
+            this.refreshPage = null;
+            if (!this.stopped) void this.load();
+        }, 200);
     }
 
     /** Be told whenever the list or what is read changes. Returns the way to stop. */
@@ -107,7 +132,12 @@ export class NotificationCenter {
         return () => this.watchers.delete(fn);
     }
 
-    private changed() {
+    /** Replay changes on an in-flight poll so it can still bring in missed assignments. */
+    private change(apply: InboxChange) {
+        this.pendingLoad?.push(apply);
+        const next = apply(this.list);
+        if (next === this.list) return;
+        this.list = next;
         for (const fn of this.watchers) fn();
     }
 
@@ -136,17 +166,24 @@ export class NotificationCenter {
             .channel(`notifications:${this.userId}`)
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter }, (payload) => {
                 const row = payload.new as NotificationRow | undefined;
-                if (!row?.id || this.list.some(n => n.id === row.id)) return;
+                if (!row?.id || row.dismissed_at || this.list.some(n => n.id === row.id)) return;
                 const notification = fromRow(row);
-                this.list = [notification, ...this.list].slice(0, SHOWN);
-                this.changed();
+                this.refreshFullPage();
+                // Transactions can commit out of order. Clear all uses the first row as its cutoff.
+                this.change(list => list.some(n => n.id === row.id) ? list : [notification, ...list]
+                    .sort((a, b) => compareTimes(b.createdAt, a.createdAt)).slice(0, SHOWN));
                 this.arrived(notification);
             })
             .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'notifications', filter }, (payload) => {
                 const row = payload.new as NotificationRow | undefined;
                 if (!row?.id) return;
-                this.list = this.list.map(n => (n.id === row.id ? fromRow(row) : n));
-                this.changed();
+                if (row.dismissed_at || !this.list.some(n => n.id === row.id)) this.refreshFullPage();
+                this.change(list => {
+                    if (!list.some(n => n.id === row.id)) return list;
+                    return row.dismissed_at
+                        ? list.filter(n => n.id !== row.id)
+                        : list.map(n => (n.id === row.id ? fromRow(row) : n));
+                });
             });
         this.channel = channel;
         channel.subscribe(status => {
@@ -167,6 +204,7 @@ export class NotificationCenter {
     stop() {
         this.stopped = true;
         this.watchers.clear();
+        if (this.refreshPage !== null) window.clearTimeout(this.refreshPage);
         if (this.retry !== null) window.clearTimeout(this.retry);
         window.removeEventListener('focus', this.catchUp);
         window.removeEventListener('online', this.catchUp);
@@ -176,124 +214,95 @@ export class NotificationCenter {
     }
 
     async load() {
-        const { data, error } = await this.client
+        const changes: InboxChange[] = [];
+        this.pendingLoad = changes;
+        const query = this.client
             .from('notifications')
             .select(COLUMNS)
             .eq('user_id', this.userId)
             .order('created_at', { ascending: false })
             .limit(SHOWN);
-        if (this.stopped) return;
+        // Filter before limiting, so older rows move up as newer ones go.
+        if (this.canDismiss) query.is('dismissed_at', null);
+        const { data, error } = await query;
+        if (this.stopped || this.pendingLoad !== changes) return;
+        this.pendingLoad = null;
         if (error) {
+            if (this.canDismiss && ['42703', 'PGRST204'].includes(error.code)) {
+                this.canDismiss = false;
+                await this.load();
+                return;
+            }
             if (!notThereYet(error)) console.warn('Garden Cells: could not load notifications', error.message);
             return;
         }
         this.available = true;
-        this.list = ((data ?? []) as NotificationRow[]).map(fromRow);
-        this.changed();
+        const loaded = ((data ?? []) as NotificationRow[]).map(fromRow);
+        if (loaded.length < SHOWN) this.olderUnread = 0;
+        this.change(() => changes.reduce((list, apply) => apply(list), loaded));
+        if (this.list.length < SHOWN) return;
+
+        // Only a full page can hide unread assignments. Count them without
+        // downloading any more messages, including when all 50 shown are read.
+        const page = this.list;
+        const total = this.client.from('notifications').select('id', { count: 'exact', head: true })
+            .eq('user_id', this.userId).is('read_at', null);
+        if (this.canDismiss) total.is('dismissed_at', null);
+        const { count } = await total;
+        if (this.stopped || count === null) return;
+        if (page !== this.list) {
+            this.refreshFullPage();
+            return;
+        }
+        const older = Math.max(0, count - page.filter(n => !n.readAt).length);
+        if (older === this.olderUnread) return;
+        this.olderUnread = older;
+        for (const fn of this.watchers) fn();
     }
 
-    /** Mark these read, here at once and then in the table. */
-    async markRead(ids: string[]) {
-        const unread = new Set(this.list.filter(n => !n.readAt && ids.includes(n.id)).map(n => n.id));
-        if (unread.size === 0) return;
+    /** null clears the whole inbox through its newest visible row, including
+     * rows past the first page. Leave anything arriving during the request. */
+    async dismiss(id: string | null): Promise<boolean> {
+        if (!this.canDismiss || this.stopped || !this.list.length) return false;
+        const before = this.list;
         const now = new Date().toISOString();
-        this.list = this.list.map(n => (unread.has(n.id) ? { ...n, readAt: now } : n));
-        this.changed();
-        const { error } = await this.client
-            .from('notifications')
+        const query = this.client.from('notifications')
+            .update({ read_at: now, dismissed_at: now })
+            .eq('user_id', this.userId)
+            .is('dismissed_at', null);
+        const cutoff = before[0].createdAt;
+        const { error } = await (id === null ? query.lte('created_at', cutoff) : query.eq('id', id));
+        if (error || this.stopped) return false;
+        if (id === null) this.olderUnread = 0;
+        this.change(list => list.filter(n => id === null ? compareTimes(n.createdAt, cutoff) > 0 : n.id !== id));
+        if (id !== null && before.length === SHOWN) await this.load();
+        return true;
+    }
+
+    /** Mark one or more rows, or all unread assignments through the newest
+     * visible one. A new assignment arriving during the request stays unread. */
+    async markRead(ids: string[] | null): Promise<boolean> {
+        if (this.stopped || !this.list.length) return false;
+        const cutoff = this.list[0].createdAt;
+        const unread = ids && new Set(this.list.filter(n => !n.readAt && ids.includes(n.id)).map(n => n.id));
+        if (unread?.size === 0) return true;
+        const now = new Date().toISOString();
+        const query = this.client.from('notifications')
             .update({ read_at: now })
             .eq('user_id', this.userId)
-            .in('id', [...unread]);
-        if (error && !this.stopped) {
-            this.list = this.list.map(n => unread.has(n.id) && n.readAt === now ? { ...n, readAt: null } : n);
-            this.changed();
-            console.warn('Garden Cells: could not mark notifications read', error.message);
-        }
+            .is('read_at', null);
+        if (this.canDismiss) query.is('dismissed_at', null);
+        const { error } = await (unread ? query.in('id', [...unread]) : query.lte('created_at', cutoff));
+        if (error || this.stopped) return false;
+        if (!unread) this.olderUnread = 0;
+        this.change(list => list.map(n => {
+            const included = unread ? unread.has(n.id) : compareTimes(n.createdAt, cutoff) <= 0;
+            return included && !n.readAt ? { ...n, readAt: now } : n;
+        }));
+        return true;
     }
 
     markAllRead() {
-        return this.markRead(this.list.filter(n => !n.readAt).map(n => n.id));
-    }
-}
-
-/** The list: who, what and when, newest first. Tapping one opens its cell. */
-export class NotificationBell {
-    readonly el: HTMLButtonElement;
-
-    constructor(host: HTMLElement, onOpen: () => void) {
-        this.el = host.createEl('button', { cls: 'garden-bell-toggle', attr: { type: 'button' } });
-        this.el.addEventListener('click', (e) => {
-            e.stopPropagation();
-            onOpen();
-        });
-        this.show(null);
-    }
-
-    show(unread: number | null) {
-        const shown = unread !== null;
-        this.el.hidden = !shown;
-        document.documentElement.toggleAttribute('data-bell', shown);
-        setIcon(this.el, ICONS.bell);
-        const count = badgeText(unread ?? 0);
-        if (count) this.el.createSpan({ cls: 'garden-bell-badge', text: count });
-        const label = count ? `Notifications, ${unread} unread` : 'Notifications';
-        this.el.title = label;
-        this.el.setAttribute('aria-label', label);
-    }
-}
-
-export class NotificationsModal extends Modal {
-    private unwatch: (() => void) | null = null;
-
-    constructor(
-        private readonly center: NotificationCenter,
-        private readonly person: (id: string) => Person | undefined,
-        private readonly openTarget: (target: CellTarget) => void,
-    ) {
-        super();
-    }
-
-    onOpen() {
-        this.modalEl.addClass('share-modal', 'garden-notifications-modal');
-        this.unwatch = this.center.watch(() => this.render());
-        this.render();
-    }
-
-    close() {
-        this.unwatch?.();
-        this.unwatch = null;
-        super.close();
-    }
-
-    private render() {
-        const { contentEl } = this;
-        contentEl.empty();
-        const head = contentEl.createDiv('garden-notifications-head');
-        head.createEl('h2', { text: 'Notifications' });
-        if (this.center.unread > 0) {
-            head.createEl('button', { cls: 'garden-notifications-read', text: 'Mark all read', attr: { type: 'button' } })
-                .addEventListener('click', () => void this.center.markAllRead());
-        }
-        if (this.center.list.length === 0) {
-            contentEl.createEl('p', { cls: 'setting-item-description', text: 'Nothing yet. When someone assigns you a cell, it shows up here.' });
-            return;
-        }
-        const list = contentEl.createDiv({ cls: 'garden-notifications', attr: { role: 'list' } });
-        for (const n of this.center.list) {
-            const row = list.createEl('button', { cls: 'garden-notification', attr: { type: 'button', role: 'listitem' } });
-            row.toggleClass('is-unread', !n.readAt);
-            const actor = n.actorId ? this.person(n.actorId) : undefined;
-            row.appendChild(avatarEl(actor?.avatar ?? NOBODY_AVATAR, 28, 'garden-notification-avatar'));
-            const text = row.createDiv('garden-notification-text');
-            text.createDiv({ cls: 'garden-notification-title', text: n.title });
-            if (n.body) text.createDiv({ cls: 'garden-notification-body', text: n.body });
-            row.createDiv({ cls: 'garden-notification-time', text: timeAgo(new Date(n.createdAt)) });
-            if (!n.readAt) row.setAttribute('aria-label', `Unread. ${n.title}. ${n.body}`);
-            row.addEventListener('click', () => {
-                void this.center.markRead([n.id]);
-                this.close();
-                this.openTarget(n.target);
-            });
-        }
+        return this.markRead(null);
     }
 }

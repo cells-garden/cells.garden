@@ -151,7 +151,7 @@ function keyboard(): Group[] {
             ['Switch writing mode', mod + ' Shift Enter'], ['Send message', 'Enter'], ['New line', 'Shift Enter'], ['Stop reply', 'Esc'],
         ]],
         ['Logbook', [
-            ['Turn page', '← →'], ['First, last', 'Home End'], ['Edit, menu', 'E M'],
+            ['Turn page', '← →'], ['Flip through', 'Hold ← or →'], ['First, last', 'Home End'], ['Edit, menu', 'E M'],
             ['Zoom in, out, reset', '+ − 0'], ['Save memory', mod + ' Enter'],
         ]],
         ['Tour & menus', [
@@ -172,7 +172,8 @@ const touch: Group[] = [
     ]],
     ['Logbook', [
         ['Collection on iPhone & iPad', 'Turn sideways'], ['Turn page', 'Swipe sideways'],
-        ['Look closer', 'Pinch'], ['Move while zoomed', 'Two-finger drag'], ['Focus or reset', 'Tap page'],
+        ['Flip through', 'Swipe again mid-turn'], ['Look closer', 'Tap a bloom or pinch'],
+        ['Move while zoomed', 'Two-finger drag'], ['Reset zoom', 'Tap page'],
     ]],
     ['Garden tour', [['Change step', 'Swipe sideways']]],
 ];

@@ -1,14 +1,22 @@
 import type { GardenApp } from './app';
-import { plantTypeName } from './assets';
 import type { Spread } from './logbook-data';
 import { bookWidth, createBookMesh } from './logbook-mesh';
-import { FIXED_STACK_STEP, PIXEL_SCALE } from './model';
-import pagesUrl from '../assets/reflections/pages.png';
-import ribbonUrl from '../assets/reflections/ribbon.png';
+import { surface } from './logbook-surface';
 
 type Direction = 1 | -1;
-const font = '"Pixelify Sans Variable", system-ui';
-const step = FIXED_STACK_STEP / PIXEL_SCALE;
+type Sheet = { index: number; texture: HTMLCanvasElement };
+type Turn = {
+    from: Sheet;
+    to: Sheet;
+    next?: Sheet;
+    direction: Direction;
+    progress: number;
+    following: number;
+};
+const rest = { pitch: .11, yaw: -.035, roll: -.015 };
+const leafDelay = .32;
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const limit = (value: number, max: number) => Math.min(max, Math.max(-max, value));
 const magnification = (value: number) => Math.min(3.5, Math.max(1, value));
@@ -21,88 +29,16 @@ function constrain(zoom: number, x: number, y: number) {
     };
 }
 
-async function image(src: string) {
-    const img = new Image();
-    img.src = src;
-    await img.decode();
-    return img;
-}
-
-// Build a private, in-memory texture using the same native page, type and
-// alternating stem sprites as the garden. The text remains in the DOM too.
-async function surface(garden: GardenApp, page: Spread) {
-    const { cutting } = page;
-    const [paper, ribbon, parts] = await Promise.all([
-        image(pagesUrl), image(ribbonUrl),
-        Promise.all(cutting.sprites.map(path => {
-            const src = garden.assetManager.getImageUrlSync(path);
-            return src ? image(src) : Promise.resolve(null);
-        })),
-        document.fonts.load('400 34px ' + font),
-        document.fonts.load('600 40px ' + font),
-    ]);
-    const result = createEl('canvas');
-    result.width = 1260;
-    result.height = 670;
-    const ctx = result.getContext('2d');
-    if (!ctx) throw new Error('No texture surface');
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(paper, 0, 0, result.width, result.height);
-    ctx.drawImage(ribbon, 1060, 0, 72, 180);
-    ctx.fillStyle = '#081412';
-    ctx.textBaseline = 'middle';
-    ctx.font = '600 41px ' + font;
-    const fit = (value: string) => {
-        if (ctx.measureText(value).width <= 433) return value;
-        const chars = Array.from(value.slice(0, 70));
-        while (chars.length && ctx.measureText(chars.join('') + '…').width > 433) chars.pop();
-        return chars.join('') + '…';
-    };
-    ctx.fillText(fit(cutting.title), 129, 50);
-    ctx.font = '400 34px ' + font;
-    const lines: string[] = [];
-    for (const paragraph of page.note.slice(0, 500).split('\n')) {
-        let line = '';
-        for (const word of paragraph.split(/\s+/)) {
-            const next = line ? line + ' ' + word : word;
-            if (line && ctx.measureText(next).width > 433) {
-                lines.push(line);
-                line = word;
-            } else line = next;
-        }
-        lines.push(line);
-        if (lines.length > 5) break;
-    }
-    lines.slice(0, 5).forEach((line, i) => {
-        const more = i === 4 && (lines.length > 5 || page.note.length > 500);
-        ctx.fillText(fit(line + (more ? '…' : '')), 129, 129 + 78 * i);
-    });
-    ctx.textAlign = 'right';
-    ctx.font = '400 28px ' + font;
-    const date = new Date(page.date + 'T12:00:00').toLocaleDateString('en-GB', { dateStyle: 'medium' });
-    ctx.fillText(date, 565, 518);
-    ctx.textAlign = 'center';
-    ctx.font = '600 32px ' + font;
-    ctx.fillText(plantTypeName(cutting.type), 933, 518);
-    const scale = 9;
-    for (const [i, img] of parts.entries()) {
-        if (!img) continue;
-        ctx.save();
-        ctx.translate(933, 449 - i * step * scale);
-        ctx.scale(i % 2 ? -scale : scale, scale);
-        ctx.drawImage(img, -img.width / 2, -img.height);
-        ctx.restore();
-    }
-    return result;
-}
-
 /** One rendering context per open reader. The GPU is idle between gestures. */
 export class BookView {
     private stage?: HTMLElement;
     private readonly canvas = createEl('canvas');
     private mesh?: ReturnType<typeof createBookMesh>;
-    private texture?: HTMLCanvasElement;
-    private page?: Spread;
+    private current?: Sheet;
+    private destination?: Sheet;
+    private turn?: Turn;
+    private pages: Spread[] = [];
+    private index = 0;
     private motion?: Direction;
     private update?: (single: boolean, flower: boolean) => void;
     private readonly observer = new ResizeObserver(() => this.resize());
@@ -112,9 +48,10 @@ export class BookView {
     private pan = { x: 0, y: 0 };
     private zoom = 1;
     private targetZoom = 1;
-    private pitch = .23;
-    private yaw = -.055;
-    private loading = false;
+    private pitch = rest.pitch;
+    private yaw = rest.yaw;
+    private roll = rest.roll;
+    private loading?: symbol;
     private cancelTouches?: () => void;
 
     constructor(private readonly garden: GardenApp) {
@@ -123,6 +60,7 @@ export class BookView {
         this.canvas.hidden = true;
         this.canvas.addEventListener('webglcontextlost', event => {
             event.preventDefault();
+            this.mesh = null;
             this.fallback();
         });
         this.canvas.addEventListener('webglcontextrestored', () => {
@@ -132,20 +70,18 @@ export class BookView {
         });
     }
 
-    mount(stage: HTMLElement, page: Spread, motion: Direction | undefined, turn: (step: Direction) => void,
+    mount(stage: HTMLElement, pages: Spread[], index: number, motion: Direction | undefined, turn: (step: Direction) => void,
         update: (single: boolean, flower: boolean) => void, startOnFlower: boolean) {
         this.observer.disconnect();
         cancelAnimationFrame(this.frame);
+        this.cancelTouches?.();
         this.stage = stage;
         this.update = update;
-        this.page = page;
+        this.pages = pages;
+        this.index = index;
         this.motion = motion;
-        this.loading = false;
+        this.loading = undefined;
         this.flower = startOnFlower;
-        this.zoom = this.targetZoom = 1;
-        this.pan = { x: 0, y: 0 };
-        this.pitch = .23;
-        this.yaw = -.055;
         stage.append(this.canvas);
         this.observer.observe(stage);
         this.bindGestures(stage, turn);
@@ -232,8 +168,9 @@ export class BookView {
             if (this.single) this.flipSide(this.flower ? -1 : 1);
             else if (!this.canvas.hidden && !stage.hasClass('is-turning')) {
                 stage.closest<HTMLElement>('.garden-logbook')?.focus({ preventScroll: true });
-                const right = e.clientX > stage.getBoundingClientRect().left + stage.clientWidth / 2;
-                this.focus(right ? .25 : -.25);
+                const box = stage.getBoundingClientRect();
+                const width = bookWidth(box.width, box.height);
+                this.focus((e.clientX - box.left - box.width / 2) / width, (e.clientY - box.top - box.height / 2) / width);
             }
         };
     }
@@ -247,7 +184,7 @@ export class BookView {
 
     resize() {
         const stage = this.stage;
-        if (!stage || !this.page || !stage.isConnected || !stage.clientWidth || !stage.clientHeight) return;
+        if (!stage || !this.pages.length || !stage.isConnected || !stage.clientWidth || !stage.clientHeight) return;
         this.single = stage.clientWidth <= 580 && window.matchMedia('(orientation: portrait)').matches;
         this.update?.(this.single, this.flower);
         if (this.single) {
@@ -263,44 +200,154 @@ export class BookView {
             this.cancelTouches?.();
             this.canvas.width = w;
             this.canvas.height = h;
-            if (this.texture) this.draw(1, 1);
+            if (this.current) this.drawTurn();
         }
         if (!this.canvas.hidden && stage.hasClass('has-mesh')) return;
         if (this.loading) return;
-        this.loading = true;
-        if (this.texture && !this.canvas.hidden) {
+        const request = this.loading = Symbol();
+        const animate = !!this.motion && !!this.current && !reduced();
+        if (this.current && !this.canvas.hidden) {
             stage.addClass('has-mesh');
-            if (this.motion && !reduced()) stage.addClass('is-turning');
+            if (animate) stage.addClass('is-turning');
+            this.drawTurn();
         }
-        void surface(this.garden, this.page).then(texture => {
-            if (this.stage !== stage) return;
-            this.loading = false;
+        // A jump can span hundreds of pages. Only prepare the destination and
+        // one real intervening spread, even if a key repeats faster than decode.
+        const first = this.current?.index ?? this.index;
+        const skip = animate && !this.turn && Math.abs(first - this.index) > 1;
+        const prepare = async (index: number): Promise<Sheet> => ({
+            index, texture: await surface(this.garden, this.pages[index], index + 1),
+        });
+        void Promise.all([
+            prepare(this.index), skip ? prepare(first + Math.sign(this.index - first)) : undefined,
+        ]).then(([target, between]) => {
+            if (this.loading !== request || this.stage !== stage) return;
             if (!this.mesh || this.single) return;
-            const previous = this.motion && this.texture;
-            const dir = this.motion ?? 1;
             this.motion = undefined;
-            this.mesh.setPages(previous ?? texture, texture);
-            this.texture = texture;
             this.canvas.hidden = false;
             stage.addClass('has-mesh');
             stage.querySelector('.logbook-note')?.setAttribute('tabindex', '-1');
-            if (!previous || reduced()) {
-                stage.removeClass('is-turning');
-                return this.draw(1, dir);
+            this.destination = target;
+            if (!animate || reduced()) return this.land(target);
+            if (!this.turn) return this.beginTurn(target, between);
+
+            // A second swipe catches the next sheet before the first settles.
+            // Further input updates the destination without resetting the curl.
+            const turn = this.turn;
+            if (!turn.next && (target.index - turn.to.index) * turn.direction > 0) {
+                turn.next = target;
+                if (!this.showSheets(turn.from, target, turn.to)) return;
             }
-            stage.addClass('is-turning');
-            this.animate(820, t => {
-                const lift = Math.sin(t * Math.PI);
-                this.pitch = .23 + lift * .21;
-                this.yaw = -.055 + dir * lift * .12;
-                this.draw(t, dir);
-                if (t === 1) stage.removeClass('is-turning');
-            });
-        }).catch(() => { if (this.stage === stage) this.fallback(); });
+            this.runTurn();
+        }).catch(() => {
+            if (this.loading === request) this.fallback();
+        }).finally(() => {
+            if (this.loading === request) this.loading = undefined;
+        });
     }
 
-    private draw(progress: number, dir: Direction) {
-        this.mesh?.draw(progress, dir, this.pitch, this.yaw, this.zoom, this.pan.x, this.pan.y);
+    private showSheets(from: Sheet, to: Sheet, between?: Sheet) {
+        try {
+            this.mesh?.setPages(from.texture, to.texture, between?.texture);
+            return true;
+        } catch {
+            // A texture upload may fail mid-turn on a memory-constrained device.
+            this.fallback();
+            return false;
+        }
+    }
+
+    private beginTurn(destination: Sheet, between?: Sheet): void {
+        const from = this.current;
+        if (!from || from.index === destination.index) return this.land(destination);
+        this.turn = {
+            from, to: between ?? destination, next: between ? destination : undefined,
+            direction: destination.index > from.index ? 1 : -1,
+            progress: 0, following: 0,
+        };
+        if (this.showSheets(from, destination, between)) this.runTurn();
+    }
+
+    private runTurn() {
+        const turn = this.turn, goal = this.destination;
+        if (!turn || !goal) return;
+        const stage = this.stage!;
+        stage.addClass('is-turning');
+        stage.toggleClass('is-fluttering', !!turn.next);
+        const dir = turn.direction;
+        const forward = (goal.index - turn.from.index) * dir > 0;
+        const follow = (goal.index - turn.to.index) * dir > 0;
+        const from = { x: this.pan.x, y: this.pan.y, zoom: this.zoom, pitch: this.pitch, yaw: this.yaw, roll: this.roll };
+        const start = performance.now();
+        let last = start;
+        const tick = (now: number) => {
+            if (this.stage !== stage || this.turn !== turn) return;
+            if (reduced()) return this.land(goal);
+            const dt = Math.max(0, Math.min(90, now - last)) / (turn.next ? 680 : 920);
+            last = now;
+            // Each leaf has a distinct angle and can retrace its path. Keep a
+            // gap between the edges when reversing a burst in mid-air.
+            if (forward || turn.following < 1 - leafDelay) turn.progress = clamp(turn.progress + (forward ? dt : -dt));
+            if (turn.next) {
+                turn.following = clamp(turn.following + (follow ? dt : -dt));
+                if (follow && turn.progress < 1) turn.following = Math.min(turn.following, clamp(turn.progress - leafDelay));
+            }
+            const a = Math.sin(Math.PI * smooth(turn.progress));
+            const b = Math.sin(Math.PI * smooth(turn.following));
+            const lift = Math.max(a, b);
+            const flutter = Math.min(a, b);
+            const out = smooth(clamp((now - start) / 280));
+            this.zoom = 1 + (from.zoom - 1) * (1 - out);
+            this.pan = { x: from.x * (1 - out), y: from.y * (1 - out) };
+            this.pitch = from.pitch + (rest.pitch + lift * .06 + flutter * .29 - from.pitch) * out;
+            this.yaw = from.yaw + (rest.yaw + dir * (lift * .05 + flutter * .15) - from.yaw) * out;
+            this.roll = from.roll + (rest.roll + dir * ((a - b) * .03 + flutter * .085) - from.roll) * out;
+            this.drawTurn();
+            if (!forward && turn.progress === 0 && turn.following === 0) return this.land(turn.from);
+            if (forward && turn.progress === 1) {
+                if (!turn.next || (!follow && turn.following === 0)) return this.land(turn.to);
+                if (turn.following === 1) return this.land(turn.next);
+                // While the keys are held, reuse the second sheet as the
+                // first, freeing the previous texture for the next arrival.
+                if ((goal.index - turn.next.index) * dir > 0) {
+                    this.current = turn.to;
+                    this.turn = { from: turn.to, to: turn.next, next: goal, direction: dir,
+                        progress: turn.following, following: 0 };
+                    if (!this.showSheets(turn.to, goal, turn.next)) return;
+                    return this.runTurn();
+                }
+            }
+            this.frame = window.requestAnimationFrame(tick);
+        };
+        tick(start);
+    }
+
+    private drawTurn() {
+        const t = this.turn;
+        if (!t) return this.draw(1, 1);
+        this.draw(smooth(t.progress), t.direction, t.next ? smooth(t.following) : undefined);
+    }
+
+    private land(sheet: Sheet): void {
+        const goal = this.destination;
+        this.current = sheet;
+        this.turn = undefined;
+        if (goal && goal.index !== sheet.index && !reduced()) return this.beginTurn(goal);
+        this.resetCamera();
+        this.stage?.removeClass('is-turning', 'is-fluttering', 'is-zoomed');
+        if (this.showSheets(sheet, sheet)) this.draw(1, 1);
+    }
+
+    private draw(progress: number, dir: Direction, following?: number) {
+        this.mesh?.draw(progress, dir, this.pitch, this.yaw, this.zoom, this.pan.x, this.pan.y, following, this.roll);
+    }
+
+    private resetCamera() {
+        this.pan = { x: 0, y: 0 };
+        this.zoom = this.targetZoom = 1;
+        this.pitch = rest.pitch;
+        this.yaw = rest.yaw;
+        this.roll = rest.roll;
     }
 
     private animate(ms: number, draw: (t: number) => void) {
@@ -315,12 +362,16 @@ export class BookView {
         else tick(begin);
     }
 
-    private focus(side: number) {
+    private focus(x: number, y: number) {
         const stage = this.stage!;
         if (stage.hasClass('is-zoomed')) return this.moveTo(1);
         const heightRatio = Math.max(1, stage.clientHeight * 126 / (67 * stage.clientWidth));
-        const zoom = Math.min(1.7, (side < 0 ? 1.23 : 1.36) * heightRatio);
-        this.moveTo(zoom, side, 0, .07, side * .24);
+        if (x < 0) return this.moveTo(Math.min(1.9, 1.48 * heightRatio), -.228, -.035, .04, -.04);
+        // Frame the part tapped, with enough stem below a blossom to keep its
+        // shape legible. The native specimen is centred on the right page.
+        const upper = y < -.065;
+        const zoom = Math.min(3.35, (upper ? 2.96 : 2.34) * heightRatio);
+        this.moveTo(zoom, .23 + limit(x - .23, .105) * .68, Math.max(-.16, Math.min(.09, y)), .02, .01);
     }
 
     adjustZoom(step: Direction | 0) {
@@ -334,14 +385,14 @@ export class BookView {
         this.targetZoom = zoom;
         const pan = constrain(zoom, x, y);
         const from = { pan: this.pan, zoom: this.zoom, pitch: this.pitch, yaw: this.yaw };
-        this.animate(300, t => {
+        this.animate(zoom > 2 || from.zoom > 2 ? 570 : 330, t => {
             this.zoom = from.zoom + (zoom - from.zoom) * t;
             this.pan = {
                 x: from.pan.x + (pan.x - from.pan.x) * t,
                 y: from.pan.y + (pan.y - from.pan.y) * t,
             };
-            this.pitch = from.pitch + ((zoom === 1 ? .23 : pitch) - from.pitch) * t;
-            this.yaw = from.yaw + ((zoom === 1 ? -.055 : yaw) - from.yaw) * t;
+            this.pitch = from.pitch + ((zoom === 1 ? rest.pitch : pitch) - from.pitch) * t;
+            this.yaw = from.yaw + ((zoom === 1 ? rest.yaw : yaw) - from.yaw) * t;
             this.draw(1, 1);
         });
     }
@@ -349,15 +400,12 @@ export class BookView {
     private fallback() {
         cancelAnimationFrame(this.frame);
         this.cancelTouches?.();
-        this.stage?.removeClass('has-mesh', 'is-turning', 'is-zoomed');
+        this.stage?.removeClass('has-mesh', 'is-turning', 'is-fluttering', 'is-zoomed');
         this.stage?.querySelector('.logbook-note')?.setAttribute('tabindex', '0');
         this.canvas.hidden = true;
-        this.loading = false;
-        this.texture = undefined;
-        this.pan = { x: 0, y: 0 };
-        this.zoom = this.targetZoom = 1;
-        this.pitch = .23;
-        this.yaw = -.055;
+        this.loading = undefined;
+        this.current = this.turn = this.destination = undefined;
+        this.resetCamera();
     }
 
     dispose() {
@@ -367,7 +415,7 @@ export class BookView {
         this.mesh?.dispose();
         this.mesh = null;
         this.stage = undefined;
-        this.page = undefined;
+        this.pages = [];
         this.update = undefined;
         this.canvas.remove();
     }

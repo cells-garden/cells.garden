@@ -13,27 +13,33 @@ const shots = process.env.SCREENSHOTS;
 const useWebKit = process.env.TEST_WEBKIT === '1';
 if (shots) mkdirSync(shots, { recursive: true });
 
-async function seed(page) {
+const pages = [
+    { name: 'Picture book', date: '2026-10-25', note: 'Pip the crow has red boots.', flower: 'Our picture book' },
+    { name: 'Winter garden', date: '2026-03-10', note: 'The first flower opened.', flower: 'First snowdrop' },
+    { name: 'Orchard', date: '2025-09-11', note: 'We shared the last apple.', flower: 'Apple harvest' },
+    { name: 'Birdsong', date: '2025-04-04', note: 'I heard the blackbird at dawn.', flower: 'Dawn chorus' },
+];
+
+async function seed(page, count = 2) {
     await page.waitForFunction(() => window.garden?.view);
-    await page.evaluate(async core => {
+    await page.evaluate(async ({ core, records }) => {
         const app = window.garden;
         if (app.account) throw new Error('Tests require an anonymous garden');
         const { pressing } = await import(core + 'logbook-data.ts');
         const { writePrivate } = await import(core + 'private-garden.ts');
-        const projects = ['Picture book', 'Winter garden'].map((seed, order) => ({
+        const projects = records.map(({ name: seed, flower }, order) => ({
             id: 'plant-' + order, name: seed, seed, order, plantType: 'plant_' + (order + 1), standby: false, hue: 0,
             roots: [], stem: [], minerals: [{ id: 'task-' + order, content: 'Draw a bird', isComplete: false }],
-            flowers: [{ id: 'flower-' + order, content: order ? 'First snowdrop' : 'Our picture book', isComplete: true }],
+            flowers: [{ id: 'flower-' + order, content: flower, isComplete: true }],
         }));
         await app.replaceGarden({ ...app.toGarden(), projects });
         const entries = app.gardenData.map((project, index) => ({
-            id: 'entry-' + index, date: index ? '2026-03-10' : '2026-10-25',
-            note: index ? 'The first flower opened.' : 'Pip the crow has red boots.',
+            id: 'entry-' + index, date: records[index].date, note: records[index].note,
             cutting: pressing(app.assetManager, project, project.flowers[0]),
         }));
         if (!writePrivate(app, 'logbook', entries)) throw new Error('Could not seed the private logbook');
         app.refreshLogbook();
-    }, core);
+    }, { core, records: pages.slice(0, count) });
 }
 
 // Inspect composited pixels since WebGL can discard its drawing buffer after presentation.
@@ -41,7 +47,7 @@ async function sample(page, mesh, name) {
     const box = await mesh.boundingBox();
     assert.ok(box?.width > 100 && box.height > 100, 'The collection needs a visible canvas');
     const png = await page.screenshot({ scale: 'css', ...(shots ? { path: join(shots, name + '.png') } : {}) });
-    const colors = await page.evaluate(async ({ box, png }) => {
+    const pixels = await page.evaluate(async ({ box, png }) => {
         const image = new Image();
         image.src = 'data:image/png;base64,' + png;
         await image.decode();
@@ -51,9 +57,10 @@ async function sample(page, mesh, name) {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(image, box.x, box.y, box.width, box.height, 0, 0, 80, 48);
         const pixels = ctx.getImageData(0, 0, 80, 48).data;
-        return new Set(new Uint32Array(pixels.buffer)).size;
+        return Array.from(new Uint32Array(pixels.buffer));
     }, { box, png: png.toString('base64') });
-    assert.ok(colors > 12, name + ' rendered a blank book');
+    assert.ok(new Set(pixels).size > 12, name + ' rendered a blank book');
+    return pixels;
 }
 
 async function swipe(page, mesh) {
@@ -72,19 +79,22 @@ async function swipe(page, mesh) {
     }
 }
 
-// Chromium can deliver real multi-touch. WebKit's driver only supports a
-// single tap, so replay the matching pointer stream, including cancellation.
-async function pinch(page, mesh, cancel) {
-    const box = await mesh.boundingBox();
-    const session = useWebKit ? null : await page.context().newCDPSession(page);
-    const camera = async () => mesh.evaluate(async canvas => {
+async function camera(mesh) {
+    return mesh.evaluate(async canvas => {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const gl = canvas.getContext('webgl');
         const program = gl.getParameter(gl.CURRENT_PROGRAM);
         const read = name => gl.getUniform(program, gl.getUniformLocation(program, name));
         return { width: canvas.clientWidth * read('scale')[0], pan: [...read('pan')] };
     });
-    const initial = await camera();
+}
+
+// Chromium can deliver real multi-touch. WebKit's driver only supports a
+// single tap, so replay the matching pointer stream, including cancellation.
+async function pinch(page, mesh, cancel) {
+    const box = await mesh.boundingBox();
+    const session = useWebKit ? null : await page.context().newCDPSession(page);
+    const initial = await camera(mesh);
     const point = (id, t) => ({
         id, x: box.x + box.width * .5 + initial.width * (.12 + t * .045 + id * .095 * (1 + t)),
         y: box.y + box.height * .5 + initial.width * (.04 - t * .07),
@@ -112,7 +122,7 @@ async function pinch(page, mesh, cancel) {
         }
         // A compatibility click following multi-touch must not reset the view.
         await mesh.dispatchEvent('click');
-        const end = await camera();
+        const end = await camera(mesh);
         assert.ok(Math.abs(end.width / initial.width - 2) < .05, 'pinch doubles book size');
         assert.ok(Math.abs(end.pan[0] + .165 / 2 - .12) < .01, 'horizontal pinch anchor');
         assert.ok(Math.abs(end.pan[1] - .03 / 2 - .04) < .01, 'vertical pinch anchor');
@@ -179,8 +189,7 @@ async function check(browser, base, device, width, height) {
         await mesh.waitFor();
         await turn.waitFor({ state: 'detached' });
     };
-    const first = 'Pip the crow has red boots.';
-    const second = 'The first flower opened.';
+    const [first, second] = pages.map(p => p.note);
 
     await closed('starting in portrait');
     // WebKit changes the emulated physical screen when the aspect ratio flips.
@@ -304,6 +313,139 @@ async function check(browser, base, device, width, height) {
     console.log(device + ' collection checks passed.');
 }
 
+// Compare the rendered pages too. An old texture can linger even if the
+// accessible note and counter have already reached the right entry.
+function distance(a, b) {
+    return a.reduce((n, pixel, i) => n + Number([0, 8, 16].some(shift =>
+        Math.abs((pixel >> shift & 255) - (b[i] >> shift & 255)) > 20)), 0);
+}
+
+async function checkPages(browser, base, flat) {
+    const page = await browser.newPage({
+        viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true, userAgent: mac,
+        reducedMotion: 'no-preference', serviceWorkers: 'block',
+    });
+    page.setDefaultTimeout(12000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
+    if (flat) await page.addInitScript(() => {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+            if (this.classList.contains('logbook-mesh') && type.includes('webgl')) return null;
+            return getContext.call(this, type, ...args);
+        };
+    });
+    await page.goto(new URL('/garden/local', base).href);
+    await seed(page, pages.length);
+    const reader = page.locator('.garden-logbook.is-reading');
+    const mesh = reader.locator('canvas.logbook-mesh');
+    const motion = reader.locator('.logbook-stage:is(.is-turning, .is-fluttering)');
+    const flutter = reader.locator('.logbook-stage.is-turning.is-fluttering');
+    const show = async index => {
+        await reader.locator('.logbook-note').filter({ hasText: pages[index].note }).waitFor({ state: 'attached' });
+        await motion.waitFor({ state: 'detached' });
+        assert.equal(await reader.locator('.logbook-turns [aria-live]').textContent(), (index + 1) + ' / ' + pages.length);
+        assert.equal(await reader.locator('.logbook-left h3').textContent(), pages[index].name);
+        assert.equal(await reader.locator('time').getAttribute('datetime'), pages[index].date);
+    };
+    const fast = async (key, immediate = false, capture) => {
+        for (let i = 0; i < pages.length - 1; i++) {
+            await page.keyboard.press(key);
+            if (immediate) assert.equal(await motion.count(), 0, 'flat and reduced-motion readers turn immediately');
+            else if (!i) await reader.locator('.logbook-stage.is-turning').waitFor();
+        }
+        if (immediate) return;
+        await flutter.waitFor();
+        // Catch both moving leaves in the same frame even with software WebGL.
+        await page.waitForFunction(hold => {
+            const canvas = document.querySelector('.logbook-stage.is-turning.is-fluttering .logbook-mesh');
+            if (!canvas) return false;
+            const gl = canvas.getContext('webgl');
+            const program = gl.getParameter(gl.CURRENT_PROGRAM);
+            const [leading, trailing] = gl.getUniform(program, gl.getUniformLocation(program, 'turns'));
+            if (!(trailing > .09 && leading < .91 && leading > trailing)) return false;
+            if (hold) {
+                // Pause after the next painted frame. Screenshot readback can
+                // otherwise outlast the entire animation in software rendering.
+                const request = window.requestAnimationFrame;
+                const queued = [];
+                window.requestAnimationFrame = callback => queued.push(callback);
+                window.resumeFlutter = () => {
+                    window.requestAnimationFrame = request;
+                    delete window.resumeFlutter;
+                    for (const callback of queued) window.requestAnimationFrame(callback);
+                };
+            }
+            return true;
+        }, !!capture);
+        if (capture) {
+            try { return await sample(page, mesh, capture); }
+            finally { await page.evaluate(() => window.resumeFlutter()); }
+        }
+    };
+    await page.locator('.auth-pill, .garden-files-button').first().click();
+    await page.locator('.garden-context-menu .garden-menu-label').getByText('Logbook', { exact: true }).click();
+    await show(0);
+    if (!flat) {
+        await mesh.waitFor();
+        const first = await sample(page, mesh, 'flutter-start');
+        const middle = await fast('ArrowRight', false, 'flutter-forward');
+        await show(3);
+        const last = await sample(page, mesh, 'flutter-last');
+        const apart = distance(first, last);
+        assert.ok(apart > 25, 'the first and fourth spreads render distinct notes and flowers');
+        assert.ok(distance(first, middle) > 25 && distance(last, middle) > 25, 'turn shows moving pages');
+        await fast('ArrowLeft', false, shots && 'flutter-back');
+        await show(0);
+        const returned = await sample(page, mesh, 'flutter-return');
+        assert.ok(distance(returned, first) < apart / 3, 'rapid reverse returns to the first texture');
+
+        // Reverse before the last leaf settles. Late texture loads cannot take over.
+        await fast('ArrowRight');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ArrowLeft');
+        await show(1);
+        await page.keyboard.press('End');
+        await show(3);
+        const direct = await sample(page, mesh, 'flutter-end');
+        assert.ok(distance(direct, last) < apart / 3, 'End and rapid forward land on the same spread');
+        await page.keyboard.press('Home');
+        await show(0);
+
+        // Tap the blossom, measured in book coordinates rather than screen fractions.
+        const initial = await camera(mesh);
+        const box = await mesh.boundingBox();
+        await page.touchscreen.tap(box.x + box.width / 2 + initial.width * .24, box.y + box.height / 2 - initial.width * .16);
+        await reader.locator('.logbook-stage.is-zoomed').waitFor();
+        await page.waitForFunction(width => {
+            const canvas = document.querySelector('canvas.logbook-mesh');
+            const gl = canvas.getContext('webgl');
+            const program = gl.getParameter(gl.CURRENT_PROGRAM);
+            return canvas.clientWidth * gl.getUniform(program, gl.getUniformLocation(program, 'scale'))[0] >= width * 2.8;
+        }, initial.width);
+        const focused = await camera(mesh);
+        assert.ok(focused.pan[0] > .1 && focused.pan[1] < 0, 'zoom centers the upper right blossom');
+        await sample(page, mesh, 'flower-zoom');
+        await page.keyboard.press('0');
+        await reader.locator('.logbook-stage.is-zoomed').waitFor({ state: 'detached' });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+    } else {
+        assert.equal(await mesh.isVisible(), false);
+        await sample(page, reader.locator('.logbook-viewport'), 'flutter-flat');
+    }
+    await fast('ArrowRight', true);
+    await show(3);
+    await fast('ArrowLeft', true);
+    await show(0);
+    assert.equal(await mesh.isVisible(), !flat);
+    assert.equal(await reader.locator('.is-turning, .is-fluttering, .is-zoomed').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.garden.logbookEntries().map(entry => entry.note)), pages.map(p => p.note));
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log(flat ? 'Flat collection passed.' : 'Rapid page turns, blossom zoom and reduced motion passed.');
+}
+
 const server = await createServer({ server: { host: '127.0.0.1', port: 5197, strictPort: true, hmr: false } });
 let browser;
 try {
@@ -313,6 +455,8 @@ try {
     await check(browser, base, 'iphone', 390, 844);
     await check(browser, base, 'ipad', 820, 1180);
     await check(browser, base, 'desktop', 820, 1180);
+    await checkPages(browser, base, false);
+    await checkPages(browser, base, true);
 } finally {
     await browser?.close();
     await server.close();

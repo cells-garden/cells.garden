@@ -229,7 +229,12 @@ class Logbook extends PrivateModal {
             const { left, stage, viewport, showFlower } = this.spread(page.cutting, true);
             left.createDiv({ cls: 'logbook-note', text: page.note, attr: { tabindex: '0', 'aria-label': 'Memory' } });
             const date = new Date(page.date + 'T12:00:00').toLocaleDateString('en-GB', { dateStyle: 'medium' });
-            left.createEl('footer').createEl('time', { text: date, attr: { datetime: page.date } });
+            left.prepend(createEl('time', { text: date, attr: { datetime: page.date } }));
+            const footer = left.createEl('footer');
+            const mark = drawCutting(footer, this.garden, page.cutting);
+            mark.className = 'logbook-mark';
+            mark.setAttribute('aria-hidden', 'true');
+            footer.createSpan({ text: String(index + 1).padStart(2, '0') });
             const turns = nav.createDiv('logbook-row logbook-turns');
             const turn = (step: 1 | -1) => {
                 if (more.parentElement?.hasAttribute('open')) {
@@ -299,7 +304,7 @@ class Logbook extends PrivateModal {
             });
             el.append(nav);
             this.view ??= new BookView(this.garden);
-            this.view.mount(stage, page, direction, turn, (single, flower) => {
+            this.view.mount(stage, pages, index, direction, turn, (single, flower) => {
                 showFlower(single && flower);
                 const count = pages.length * (single ? 2 : 1);
                 const position = single ? index * 2 + Number(flower) : index;

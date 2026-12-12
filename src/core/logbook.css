@@ -294,7 +294,7 @@
 }
 .logbook-right .logbook-specimen { align-self: stretch; margin-bottom: 8px; }
 .logbook-specimen { position: relative; container: specimen / size; }
-.logbook-specimen img {
+.logbook-specimen img, .logbook-mark img {
     --part-scale: 2;
     position: absolute;
     left: 50%;
@@ -306,6 +306,42 @@
     transform-origin: 50% 100%;
     transform: translateX(-50%) scale(calc(var(--part-side) * var(--part-scale)), var(--part-scale));
 }
+/* The same seven lines as the 3D spread, including single-page portrait. */
+.garden-logbook.is-reading .logbook-left {
+    grid-template-rows: 1fr 1fr minmax(0, 4fr) 1fr;
+    font-size: 2.73cqw;
+}
+.is-reading .logbook-left time {
+    font-size: .73em;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+.is-reading .logbook-left footer {
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    font-size: .75em;
+}
+.is-reading .logbook-mark {
+    position: relative;
+    width: 5cqw;
+    height: 5cqw;
+    display: block;
+}
+.is-reading .logbook-mark img { --part-scale: .55; }
+@container logbook (min-width: 520px) {
+    .is-reading .logbook-mark img { --part-scale: .85; }
+}
+.is-reading .logbook-right {
+    grid-template-rows: 1fr;
+    margin: 12% 19% 23% 10%;
+}
+.is-reading .logbook-right figcaption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
 @container specimen (min-width: 150px) and (min-height: 162px) {
     .logbook-specimen img { --part-scale: 3; }
 }
@@ -314,6 +350,18 @@
 }
 @container specimen (min-width: 240px) and (min-height: 250px) {
     .logbook-specimen img { --part-scale: 5; }
+}
+@container specimen (min-width: 252px) and (min-height: 264px) {
+    .is-reading .logbook-specimen img { --part-scale: 6; }
+}
+@container specimen (min-width: 294px) and (min-height: 308px) {
+    .is-reading .logbook-specimen img { --part-scale: 7; }
+}
+@container specimen (min-width: 336px) and (min-height: 352px) {
+    .is-reading .logbook-specimen img { --part-scale: 8; }
+}
+@container specimen (min-width: 378px) and (min-height: 396px) {
+    .is-reading .logbook-specimen img { --part-scale: 9; }
 }
 .garden-logbook .logbook-result { text-align: center; margin-top: 8px; max-height: 4.5em; }
 .logbook-harvest {

@@ -14,7 +14,8 @@ export function boardRequest(text: string) {
     if (/^(?:help|what can you do|what can i ask you)$/i.test(prompt)) return { kind: 'help' } as const;
     const go = /^(?:fly to|go to|take me to|open|switch to|show me project) (?:the )?(?:project )?(.+)$/i.exec(prompt);
     if (go) return { kind: 'visit', title: go[1].trim() } as const;
-    const plant = /^(?:(?:create|add|plant|make|start) (?:me )?(?:(?:a|one) )?(?:new )?|new )(?:project|seed|plant)\b(.*)$/i.exec(prompt);
+    if (/^(?:lag|make|create|plant) (?:a|en|ei|ein) (?:new |ny )?plant(?:e)?$/i.test(prompt)) return { kind: 'new' } as const;
+    const plant = /^(?:(?:create|add|plant|make|start|build|grow) (?:me )?(?:(?:a|an|one) )?(?:new |example |sample )?|new )(?:project|seed|plant)\b(.*)$/i.exec(prompt);
     if (plant) {
         const rest = plant[1].trim();
         if (!rest) return { kind: 'new' } as const;

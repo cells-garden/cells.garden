@@ -12,7 +12,7 @@ import { isIos } from '../core/notify-core';
 import { parseRoute } from '../core/routes';
 import { localNavigation, missingPage, profilePage, tutorialPage } from './pages';
 import { hadGardenBefore, showChangelog } from './changelog';
-import { openAppearance, startAppearance } from './appearance';
+import { appearanceAction, openAppearance, startAppearance } from './appearance';
 import { EXTRAS } from '../core/extras';
 import { openTour, tourPending } from './tour';
 
@@ -123,7 +123,7 @@ if (route) {
         }
         let client: SupabaseClient | null = null;
         void bootGarden(host, {
-            routes: true, openAppearance,
+            routes: true, openAppearance, appearanceAction,
             onClient: value => { client = value; },
             openTour: EXTRAS ? app => openTour(app, client) : undefined,
         }).then((app) => {

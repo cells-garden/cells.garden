@@ -116,8 +116,8 @@ test('a question returns the reply and keeps the two sets of credentials separat
     const payload = JSON.parse(generation.body);
     assert.equal(payload.model, config.model);
     assert.equal(payload.store, false);
-    assert.equal(payload.max_output_tokens, 2048);
-    assert.deepEqual(payload.reasoning, { effort: 'low' });
+    assert.equal(payload.max_output_tokens, 4096);
+    assert.deepEqual(payload.reasoning, { effort: 'medium' });
     assert.equal(payload.text.format.type, 'json_schema');
     assert.equal(payload.text.format.strict, true);
     assert.equal(payload.text.format.schema.additionalProperties, false);
@@ -332,13 +332,45 @@ test('attachments accompany only the current question and are never used as URLs
     ]);
     assert.ok(!calls[0].body);
     const text = attachments[2];
-    for (const invalid of [[], null, Array(4).fill(text), [{ ...text, name: 'file.exe' }],
+    for (const invalid of [[], null, Array(7).fill(text), [{ ...text, name: 'file.exe' }],
         [{ ...text, url: 'https://example.test' }], [{ ...text, name: '../file.txt' }],
         [{ ...text, data: 'https://example.test' }], [{ ...text, name: 'bad.pdf' }],
         [{ ...text, name: 'bad.png' }], [{ ...text, data: 'AAAA' }]]) {
         await checkFailure(await service(request({ ...question, attachments: invalid })), [415]);
     }
     assert.equal(calls.length, 2);
+});
+
+test('slides, spreadsheets, documents and source files are typed by their contents and extension', async () => {
+    const { service, calls } = fixture();
+    const file = (name, raw) => ({ name, data: Buffer.from(raw).toString('base64') });
+    const attachments = [
+        file('review.pptx', 'PK\x03\x04ppt/presentation.xml'), file('report.XLSX', 'PK\x03\x04xl/workbook.xml'),
+        file('draft.docx', 'PK\x03\x04word/document.xml'), file('letter.rtf', '{\\rtf1 Example}'),
+        file('outline.json', '{"title":"Pond"}'), file('app.ts', 'export const size = 3'),
+    ];
+    assert.equal((await service(request({ ...question, attachments }))).status, 200);
+    const parts = JSON.parse(calls.at(-1).body).input.at(-1).content;
+    assert.match(parts[0].file_data, /presentationml/);
+    assert.match(parts[1].file_data, /spreadsheetml/);
+    assert.match(parts[2].file_data, /wordprocessingml/);
+    assert.match(parts[3].file_data, /application\/rtf/);
+    assert.equal(parts[4].filename, 'outline.json.txt');
+    assert.equal(parts[5].filename, 'app.ts.txt');
+    for (const name of ['deck.pptx', 'sums.xls', 'note.rtf', 'file.json', 'data.odt']) {
+        await checkFailure(await service(request({ ...question, attachments: [file(name, 'PK\x03\x04\0word/document.xml')] })), [415]);
+    }
+    assert.equal(calls.length, 2);
+});
+
+test('button replies are short and distinct, and approved controls require no project data', async () => {
+    let output = { reply, actions: [], choices: ['Show deadlines', ' Show deadlines ', 'bad\nchoice', 'x'.repeat(61), 'List tasks', 'Third'] };
+    const { service } = fixture({ generate: () => candidate([], output) });
+    const first = await service(request());
+    assert.deepEqual((await first.json()).choices, ['Show deadlines', 'List tasks']);
+    const change = action('set_sky', 0, 'sunset');
+    output = { reply, actions: [change, action('create_garden', 1, 'North'), action('set_theme', 0, 'bad\nvalue')], choices: ['List tasks'] };
+    assert.deepEqual(await (await service(request())).json(), { reply, actions: [change] });
 });
 
 test('reject other methods, oversized declared lengths and oversized bodies before authentication', async () => {

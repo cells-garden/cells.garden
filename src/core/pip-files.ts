@@ -1,19 +1,23 @@
+import formats from './pip-formats.json' with { type: 'json' };
+
 export type PipFile = { name: string; data: string };
 
-export const acceptFiles = '.pdf,.docx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp';
+const extensions = Object.values(formats).flat();
+export const acceptFiles = extensions.map(ext => '.' + ext).join(',');
 const maxBytes = 3 * 1024 * 1024;
-const image = (file: File) => /\.(?:jpe?g|png|webp)$/i.test(file.name);
+const extension = (file: File) => /\.([a-z]+)$/i.exec(file.name)?.[1].toLowerCase() ?? '';
 const tooLarge = 'Choose smaller files. The limit is 3 MB per message.';
 
 export function checkFiles(files: File[]) {
-    if (files.length > 3) return 'Attach up to three files at a time.';
+    if (files.length > 6) return 'Attach up to six files at a time.';
     let bytes = 0;
     for (const file of files) {
         if (!file.size) return 'That file is empty.';
-        if (!acceptFiles.split(',').some(ext => file.name.toLowerCase().endsWith(ext))) {
-            return 'Choose a PDF, DOCX, TXT, Markdown, CSV, PNG, JPEG or WebP file.';
+        const ext = extension(file);
+        if (!extensions.includes(ext)) {
+            return 'Choose a PDF, document, spreadsheet, slides, text, code or image file.';
         }
-        if (image(file)) {
+        if (formats.images.includes(ext) || formats.convert.includes(ext)) {
             if (file.size > 16 * 1024 * 1024) return 'Choose a photo under 16 MB.';
         } else bytes += file.size;
     }
@@ -45,8 +49,9 @@ export async function prepareFiles(files: File[], signal: AbortSignal) {
     const attachments: PipFile[] = [];
     for (const file of files) {
         signal.throwIfAborted();
-        const data = image(file) && file.size > 900_000
-            ? await resize(file).catch(() => { throw new Error('Could not read the photo. Try another image.'); }) : file;
+        const ext = extension(file);
+        const data = formats.convert.includes(ext) || (formats.images.includes(ext) && file.size > 900_000)
+            ? await resize(file).catch(() => { throw new Error('This browser could not open the photo. Try JPEG or PNG.'); }) : file;
         bytes += data.size;
         if (bytes > maxBytes) throw new Error(tooLarge);
         const name = (data === file ? file.name : file.name.replace(/\.\w+$/, '.jpg'))

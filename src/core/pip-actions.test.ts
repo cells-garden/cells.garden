@@ -65,6 +65,29 @@ function setup() {
     return { state, project, plan, other };
 }
 
+test('a task list uses one flight and one save, with all titles checked before any are added', async () => {
+    const { state, project } = setup();
+    const add = (text: string) => action('add_task', 0, text);
+    const batch = (entries: PipAction[]) => pipPlan(state as unknown as GardenApp, project, entries, 'local', true);
+    const entries = [add('Plan'), add('Print')];
+    assert.deepEqual(batch([add('Plan'), add('PLAN')]), []);
+    assert.deepEqual(batch([add('Plan'), add('Cover')]), []);
+    assert.deepEqual(batch([add('Plan'), add('two\nlines')]), []);
+    const [stale] = batch(entries);
+    project.minerals.push(cell('Print'));
+    await assert.rejects(stale.apply());
+    assert.equal(state.saves, 0);
+    assert.equal(project.minerals.some(item => item.content === 'Plan'), false);
+    project.minerals.pop();
+    const plan = batch(entries);
+    assert.equal(plan.length, 1);
+    assert.deepEqual(plan[0].items, ['Plan', 'Print']);
+    await plan[0].apply();
+    await assert.rejects(plan[0].apply());
+    assert.deepEqual(project.minerals.slice(0, 2).map(item => item.content), ['Plan', 'Print']);
+    assert.equal(state.saves, 1);
+});
+
 test('deadlines need a local request and confirmation with the original date still intact', async () => {
     const { state, project, plan } = setup();
     const request = action('set_due', 1, '2027-02-06');

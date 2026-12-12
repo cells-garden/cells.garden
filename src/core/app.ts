@@ -13,6 +13,7 @@ import { closePrivate, expectPrivateUser, privateKey, readPrivate, writePrivate 
 import { decisionsFrom, visiblePlants, type Decision } from './review-state';
 import { linkFlowers, pressedFlowers, recordsFrom } from './logbook-data';
 import type { AskPip } from './pip-request';
+import type { PipTools } from './pip-controls';
 import { upgradeLegacyTutorial } from './tutorial';
 
 export type SyncState = 'local' | 'syncing' | 'synced' | 'error';
@@ -91,6 +92,7 @@ export class GardenApp {
     account: Account | null = null;
     /** Only the signed-in dev web shell provides an online connection. */
     askPip?: AskPip;
+    pipTools?: PipTools;
     requirePlantSignIn?: () => boolean;
     signInForPip?: () => void;
 

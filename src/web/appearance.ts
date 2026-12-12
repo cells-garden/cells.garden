@@ -113,6 +113,35 @@ export function openAppearance() {
     editor.open();
 }
 
+export function appearanceAction(value: string) {
+    const state = read();
+    const before = JSON.stringify(state);
+    const name = value.trim().toLowerCase();
+    let label: string;
+    if (name === 'light' || name === 'dark' || name === 'system') {
+        state.scheme = name;
+        label = 'Use ' + name + ' mode';
+    } else if (/^#[\da-f]{6}$/.test(name)) {
+        state.accent = name;
+        label = 'Set accent to ' + name;
+    } else {
+        const themes = [{ id: 'default', name: 'Default' }, { id: 'christmas', name: 'Christmas' }, ...state.themes];
+        const matches = themes.filter(t => t.name.toLowerCase() === name);
+        if (matches.length !== 1) return;
+        state.theme = matches[0].id;
+        label = 'Use ' + matches[0].name + ' theme';
+    }
+    return {
+        label,
+        apply() {
+            if (editor || JSON.stringify(read()) !== before) throw new Error('Appearance changed. Try again.');
+            if (!local.set(KEY, JSON.stringify(state))) throw new Error('Could not save on this device.');
+            apply(state);
+            return 'Appearance updated.';
+        },
+    };
+}
+
 class AppearanceModal extends Modal {
     private draft = read();
     private status!: HTMLElement;

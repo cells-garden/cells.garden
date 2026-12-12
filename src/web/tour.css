@@ -195,6 +195,7 @@ body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
 .tour-close { padding: 0 18px; }
 @media (max-height: 665px) {
     .tour-panel { padding-bottom: env(safe-area-inset-bottom); }
+    .tour-stage::before { --pixel: clamp(.75px, (100dvh - 409px) / 159, 1.36px); }
     .tour-stage { height: max(144px, 100dvh - 332px); margin-bottom: 40px; }
     .tour-brand { top: max(6%, env(safe-area-inset-top)); }
     .tour-copy p { margin-top: 6px; font-size: 15px; }

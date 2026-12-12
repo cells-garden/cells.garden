@@ -8,7 +8,7 @@ export type PipTurn = { role: 'user' | 'model'; text: string };
 export type AskPip = (
     input: { messages: PipTurn[]; attachments?: PipFile[]; projectCount?: number; project?: ReturnType<typeof pipContext> },
     signal: AbortSignal,
-) => Promise<{ reply: string; actions: PipAction[]; projects?: ProjectIdea[] }>;
+) => Promise<{ reply: string; actions: PipAction[]; projects?: ProjectIdea[]; choices?: string[] }>;
 
 const messages: Record<number, string> = {
     400: 'Shorten your message and try again.',
@@ -42,6 +42,12 @@ export function pipRequest(client: SupabaseClient, userId: string, search?: (tex
             throw new Error('Pip could not reply. Try again.');
         }
         // pipPlan validates each suggestion against the selected project before rendering it.
-        return { reply: value.reply, ...(input.projectCount && 'projects' in value ? { projects: value.projects as ProjectIdea[] } : {}), actions: value.actions.slice(0, 4) as PipAction[] };
+        const choices = 'choices' in value && Array.isArray(value.choices)
+            ? value.choices.filter((s): s is string => typeof s === 'string' && !!s.trim() && s.length <= 60 &&
+                !/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(s)).slice(0, 2) : [];
+        return {
+            reply: value.reply, actions: value.actions.slice(0, 4) as PipAction[], choices,
+            ...(input.projectCount && 'projects' in value ? { projects: value.projects as ProjectIdea[] } : {}),
+        };
     };
 }

@@ -4348,7 +4348,7 @@ export class GardenView extends View {
 
     /** The palette and the direct keys share the same target and actions.
      * Resolve IDs again on activation in case the board synced while searching. */
-    private gardenActions(): QuickAction[] {
+    gardenActions(): QuickAction[] {
         const app = this.app;
         const current = this.shortcutProject();
         const target = this.boardHidden() ? (this._peekPinned ? this._peek?.itemId : undefined)
@@ -4848,6 +4848,14 @@ export class GardenView extends View {
 // --- Divider ratio saves after edit ---
 private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
+
+    openPlantMenu(project: ProjectData) {
+        const anchor = this.kanbanCell(project.id, project.id)?.getBoundingClientRect();
+        this.showSeedContextMenu(new MouseEvent('contextmenu', {
+            clientX: anchor?.width ? anchor.left + anchor.width / 2 : window.innerWidth / 2,
+            clientY: anchor?.height ? anchor.bottom : window.innerHeight / 2,
+        }), project);
+    }
 
     /**
      * A plant's menu, from its dots or a right-click or hold on its seed. Plant

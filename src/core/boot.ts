@@ -130,6 +130,7 @@ export interface BootOptions extends AuthOptions {
     routes?: boolean;
     /** Web appearance is device-local. Embedded gardens inherit their host's theme. */
     openAppearance?: () => void;
+    appearanceAction?: (value: string) => { label: string; apply: () => string } | undefined;
     openTour?: (app: GardenApp) => void;
     /** A desktop host can close its view independently of the rest of the window. */
     embedded?: {
@@ -540,7 +541,12 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         if (offline && app.store === offline && reconnect) void syncNow();
     }, { signal: embedded.signal });
 
-    pill.setMenu(async (): Promise<MenuItem[]> => {
+    const newGarden = async (uid: string, name: string) => {
+        if (uid !== currentUser || uid !== app.account?.userId) throw new Error('Sign in to create a garden.');
+        const space = await createSpace(supabase, uid, name);
+        if (uid === currentUser) await openGarden(uid, space);
+    };
+    const accountMenu = async (): Promise<MenuItem[]> => {
         const uid = currentUser;
         const itemCount = shownItems(app.settings).length;
         const itemsMenu = EXTRAS && offeredItems().length > 0 ? [{
@@ -702,7 +708,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 label: 'New garden space',
                 onClick: () => new NewSpaceModal(async (name) => {
                     try {
-                        await openGarden(uid, await createSpace(supabase, uid, name));
+                        await newGarden(uid, name);
                     } catch (e) {
                         notify(host, `Could not make the space: ${(e as Error).message}`);
                     }
@@ -748,7 +754,15 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 routes ? (id) => location.assign(userPath(id)) : undefined).open(),
         });
         return [...switcher, ...common];
-    });
+    };
+    pill.setMenu(accountMenu);
+    if (EXTRAS && routes) app.pipTools = {
+        menu: accountMenu,
+        newGarden,
+        gardenName: () => shared?.name ?? (currentUser && pill.el.querySelector('.auth-pill-label')?.textContent || 'My garden'),
+        appearance: options.appearanceAction,
+        openAppearance: options.openAppearance,
+    };
 
     let askedToSignIn = false;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {

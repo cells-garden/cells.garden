@@ -1,0 +1,11 @@
+{
+    "images": ["jpg", "jpeg", "png", "webp"],
+    "convert": ["avif", "bmp", "gif", "heic", "heif", "jfif"],
+    "documents": ["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "odt", "rtf"],
+    "text": [
+        "txt", "text", "md", "markdown", "mdx", "rst", "csv", "tsv", "json", "jsonl", "ndjson",
+        "xml", "yaml", "yml", "toml", "ini", "log", "tex", "ics", "vtt", "srt", "svg", "html", "htm",
+        "css", "scss", "js", "mjs", "cjs", "jsx", "ts", "tsx", "vue", "svelte", "py", "rb", "php",
+        "java", "kt", "swift", "go", "rs", "c", "h", "cpp", "hpp", "cs", "sql", "sh", "ps1", "r", "lua"
+    ]
+}

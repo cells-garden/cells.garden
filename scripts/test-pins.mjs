@@ -87,15 +87,27 @@ export async function checkPinStacks(page, shot) {
     });
     const g = await grip(middle).boundingBox(), before = await middle.boundingBox();
     const last = await lower.boundingBox();
-    const align = async () => {
+    const align = async (afterPress) => {
         await touch('touchStart', g.x + 10, g.y + 10);
+        await afterPress?.();
         await touch('touchMove', g.x + 10 + last.x - before.x + 2, g.y + 10 + last.y + last.height - before.y + 4);
     };
     await align();
     await touch('touchCancel');
     assert.deepEqual(await middle.boundingBox(), before, 'a cancelled snap leaves the note alone');
-    await align();
+    // A redraw queued at startup or by sync can land between pressing the
+    // grip and the first move. The grip must keep its pointer until release.
+    const heldWorld = await page.locator('.garden-world').elementHandle();
+    await align(async () => {
+        await page.evaluate(() => window.garden.view.scheduleRender());
+        await page.waitForTimeout(140);
+        assert(await heldWorld.evaluate(el => el.isConnected), 'a queued redraw must wait for the held grip');
+    });
+    await page.evaluate(() => window.garden.view.onOpen());
+    assert(await page.locator('.is-dragging .garden-pin').isVisible(), 'a redraw must not interrupt a moving note');
     await touch('touchEnd');
+    await page.waitForFunction(el => !el.isConnected, heldWorld);
+    await heldWorld.dispose();
     assert.equal(await stacks.count(), 1, 'touch can snap the detached tab to the bottom');
     await joined(lower, middle, 2 * scale);
     await grip(upper).tap();

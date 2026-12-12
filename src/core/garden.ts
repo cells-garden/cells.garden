@@ -1443,6 +1443,10 @@ export class GardenView extends View {
         this._skyUpdateInterval = stop(this._skyUpdateInterval);
     }
 
+    private layoutHeld(): boolean {
+        return this._boardDragging || !!this._resizeCleanup || this.notes.holdingGrip;
+    }
+
     /** onOpen, debounced, so a run of fast edits draws the garden once. */
     scheduleRender() {
         if (this.closed) return;
@@ -1453,7 +1457,7 @@ export class GardenView extends View {
             // A sync from another tab or device must not throw away a cell being
             // written, or snatch an item from under the finger: wait until the
             // typing or the drag is done, then render.
-            if (this.isTyping() || this._boardDragging || this._resizeCleanup || this._itemDrag?.isConnected) this.scheduleRender();
+            if (this.isTyping() || this.layoutHeld() || this._itemDrag?.isConnected) this.scheduleRender();
             else void this.onOpen();
         }, 80);
     }
@@ -1475,7 +1479,7 @@ export class GardenView extends View {
 
     async onOpen() {
         if (this.closed) return;
-        if (this._boardDragging || this._resizeCleanup) { this.scheduleRender(); return; }
+        if (this.layoutHeld()) { this.scheduleRender(); return; }
         if (!this.openCell) this.installShortcuts();
         const thisGeneration = ++this._renderGeneration;
         try {
@@ -1531,7 +1535,7 @@ export class GardenView extends View {
                 stage.remove();
                 return;
             }
-            if (this._boardDragging || this._resizeCleanup) {
+            if (this.layoutHeld()) {
                 stage.remove();
                 this.scheduleRender();
                 return;

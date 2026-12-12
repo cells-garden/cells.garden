@@ -93,11 +93,17 @@ export class PinnedNotes {
     private pins: Pin[] = [];
     private placed = new Map<HTMLElement, Point>();
     private cards = new WeakMap<HTMLElement, Pin>();
+    private heldGrip?: HTMLElement;
     private left = 0;
     private horizon = 0;
     private zoom = 1;
 
     constructor(private app: GardenApp, private actions: PinActions) {}
+
+    /** A redraw would detach the grip and cancel its captured pointer. */
+    get holdingGrip(): boolean {
+        return !!this.heldGrip?.isConnected;
+    }
 
     private load() {
         const key = this.app.store.key + '/pins';
@@ -293,7 +299,7 @@ export class PinnedNotes {
             const grip = (start.target as Element).closest<HTMLElement>('.garden-pin-remove');
             const card = grip?.closest<HTMLElement>('.garden-pin');
             const pin = card && this.cards.get(card);
-            if (!grip || !card || !pin || start.button !== 0 || !start.isPrimary) return;
+            if (!grip || !card || !pin || start.button !== 0 || !start.isPrimary || this.holdingGrip) return;
             const stack = card.closest<HTMLElement>('.garden-pin-stack');
             const placedAtZoom = pin.anchor?.placedAtZoom ?? this.zoom;
             const origin = panelBounds(card);
@@ -303,6 +309,7 @@ export class PinnedNotes {
             const width = card.offsetWidth;
             const { pointerId } = start;
             grip.setPointerCapture(pointerId);
+            this.heldGrip = grip;
             let moving: HTMLElement | undefined;
             const move = (e: PointerEvent) => {
                 if (e.pointerId !== pointerId) return;
@@ -335,6 +342,7 @@ export class PinnedNotes {
             };
             const finish = (e: PointerEvent) => {
                 if (e.pointerId !== pointerId) return;
+                this.heldGrip = undefined;
                 grip.removeEventListener('pointermove', move);
                 grip.removeEventListener('pointerup', finish);
                 grip.removeEventListener('lostpointercapture', finish);

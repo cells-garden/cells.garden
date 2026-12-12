@@ -2380,6 +2380,9 @@ async function scenario(browser, errors) {
     await touch('touchStart', gx, gy);
     await touch('touchMove', gx + 20, gy - 80);
     await followsFinger(20, -80);
+    await mpage.evaluate(() => window.garden.view.scheduleRender());
+    await mpage.waitForTimeout(140);
+    await followsFinger(20, -80);
     await shot(mpage, '04g-mobile-drag.png');
     await touch('touchEnd', gx + 20, gy - 80);
     const droppedFrame = await pinFrame(mpage);

@@ -10,7 +10,7 @@ import type { ProjectData } from '../src/core/model';
 import { LOCAL_KEY } from '../src/core/store';
 import { isHidden } from '../src/core/tags';
 import { taskCapture } from './capture';
-import { inExtension, notice, ready } from './main';
+import { desktop, inExtension, notice, ready } from './main';
 
 /** Which plant the popup showed last. Per device, like the camera. */
 const INDEX_KEY = 'cells.garden/popup/index';
@@ -68,7 +68,7 @@ void ready.then((app) => {
     };
 
     const show = (step = 0) => {
-        const plants = app.gardenData.filter(p => !isHidden(p, app.hiddenTags));
+        const plants = app.gardenData.filter(p => !isHidden(p, app.hiddenTags, app.soloTag));
         const count = plants.length;
         if (garden !== app.store.key) {
             garden = app.store.key;
@@ -141,6 +141,23 @@ void ready.then((app) => {
             void chrome.tabs.create({ url: chrome.runtime.getURL('newtab.html') }).then(() => window.close())
                 .catch(() => notice('Could not open a new tab. Try again.'));
         };
+    } else if (desktop) {
+        const host = desktop;
+        document.documentElement.classList.add('desktop-popup');
+        openPanel.remove();
+        openGarden.title = 'Open full garden';
+        openGarden.setAttribute('aria-label', openGarden.title);
+        openGarden.onclick = () => host.openGarden();
+        const resize = new ResizeObserver(() => host.resize(document.body.offsetHeight));
+        resize.observe(document.body);
+        window.addEventListener('focus', () => {
+            if (document.activeElement === document.body) footer.querySelector('input')?.focus();
+        });
+        window.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('.modal, .garden-context-menu')) {
+                host.dismiss();
+            }
+        });
     } else {
         // Opened from disk while debugging: no chrome.* APIs.
         actions.remove();

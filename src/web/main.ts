@@ -15,8 +15,7 @@ import { openAppearance, startAppearance } from './appearance';
 const host = document.getElementById('app');
 if (!host) throw new Error('cells.garden: #app element missing');
 
-// iPhones and iPads start light (styles.css, data-lite): no moving clouds, stars
-// or fireflies, which cost a phone's small tabs the most memory.
+// Light mode keeps clouds and fireflies moving near the horizon and skips the star layers.
 const nav: Navigator = navigator;
 const IOS = isIos(nav.userAgent, nav.maxTouchPoints);
 if (IOS) document.documentElement.dataset.lite = 'true';

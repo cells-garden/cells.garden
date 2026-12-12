@@ -11,7 +11,7 @@
  *  1. Clicking the link. It lands on `redirectTo` (the web app by default,
  *     the extension's own page inside Chrome) and the session is picked up
  *     from the URL.
- *  2. Typing the 6-digit code. Works anywhere, no redirect needed. Needs
+ *  2. Typing the emailed code. Works anywhere, no redirect needed. Needs
  *     `{{ .Token }}` in the Supabase "Magic Link" email template.
  */
 import type { SyncState } from './app';
@@ -22,6 +22,8 @@ import { openMenu, type MenuItem } from './menu';
 import { Modal, Setting } from './ui';
 
 export interface AuthOptions {
+    /** A local desktop origin receives codes directly and has no browser callback. */
+    emailCodeOnly?: boolean;
     /** Where email links land. Defaults to the current page. */
     redirectTo?: string;
     /** Optional Google-specific return URL. Falls back to redirectTo. */
@@ -94,15 +96,18 @@ class SignInModal extends Modal {
         contentEl.createEl('p', { text: 'Syncs to every device you sign in on.' });
 
         const status = contentEl.createDiv('auth-status');
-        // One button for signing in and signing up: Google says who it is, the account follows.
-        const google = contentEl.createEl('button', { type: 'button', cls: 'auth-google' });
-        setIcon(google.createSpan('auth-google-mark'), ICONS.google);
-        google.createSpan({ text: 'Continue with Google' });
-        google.addEventListener('click', () => void this.continueWithGoogle(status));
-        contentEl.createDiv({
-            cls: 'auth-or',
-            text: 'or sign in with an existing email + password. New account? Use Google or the emailed link so your address is verified.',
-        });
+        if (this.options.emailCodeOnly) {
+            contentEl.createDiv({ cls: 'auth-or', text: 'Use an existing password or request an email code to sign in or create an account.' });
+        } else {
+            const google = contentEl.createEl('button', { type: 'button', cls: 'auth-google' });
+            setIcon(google.createSpan('auth-google-mark'), ICONS.google);
+            google.createSpan({ text: 'Continue with Google' });
+            google.addEventListener('click', () => void this.continueWithGoogle(status));
+            contentEl.createDiv({
+                cls: 'auth-or',
+                text: 'or sign in with an existing email + password. New account? Use Google or the emailed link so your address is verified.',
+            });
+        }
         contentEl.appendChild(status);
 
         let password = '';
@@ -120,8 +125,9 @@ class SignInModal extends Modal {
                 this.close();
                 return;
             }
+            const retry = this.options.emailCodeOnly ? 'Request an email code.' : 'Use Google or the emailed link.';
             status.setText(/invalid login credentials/i.test(error.message)
-                ? 'Wrong password, or this account has no password. Use Google or the emailed link.'
+                ? 'Wrong password, or this account has no password. ' + retry
                 : `Could not sign in: ${error.message}`);
         };
 
@@ -140,7 +146,7 @@ class SignInModal extends Modal {
             .addButton((btn) => btn.setButtonText('Sign in').setCta().onClick(() => void submit()));
 
         const alt = contentEl.createDiv('auth-alt');
-        alt.createEl('button', { type: 'button', cls: 'auth-link', text: 'Email me a link instead' })
+        alt.createEl('button', { type: 'button', cls: 'auth-link', text: this.options.emailCodeOnly ? 'Email me a code' : 'Email me a link instead' })
             .addEventListener('click', () => this.showLinkStep());
     }
 
@@ -179,7 +185,7 @@ class SignInModal extends Modal {
                 options: { emailRedirectTo: redirectTo, shouldCreateUser: true },
             });
             if (error) {
-                status.setText(`Could not send the link: ${error.message}`);
+                status.setText(`Could not send the email: ${error.message}`);
                 return;
             }
             this.showCodeStep(value);
@@ -188,14 +194,16 @@ class SignInModal extends Modal {
         this.emailField(() => void submit());
         new Setting(contentEl)
             .addButton((btn) => btn.setButtonText('Back').onClick(() => this.showPasswordStep()))
-            .addButton((btn) => btn.setButtonText('Send link').setCta().onClick(() => void submit()));
+            .addButton((btn) => btn.setButtonText(this.options.emailCodeOnly ? 'Send code' : 'Send link').setCta().onClick(() => void submit()));
     }
 
     private showCodeStep(email: string) {
         const { contentEl } = this;
         contentEl.empty();
         contentEl.createEl('h2', { text: 'Check your email' });
-        contentEl.createEl('p', { text: `We sent a sign-in link to ${email}. Open it on this device, or type the code from the email below.` });
+        contentEl.createEl('p', { text: this.options.emailCodeOnly
+            ? `Type the code we sent to ${email} here. The link opens the browser version.`
+            : `We sent a sign-in link to ${email}. Open it on this device, or type the code from the email below.` });
 
         let code = '';
         const status = contentEl.createDiv('auth-status');
@@ -203,7 +211,7 @@ class SignInModal extends Modal {
         const verify = async () => {
             const token = code.replace(/\s+/g, '');
             if (!/^\d{6,10}$/.test(token)) {
-                status.setText('The code is the 6 digits from the email.');
+                status.setText('Enter all the digits from the code in your email.');
                 return;
             }
             status.setText('Checking…');
@@ -218,7 +226,7 @@ class SignInModal extends Modal {
         new Setting(contentEl)
             .setName('Code')
             .addText((text) => {
-                text.setPlaceholder('123456');
+                text.setPlaceholder('Email code');
                 text.inputEl.inputMode = 'numeric';
                 text.inputEl.autocomplete = 'one-time-code';
                 text.onChange((v) => { code = v; });

@@ -24,6 +24,12 @@ npm run test:web     # uses port 4173
 
 Also run `npm run test:ext` when you touch `ext/`, and `npm run test:obsidian` when you touch `obsidian-plugin/`. Commit the rebuilt `obsidian-plugin/main.js` and `styles.css`.
 
+## Desktop
+
+Install the packaging tools separately with `npm ci --prefix desktop --ignore-scripts`. Use `npm run dev:desktop` to open the tray app or `npm run build:desktop` to package it in `dist-desktop/`. Run `npm run test:desktop` on the built application. The test uses a temporary profile, exercises the native tray click handler and checks that a submitted task and a draft survive a restart.
+
+The app loads the extension’s popup and full board from a local origin. The packaging script only stages the required UI and runtime files. Keep the desktop package version in step with the root package. The release workflow tests the packaged app separately on Windows, macOS and Linux and attaches successful builds to the matching GitHub release.
+
 ## Where things live
 
 For Figma artwork, start `npm run design:studio` and open its local review screen.

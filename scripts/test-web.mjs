@@ -25,6 +25,7 @@ import { chromium } from 'playwright';
 import { collectChangelog } from './changelog.mjs';
 import { checkPinStacks } from './test-pins.mjs';
 import { checkAppearance } from './test-appearance.mjs';
+import { checkDisplaySettings } from './test-display.mjs';
 import { checkEmail } from './test-email.mjs';
 import { checkAndRecycleTutorial, TUTORIAL_CELL_COUNT } from './test-tutorial.mjs';
 
@@ -507,9 +508,20 @@ async function snowScenario(browser, errors) {
     assert.equal(await scene.locator('.garden-ant, .garden-firefly').count(), 0, 'insects sleep during frost');
     assert.equal(await scene.locator('.garden-sky-light').evaluate(el => getComputedStyle(el).mixBlendMode), 'multiply');
     assert.equal(await scene.locator('.garden-sky-light').evaluate(el => getComputedStyle(el).opacity), '0.27');
-    const depths = await scene.evaluate(world => ['.garden-snow-back-layer', '.garden-plants-layer', '.garden-snow-layer']
-        .map(selector => Number(getComputedStyle(world.querySelector(selector)).zIndex)));
-    assert(depths[0] < depths[1] && depths[1] < depths[2], 'snow falls both behind and in front of plants');
+    const depths = await scene.evaluate(world => {
+        // Release builds may have no items or pets. Check their actual CSS stacking order too.
+        const probe = document.createElement('div');
+        world.append(probe);
+        const layers = ['garden-bg-layer', 'garden-snow-back-layer', 'garden-items-layer', 'garden-pets-layer',
+            'garden-grass-layer', 'garden-plants-layer', 'garden-snow-layer'];
+        const values = layers.map(name => {
+            probe.className = name;
+            return Number(getComputedStyle(world.querySelector('.' + name)).zIndex);
+        });
+        probe.remove();
+        return values;
+    });
+    assert(depths.every((z, i) => !i || z > depths[i - 1]), 'dim flakes behind items, bright flakes above plants: ' + depths);
     const style = await falling.snow.evaluate(el => {
         const css = getComputedStyle(el);
         const ground = document.querySelector('.garden-ground-layer').getBoundingClientRect();
@@ -548,11 +560,8 @@ async function snowScenario(browser, errors) {
     assert.match(caps.image, /^url\("data:image\/png/, 'the snow on a part is drawn from its own pixels');
     assert.equal(caps.events, 'none', 'the snow on a part is never in the way of a click');
     const grassOf = (page) => page.evaluate(() => getComputedStyle(document.querySelector('.garden-grass-layer')).backgroundImage);
-    // Two layers: the snow drawn from the grass's pixels, then the grass itself. The
-    // build inlines the grass as a data URL like every sprite, so it is told by
-    // comparing it with the bare grass of ?snow=0 below, not by its file name.
-    const snowyGrass = (await grassOf(falling.page)).match(/url\("[^"]*"\)/g) ?? [];
-    assert(snowyGrass.length === 2 && /^url\("data:image\/png/.test(snowyGrass[0]), `snow lies on the grass, over the blades: ${snowyGrass.length} layers`);
+    const snowyGrass = await grassOf(falling.page);
+    assert.match(snowyGrass, /^url\("[^"]+"\)$/, 'the winter grass artwork already includes snow');
     await shot(falling.page, '22-snow.png');
     await falling.page.emulateMedia({ reducedMotion: 'reduce' });
     await falling.snow.waitFor({ state: 'detached' });
@@ -646,6 +655,22 @@ async function snowScenario(browser, errors) {
         const now = document.querySelector('.garden-pan-layer .garden-ant')?.style.left;
         return now && now !== left;
     }, start, { timeout: 5000 });
+    const mobileFlies = litePage.locator('.garden-pan-layer .garden-firefly:visible');
+    assert.equal(await mobileFlies.count(), 4, 'lite mode uses the mobile firefly count');
+    const skyMotion = () => litePage.evaluate(() => ({
+        clouds: getComputedStyle(document.querySelector('.garden-cloud-layer')).backgroundPositionX,
+        flies: [...document.querySelectorAll('.garden-firefly')].map(f => f.style.transform),
+    }));
+    const summer = await skyMotion();
+    await litePage.waitForTimeout(650);
+    const later = await skyMotion();
+    assert.notEqual(later.clouds, summer.clouds, 'clouds move in lite mode');
+    assert.notDeepEqual(later.flies, summer.flies, 'fireflies move in lite mode');
+    await litePage.emulateMedia({ reducedMotion: 'reduce' });
+    await litePage.waitForFunction(() => window.garden.view.fireflyRAF === null);
+    const quiet = await skyMotion();
+    await litePage.waitForTimeout(450);
+    assert.deepEqual(await skyMotion(), quiet, 'clouds and fireflies respect reduced motion');
     await lite.close();
     for (const [url, options, why] of [
         [`${BASE}?snow=0`, {}, '?snow=0 turns it off'],
@@ -659,12 +684,252 @@ async function snowScenario(browser, errors) {
         if (options.reducedMotion) assert(capped > 0, 'snow still lies on the plants without the falling');
         else {
             assert.equal(capped, 0, '?snow=0 leaves the plants bare');
-            assert.equal(await still.page.locator('.garden-grass-layer.has-snow').count(), 0, '?snow=0 leaves the grass bare');
-            assert(snowyGrass[1] === await grassOf(still.page), 'the snow lies over the same grass ?snow=0 shows bare');
+            assert.equal(await grassOf(still.page), snowyGrass, 'snowfall leaves the grass artwork untouched');
+            assert.equal(await still.page.locator('.garden-ant, .garden-firefly').count(), 0, 'insects sleep even on clear winter days');
+            await still.page.clock.setFixedTime(new Date('2027-03-01T00:00:00Z'));
+            await still.page.reload({ waitUntil: 'networkidle' });
+            await still.page.waitForSelector('.garden-ant', { state: 'attached' });
+            assert.equal(await still.page.locator('.garden-firefly').count(), 8, 'fireflies return on March 1');
+            // Hold the first two flies over a transparent and an opaque pixel in
+            // the bottom stem. Give them both a chance to land on the next frame.
+            await still.page.evaluate(spriteReader);
+            const landed = await still.page.evaluate(async () => {
+                const stem = document.querySelector('.garden-stem-part');
+                const plant = stem.closest('.garden-plant-wrapper');
+                const { w, h, data } = await window.__parts.spriteOf(stem);
+                const flies = window.garden.view.fireflyState.slice(0, 2);
+                for (const [i, fly] of flies.entries()) {
+                    // This far down the stem, no other sprite can overlap it.
+                    const row = h - 4;
+                    const col = Array.from({ length: w }, (_, x) => x)
+                        .find(x => (data[(row * w + x) * 4 + 3] > 32) === Boolean(i));
+                    if (col === undefined) throw new Error('Cannot find a test pixel in the tutorial stem');
+                    Object.assign(fly, {
+                        cx: parseFloat(plant.style.left) + (col - w / 2) * 4,
+                        cy: parseFloat(plant.style.top) - 16,
+                        perch: null, vx: 0, vy: 0, rx: 5, ry: 5, spX: 0, spY: 0, phase: 0,
+                    });
+                }
+                const random = Math.random;
+                try {
+                    Math.random = () => 0;
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    return flies.map(f => f.perch === stem);
+                } finally {
+                    Math.random = random;
+                }
+            });
+            assert.deepEqual(landed, [false, true], 'fireflies can land only on the drawn part of a stem');
         }
         await still.ctx.close();
     }
     console.log('snow: falls in front of the plants and settles on them with ?snow, lies still with reduced motion, and not at all with ?snow=0');
+}
+
+async function boldScenario(browser, errors) {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    watchErrors(page, 'bold text', errors);
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    const title = 'Grow <b>seeds</b> today';
+    await page.locator('.minerals-zone .zone-add-btn').first().click();
+    const draft = page.locator('.garden-item.is-draft');
+    await draft.fill(title);
+    await draft.press('ControlOrMeta+a');
+    await draft.press('ControlOrMeta+b');
+    await draft.press('Enter');
+    const cell = page.locator('.garden-item[data-id]').filter({ hasText: title });
+    await cell.locator('b').waitFor();
+    assert.equal(await cell.locator('b').textContent(), title, 'a new bold task saves literal text');
+    await cell.dblclick();
+    await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.press('Enter');
+    assert.equal(await cell.locator('b').count(), 0, 'toggling bold off changes no text');
+    await cell.dblclick();
+    await cell.evaluate(el => {
+        const text = el.firstChild;
+        window.getSelection().setBaseAndExtent(text, 8, text, 13);
+    });
+    await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(title => {
+        const item = JSON.parse(localStorage.getItem('cells.garden/v1')).projects[0].minerals.find(i => i.content === title);
+        return JSON.stringify(item?.bold) === '[[8,13]]' && !item.highlighted;
+    }, title, { timeout: 5000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.equal(await cell.textContent(), title);
+    assert.equal(await cell.locator('b').textContent(), 'seeds', 'only selected text stays bold across a reload');
+    assert.equal(await cell.locator('b b').count(), 0, 'the literal tag is never parsed');
+    await ctx.close();
+}
+
+async function smallBoardScenario(browser, errors) {
+    for (const mobile of [false, true]) {
+        const ctx = await browser.newContext({
+            viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+            isMobile: mobile, hasTouch: mobile,
+        });
+        await ctx.addInitScript(() => {
+            if (localStorage.getItem('cells.garden/v1')) return;
+            localStorage.setItem('cells.garden/v1', JSON.stringify({
+                version: 1, updatedAt: new Date().toISOString(), settings: {},
+                projects: [{ id: 'one', name: 'One', seed: 'One', standby: false, hue: 0, order: 0,
+                    plantType: 'plant_1', stem: [], flowers: [], roots: [], minerals: [] }],
+            }));
+        });
+        const page = await ctx.newPage();
+        watchErrors(page, 'single plant', errors);
+        await page.goto(BASE, { waitUntil: 'networkidle' });
+        await gardenSettled(page);
+        const board = page.locator('.kanban-scroll-container');
+        const position = () => board.evaluate(el => el.scrollLeft);
+        const initial = await position();
+        const box = await board.boundingBox();
+        const column = await page.locator('.project-column').boundingBox();
+        assert(initial > 40 && Math.abs(column.x + column.width / 2 - box.width / 2) <= 1, 'one plant starts centred with space to pan');
+        const cdp = await ctx.newCDPSession(page);
+        const swipe = async (x, y, dx) => {
+            const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', {
+                type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 0 }],
+            });
+            await touch('touchStart', x);
+            for (let i = 1; i <= 8; i++) await touch('touchMove', x + dx * i / 8);
+            await touch('touchEnd', x + dx);
+        };
+        const x = box.x + box.width - 12, y = box.y + 16;
+        if (mobile) await swipe(x, y, -96);
+        else {
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x - 96, y, { steps: 6 });
+            await page.mouse.up();
+        }
+        await page.waitForFunction(left => document.querySelector('.kanban-scroll-container').scrollLeft > left + 20, initial, { timeout: 3000 });
+        await page.waitForTimeout(300);
+        const panned = await position();
+        await page.reload({ waitUntil: 'networkidle' });
+        await gardenSettled(page);
+        assert(Math.abs(await position() - panned) <= 1, 'a one-plant board keeps its pan across a reload');
+        if (mobile) {
+            // Tap the worm where it appears, then draw on the soil.
+            const worm = page.locator('.garden-worm-hitbox');
+            const pane = await page.locator('.garden-canvas-viewport').boundingBox();
+            const ground = await page.locator('.garden-worm-trail-layer').boundingBox();
+            const soilY = (ground.y + Math.min(ground.y + ground.height, pane.y + pane.height)) / 2;
+            const visible = await worm.boundingBox();
+            await page.touchscreen.tap(visible.x + visible.width / 2, visible.y + visible.height / 2);
+            const toolbar = page.locator('.drawing-toolbar');
+            await toolbar.waitFor({ timeout: 3000 });
+            const tool = name => toolbar.getByRole('button', { name }).tap();
+            await tool('Clear canvas');
+            const ink = () => page.locator('.garden-worm-trail-layer canvas').evaluateAll(tiles =>
+                tiles.reduce((n, c) => n + c.getContext('2d').getImageData(0, 0, c.width, c.height).data.filter(v => v).length, 0));
+            const world = page.locator('.garden-world');
+            const before = await world.boundingBox();
+            await swipe(72, soilY, 100);
+            const painted = await ink();
+            assert(painted > 100, 'a finger paints a continuous stroke on the soil');
+            assert.deepEqual(await world.boundingBox(), before, 'drawing leaves the camera still');
+            await tool('Eraser');
+            await swipe(72, soilY, 100);
+            assert(await ink() < painted / 2, 'the eraser removes a touch stroke');
+            await tool('Exit drawing mode');
+            await toolbar.waitFor({ state: 'detached' });
+        }
+        await ctx.close();
+    }
+    console.log('Single plant board panned by mouse and touch, reloaded in place. Touch drawing and erasing passed.');
+}
+
+// On a high-DPI phone, pan and pinch across 48 plants with highlighted cells and snow.
+async function largeGardenScenario(browser, errors) {
+    const files = (dir) => readdirSync(join(PACK, dir)).filter((f) => f.endsWith('.png')).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    const roots = files('roots'), minerals = files('minerals'), seeds = files('seeds');
+    const projects = Array.from({ length: 48 }, (_, p) => {
+        const type = PLANT_TYPES[p % PLANT_TYPES.length];
+        const sprites = (zone) => (existsSync(join(PACK, type, zone)) ? files(`${type}/${zone}`).map((f) => `${type}/${zone}/${f}`) : []);
+        const stems = sprites('stem'), flowers = sprites('flowers');
+        const count = (lo, hi) => lo + ((p * 7919) % (hi - lo + 1));
+        // Every fourth plant has a highlighted cell in each zone: those parts pulse.
+        const cells = (zone, n, path) => Array.from({ length: n }, (_, i) => ({
+            id: `item_${p}_${zone}_${i}`, content: `${zone} ${p}.${i}`, isComplete: false,
+            ...(path(i) ? { imagePath: path(i) } : {}), ...(i === 3 && p % 4 === 0 ? { highlighted: true } : {}),
+        }));
+        return {
+            id: `proj_${p}`, name: `Plant ${p}`, seed: `Plant ${p}`, seedImagePath: `seeds/${seeds[p % seeds.length]}`,
+            standby: p % 9 === 8, hue: (p * 37) % 360, order: p, plantType: type,
+            stem: cells('stem', count(10, 34), (i) => stems[i % stems.length]),
+            flowers: cells('flowers', count(2, 8), (i) => flowers[i % flowers.length]),
+            roots: cells('roots', count(6, 20), (i) => `roots/${roots[(p + i) % roots.length]}`),
+            minerals: cells('minerals', count(6, 20), (i) => `minerals/${minerals[(p * 3 + i) % minerals.length]}`),
+        };
+    });
+    const ctx = await browser.newContext({ viewport: { width: 414, height: 896 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: IPHONE_UA });
+    await ctx.addInitScript((garden) => {
+        if (!localStorage.getItem('cells.garden/v1')) localStorage.setItem('cells.garden/v1', JSON.stringify(garden));
+    }, { version: 1, updatedAt: new Date().toISOString(), settings: {}, projects });
+    const page = await ctx.newPage();
+    watchErrors(page, 'large garden', errors);
+    await page.clock.setFixedTime(new Date('2026-12-10T10:00:00Z'));
+    await page.goto(`${BASE}?snow`, { waitUntil: 'networkidle' });
+    await gardenSettled(page);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.lite), 'true', 'an iPhone runs the garden light');
+    await page.waitForSelector('.garden-snow-layer');
+    await page.waitForSelector('.garden-part-slow-pulse');
+    await page.click('.garden-board-toggle');
+    await page.waitForFunction(() => document.documentElement.dataset.board === 'hidden');
+
+    // A finger across the garden, then two pinching it all the way out, then across again.
+    const cdp = await ctx.newCDPSession(page);
+    const box = await page.locator('.garden-canvas-viewport').boundingBox();
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const pan = async (dx) => {
+        await touch('touchStart', [{ x: cx, y: cy, id: 0 }]);
+        for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: cx + (dx * i) / 8, y: cy, id: 0 }]);
+        await touch('touchEnd', []);
+    };
+    for (let i = 0; i < 6; i++) await pan(-box.width * 0.8);
+    const spread = (d) => [{ x: cx - d, y: cy, id: 0 }, { x: cx + d, y: cy, id: 1 }];
+    for (let k = 0; k < 6; k++) {
+        await touch('touchStart', spread(160));
+        for (let d = 150; d >= 20; d -= 10) await touch('touchMove', spread(d));
+        await touch('touchEnd', []);
+    }
+    for (let i = 0; i < 4; i++) await pan(i % 2 ? 120 : -120);
+    await page.waitForTimeout(500);
+    const zoom = await page.locator('.garden-world').evaluate(w => w.getBoundingClientRect().width / w.offsetWidth);
+    assert(zoom < 0.1, `pinched all the way out: zoom ${zoom}`);
+
+    // Every composited layer, and whether it is inside the world.
+    let layers = null;
+    cdp.on('LayerTree.layerTreeDidChange', (e) => { if (e.layers) layers = e.layers; });
+    await cdp.send('DOM.getDocument', { depth: 0 });
+    await cdp.send('LayerTree.enable');
+    for (let i = 0; i < 50 && !layers; i++) await page.waitForTimeout(100);
+    assert(layers?.length, 'the layer tree is there to read');
+    const inWorld = [];
+    for (const layer of layers) {
+        if (!layer.backendNodeId) continue;
+        const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: layer.backendNodeId }).catch(() => ({}));
+        if (!object?.objectId) continue;
+        const { result } = await cdp.send('Runtime.callFunctionOn', {
+            objectId: object.objectId, returnByValue: true,
+            functionDeclaration: 'function () { const el = this.nodeType === 1 ? this : this.parentElement; return el?.closest(".garden-world") ? el.className || el.tagName : null; }',
+        });
+        if (result.value && (layer.width > 1024 || layer.height > 1024)) {
+            inWorld.push(`${result.value} ${Math.round(layer.width)}x${Math.round(layer.height)}`);
+        }
+    }
+    await cdp.send('LayerTree.disable');
+    assert.deepEqual(inWorld, [], 'a zoomed-out phone keeps no full-size world layers');
+
+    const canvases = await page.evaluate(() => [...document.querySelectorAll('canvas')].map((c) => c.width * c.height));
+    const canvasMB = canvases.reduce((n, px) => n + px, 0) * 4 / 2 ** 20;
+    assert(canvasMB < 16, `the garden's canvases hold ${canvasMB.toFixed(1)} MB`);
+    assert(Math.max(...canvases) <= 16_777_216, `no canvas is bigger than Safari draws: ${Math.max(...canvases)} pixels`);
+    console.log(`large garden: 48 plants at ${zoom.toFixed(2)} in a 3x phone viewport, bounded layers, ${canvases.length} canvases in ${canvasMB.toFixed(1)} MB`);
+    await ctx.close();
 }
 
 async function routeScenario(browser, errors) {
@@ -691,7 +956,7 @@ async function routeScenario(browser, errors) {
     if (await page.locator('.auth-pill').count()) {
         await page.locator('.auth-pill').click();
         await page.waitForSelector('.garden-context-menu');
-        assert.deepEqual(await pillMenu(page), ['Sign in', 'Tutorial garden', 'Appearance', 'About'], 'the signed-out menu on the web');
+        assert.deepEqual(await pillMenu(page), ['Sign in', 'Tutorial garden', 'Appearance', 'Settings', 'About'], 'the signed-out menu on the web');
         await page.click(rowOf('Tutorial garden'));
         await page.waitForURL('**/tutorial');
         await page.waitForSelector('.seed-content');
@@ -791,6 +1056,98 @@ async function legacyTutorialScenario(browser, errors, signedIn = false) {
     console.log(`Legacy tutorial: ${signedIn ? 'account' : 'local'} starter upgraded in place, tall artwork and reload verified`);
 }
 
+/**
+ * A cell wears its own plant's sprites, never another type's (cell-sprites.ts).
+ * Dragged on the board to a plant of another type, it takes one of that type's
+ * stems and keeps it through a reload; cut from one plant and pasted into the
+ * other, too. A cell an older client left on another type's sprite heals as
+ * the garden opens, and only its sprite changes.
+ */
+async function plantTypeScenario(browser, errors) {
+    const [from, to] = PLANT_TYPES;
+    const stems = (type) => readdirSync(join(PACK, type, 'stem'))
+        .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+        .map((file) => `${type}/stem/${file}`);
+    const cell = (id, content, imagePath, extra = {}) => ({ id, content, isComplete: false, imagePath, ...extra });
+    const plant = (id, seed, order, plantType, stem) => ({ id, name: seed, seed, standby: false, hue: 0, order, plantType, flowers: [], stem, roots: [], minerals: [] });
+    const chimera = cell('cell_chimera', 'Left by an older client', stems(from)[1], { highlighted: true });
+    const fixture = {
+        version: 1,
+        updatedAt: '2026-12-11T09:00:00.000Z',
+        settings: {},
+        projects: [
+            plant('proj_from', 'From', 0, from, [cell('cell_moving', 'Moves over', stems(from)[2]), cell('cell_cut', 'Cut and pasted', stems(from)[3])]),
+            plant('proj_to', 'To', 1, to, [cell('cell_home', 'Grew here', stems(to)[0]), chimera]),
+        ],
+    };
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctx.addInitScript((garden) => {
+        if (localStorage.getItem('cells.garden/v1') === null) localStorage.setItem('cells.garden/v1', JSON.stringify(garden));
+    }, fixture);
+    const page = await ctx.newPage();
+    watchErrors(page, 'plant type', errors);
+
+    const storedCell = (projectId, id) => page.evaluate(({ projectId, id }) => JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === projectId)?.stem.find((c) => c.id === id) ?? null, { projectId, id });
+    // The sprite a cell's part wears in the garden, as the path it was drawn from; null when it is not on that plant.
+    const drawn = (projectId, id) => page.evaluate(({ projectId, id }) => {
+        const part = document.querySelector(`.garden-plant-wrapper[data-project-id="${projectId}"] .garden-part[data-item-id="${id}"]`);
+        const garden = JSON.parse(localStorage.getItem('cells.garden/v1'));
+        const path = garden.projects.find((p) => p.id === projectId)?.stem.find((c) => c.id === id)?.imagePath;
+        if (!part || !path) return null;
+        return part.style.backgroundImage === `url("${window.garden.assetManager.getImageUrlSync(path)}")` ? path : `not ${path}: ${part.style.backgroundImage.slice(0, 60)}`;
+    }, { projectId, id });
+    const own = (path, type) => typeof path === 'string' && path.startsWith(`${type}/stem/`);
+
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!window.garden);
+    await gardenSettled(page);
+
+    // Healed as it opened, and kept: the same cell, only its sprite one of its own plant's.
+    const healed = await storedCell('proj_to', 'cell_chimera');
+    assert(own(healed?.imagePath, to), `a ${from} stem on a ${to} should heal into a ${to} stem: ${JSON.stringify(healed)}`);
+    assert.deepEqual({ ...healed, imagePath: chimera.imagePath }, chimera, 'healing changes nothing of the cell but its sprite');
+    assert.equal(await drawn('proj_to', 'cell_chimera'), healed.imagePath, 'the healed cell is drawn in its new sprite');
+    assert.equal((await storedCell('proj_to', 'cell_home')).imagePath, stems(to)[0], 'a cell that fits keeps its sprite');
+
+    // Max's case: a cell dragged on the board from one plant to the other.
+    const list = (projectId) => page.locator(`.kanban-list[data-project-id="${projectId}"][data-array="stem"]`).filter({ visible: true });
+    await list('proj_from').locator('.garden-item[data-id="cell_moving"]').dragTo(list('proj_to').locator('.garden-item[data-id="cell_home"]'));
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === 'proj_to').stem.some((c) => c.id === 'cell_moving'), null, { timeout: 5000 });
+    await gardenSettled(page);
+    const moved = await storedCell('proj_to', 'cell_moving');
+    assert(own(moved.imagePath, to), `a cell dragged to a ${to} should wear a ${to} stem: ${moved.imagePath}`);
+    assert.equal(await storedCell('proj_from', 'cell_moving'), null, 'the cell left the plant it came from');
+    assert.equal(await drawn('proj_to', 'cell_moving'), moved.imagePath, 'the garden draws the moved cell in its new plant\'s stem');
+    assert.equal(await drawn('proj_from', 'cell_moving'), null);
+    await shot(page, '24-cell-moved-to-another-plant-type.png');
+
+    // Cut from one plant and pasted into the other: a move made with the keyboard.
+    await list('proj_from').locator('.garden-item[data-id="cell_cut"]').click();
+    await page.keyboard.press('Control+X');
+    await page.waitForFunction(() => !JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === 'proj_from').stem.some((c) => c.id === 'cell_cut'), null, { timeout: 5000 });
+    await list('proj_to').locator('.garden-item[data-id="cell_home"]').click();
+    await page.keyboard.press('Control+V');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === 'proj_to').stem.some((c) => c.content === 'Cut and pasted'), null, { timeout: 5000 });
+    const pasted = await page.evaluate(() => JSON.parse(localStorage.getItem('cells.garden/v1'))
+        .projects.find((p) => p.id === 'proj_to').stem.find((c) => c.content === 'Cut and pasted'));
+    assert(own(pasted.imagePath, to), `a cell cut from a ${from} and pasted into a ${to} should wear a ${to} stem: ${pasted.imagePath}`);
+
+    // And so it stays.
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!window.garden);
+    await gardenSettled(page);
+    assert.deepEqual(await storedCell('proj_to', 'cell_moving'), moved, 'the moved cell comes back as it was left');
+    assert.equal(await drawn('proj_to', 'cell_moving'), moved.imagePath, 'after a reload the moved cell still wears its new plant\'s stem');
+    assert.equal(await drawn('proj_to', 'cell_chimera'), healed.imagePath, 'the healed cell keeps its sprite through a reload');
+    assert.equal(await drawn('proj_to', pasted.id), pasted.imagePath);
+    await ctx.close();
+    console.log(`Plant type: a cell moved from a ${from} to a ${to} wears a ${to} stem (${moved.imagePath}), through a cut and paste, a reload and an old chimera healed`);
+}
+
 async function scenario(browser, errors) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
@@ -872,6 +1229,17 @@ async function scenario(browser, errors) {
     await gardenSettled(page);
     await checkZoneIcons(page, 'desktop');
     await shot(page, '02-one-plant.png');
+    const mineral = page.locator('.minerals-zone .garden-item').first();
+    await mineral.click({ button: 'right' });
+    await page.getByText('Mineral icon', { exact: true }).click();
+    const iconChoices = page.locator('.garden-menu-minerals button');
+    assert(await iconChoices.count() > 1);
+    const choice = page.locator('.garden-menu-minerals button[aria-pressed="false"]').first();
+    const number = (await choice.getAttribute('aria-label')).split(' ')[1];
+    await choice.click();
+    await page.waitForFunction(path => JSON.parse(localStorage.getItem('cells.garden/v1')).projects[0].minerals[0].imagePath === path,
+        'minerals/mineral' + number + '.png');
+    await gardenSettled(page);
 
     // Second plant on the left
     await page.click('.add-column-btn-inner >> nth=0');
@@ -1190,7 +1558,14 @@ async function scenario(browser, errors) {
     const menuRows = () => page.$$eval('.garden-context-menu > .garden-menu-heading, .garden-context-menu > .garden-menu-item .garden-menu-label', (els) => els.map((e) => e.textContent));
     const tagMenuRow = (label) => `.garden-context-menu > .garden-menu-item:has(.garden-menu-label:text-is("${label}"))`;
     await page.click(`${seedCell} .seed-tag[data-tag="Side project"] .seed-tag-label`);
-    assert.deepEqual(await menuRows(), ['Side project', 'Hide in the garden', 'Remove from this plant'], "a tag's chip opens its menu");
+    assert.deepEqual(await menuRows(), ['Side project', 'Hide in the garden', 'Solo', 'Remove from this plant'], "a tag's chip opens its menu");
+    await page.click(tagMenuRow('Solo'));
+    await page.getByText('Exit solo', { exact: true }).waitFor();
+    assert.deepEqual(await plantsShown(), { garden: [plantId], board: [plantId], note: 'Exit solo' });
+    await page.click('.kanban-hidden-note');
+    await hiddenPlant(false);
+    assert.deepEqual(await plantsShown(), allShown);
+    await page.click(`${seedCell} .seed-tag[data-tag="Side project"] .seed-tag-label`);
     await page.click(tagMenuRow('Hide in the garden'));
     await hiddenPlant(true);
     const whileHidden = await plantsShown();
@@ -1551,6 +1926,34 @@ async function scenario(browser, errors) {
     await page.$eval('.garden-worm-hitbox', (el) => el.click());
     await page.waitForSelector('.drawing-toolbar');
     assert.deepEqual(await corner(), { toggle: false, toolbars: 1 }, 'drawing should hide the board toggle under its toolbar');
+    // A stroke across the edge between two of the trail's tiles (trail.ts, 254
+    // world pixels a side), in the middle of the ground on screen. Each tile
+    // gets its side of it, and the edge it shares with the other.
+    const stroke = await page.evaluate(() => {
+        const layer = document.querySelector('.garden-worm-trail-layer');
+        const r = layer.getBoundingClientRect(), v = document.querySelector('.garden-canvas-viewport').getBoundingClientRect();
+        const s = r.width / layer.offsetWidth;
+        const left = (Math.max(r.left, v.left) - r.left) / s, right = (Math.min(r.right, v.right) - r.left) / s;
+        const edge = Math.ceil((left + right) / 2 / 254) * 254;
+        const y = Math.round(((Math.max(r.top, v.top) + Math.min(r.bottom, v.bottom)) / 2 - r.top) / s);
+        const at = (x) => ({ x: r.left + x * s, y: r.top + y * s });
+        return { edge, y, from: at(edge - 12), to: at(edge + 12), onScreen: edge + 12 < right };
+    });
+    assert(stroke.onScreen, `a tile edge on screen to draw across: ${JSON.stringify(stroke)}`);
+    const trailAt = (spots) => page.evaluate((spots) => spots.map(([x, y]) => {
+        const tiles = [...document.querySelectorAll('.garden-worm-trail-layer canvas')].filter((c) => {
+            const l = parseFloat(c.style.left), t = parseFloat(c.style.top);
+            return x >= l && x < l + c.width && y >= t && y < t + c.height;
+        });
+        return tiles.filter((c) => c.getContext('2d').getImageData(x - parseFloat(c.style.left), y - parseFloat(c.style.top), 1, 1).data[3] === 255).length;
+    }), spots);
+    // Either side of the edge, and on it: one tile each side, both on the edge.
+    const spots = [[stroke.edge - 6, stroke.y], [stroke.edge, stroke.y], [stroke.edge + 6, stroke.y]];
+    await page.mouse.move(stroke.from.x, stroke.from.y);
+    await page.mouse.down();
+    await page.mouse.move(stroke.to.x, stroke.to.y, { steps: 6 });
+    await page.mouse.up();
+    assert.deepEqual(await trailAt(spots), [1, 2, 1], 'a stroke across two tiles of the trail is drawn on both, and on the edge they share');
     await page.evaluate(() => {
         const garden = JSON.parse(localStorage.getItem('cells.garden/v1'));
         garden.projects[0].seed = garden.projects[0].name = 'Drawn over';
@@ -1562,6 +1965,9 @@ async function scenario(browser, errors) {
     await page.waitForFunction(() => [...document.querySelectorAll('.seed-content')].some((el) => el.textContent === 'Drawn over'));
     await gardenSettled(page);
     assert.deepEqual(await corner(), { toggle: false, toolbars: 1 }, 'a redraw while drawing should keep the toolbar, and the toggle aside');
+    assert.deepEqual(await trailAt(spots), [1, 2, 1], 'what was drawn on the ground is still there when the garden is drawn again');
+    await page.click('.drawing-toolbar-btn:has-text("⌫")');
+    assert.deepEqual(await trailAt(spots), [0, 0, 0], 'clearing the drawing rubs it all out');
     await page.click('.drawing-toolbar-btn:has-text("✕")');
     assert.deepEqual(await corner(), { toggle: true, toolbars: 0 }, 'leaving drawing mode should bring the board toggle back');
 
@@ -1588,7 +1994,7 @@ async function scenario(browser, errors) {
         await page.waitForSelector('.garden-context-menu');
         const tagged = await page.evaluate(() => window.garden.gardenData.some((p) => p.tags?.length));
         const pill = await pillMenu(page);
-        assert.deepEqual(pill, ['Sign in', 'Tutorial garden', 'Appearance', 'About', ...(tagged ? ['Tags'] : [])], `the signed-out pill menu: ${JSON.stringify(pill)}`);
+        assert.deepEqual(pill, ['Sign in', 'Tutorial garden', 'Appearance', 'Settings', 'About', ...(tagged ? ['Tags'] : [])], `the signed-out pill menu: ${JSON.stringify(pill)}`);
         await page.keyboard.press('Escape');
     }
     await page.evaluate(() => window.garden.saveGardenData());
@@ -2809,6 +3215,40 @@ async function accountRouteScenario(browser, errors) {
     console.log('Account routes: own/shared gardens, history, refresh, denied access, profiles, invite acceptance and leaving passed');
 }
 
+async function mentionScenario(browser, errors) {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const state = await standInSupabase(ctx);
+    const page = await ctx.newPage();
+    watchErrors(page, 'mentions', errors);
+    await page.goto(BASE, { waitUntil: 'load' });
+    const cell = page.locator('.kanban-scroll-container .garden-item[data-id="s_free"]');
+    await cell.dblclick();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' ana@');
+    assert.equal(await page.locator('.garden-mentions').count(), 0, 'email addresses do not trigger mentions');
+    await page.keyboard.type('example.com @An');
+    await page.locator(`.garden-mentions .garden-assign-person[data-user-id="${ANA}"]`).waitFor();
+    await page.keyboard.press('Enter');
+    assert(await cell.evaluate(el => document.activeElement === el && el.isContentEditable), 'selecting a person keeps the editor open');
+    await page.keyboard.type(' next @An');
+    await page.locator('.garden-mentions').waitFor();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await cell.locator('.garden-assignees').waitFor();
+    assert.equal((await cell.textContent()).replaceAll('\u00a0', ' '), 'Plant the beans ana@example.com @Ana next @Ana');
+    await page.locator('.project-column[data-project-id="proj_b"] .minerals-zone .zone-add-btn').click();
+    await page.keyboard.type('Carry @Bo');
+    await page.locator(`.garden-mentions .garden-assign-person[data-user-id="${BO}"]`).click();
+    await page.keyboard.type(' hoe');
+    await page.keyboard.press('Enter');
+    await page.locator('.garden-item').filter({ hasText: 'Carry @Bo hoe' }).locator('.garden-assignees').waitFor();
+    for (let i = 0; i < 50 && state.notified.length < 2; i++) await page.waitForTimeout(100);
+    assert.deepEqual(state.notified.map(n => n.recipients), [[ANA], [BO]], 'each new assignment is announced once');
+    assert.deepEqual(state.garden.projects[1].stem[0].assignees, [ANA]);
+    assert.deepEqual(state.garden.projects[1].minerals[0].assignees, [BO]);
+    await ctx.close();
+}
+
 async function accountScenario(browser, errors) {
     // --- Desktop ------------------------------------------------------------------
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -3153,14 +3593,8 @@ async function accountScenario(browser, errors) {
     assert([...imported.stem, ...imported.flowers].every(item => item.imagePath.startsWith('plant_5/')),
         'new and moved Notion tasks use the chosen artwork');
 
-    await page.click('.auth-pill');
-    await page.click(rowOf('Settings'));
-    assert.equal(await page.locator('.setting-item').filter({ hasText: 'Accessibility' }).count(), 0, 'the experimental panel is deferred');
-    await page.evaluate(() => localStorage.setItem('cells.garden/high-contrast', 'true'));
-    await page.reload({ waitUntil: 'load' });
-    await page.waitForFunction(() => document.querySelector('.auth-pill')?.textContent.includes('Kitchen garden'));
-    assert.equal(await page.locator('html[data-high-contrast]').count(), 0, 'old contrast preferences are inactive during beta');
-    assert.equal(await page.evaluate(() => localStorage.getItem('cells.garden/high-contrast')), 'true', 'deferral does not erase a personal preference');
+    await checkDisplaySettings(page);
+    assert(!Object.hasOwn(state.garden.settings, 'wallpaper'), 'wallpaper stays out of the synced garden');
     await page.click('.auth-pill');
     await page.click(rowOf('Help'));
     const helpPanel = page.locator('.garden-menu-panel.is-open');
@@ -3303,6 +3737,9 @@ try {
     await checkEmail(browser, BASE, shot);
     const unmarkedContext = changelogSeenByDefault(browser);
     await legacyTutorialScenario(browser, errors);
+    await plantTypeScenario(browser, errors);
+    await boldScenario(browser, errors);
+    await smallBoardScenario(browser, errors);
     await routeScenario(browser, errors);
     await scenario(browser, errors);
     const pins = await browser.newContext({ viewport: { width: 960, height: 980 }, hasTouch: true });
@@ -3319,6 +3756,7 @@ try {
     await appearance.close();
     await changelogScenario(unmarkedContext, errors);
     await snowScenario(browser, errors);
+    await largeGardenScenario(browser, errors);
     if (supabaseUrl()) {
         // The full Chromium in headless mode: the lighter headless shell has no notifications to show a push with.
         const full = await chromium.launch({ channel: 'chromium' });
@@ -3326,6 +3764,7 @@ try {
         try {
             await legacyTutorialScenario(full, errors, true);
             await accountRouteScenario(full, errors);
+            await mentionScenario(full, errors);
             await accountScenario(full, errors);
         } finally {
             await full.close().catch(() => {});

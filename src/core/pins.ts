@@ -1,4 +1,5 @@
 import type { GardenApp } from './app';
+import { drawTitle } from './bold';
 import { ICONS, setIcon } from './icons';
 import type { LayerItem, LayerName, ProjectData } from './model';
 import { readJson, writeJson } from './store';
@@ -426,7 +427,7 @@ export class PinnedNotes {
         zoneIcon(close, zone);
         close.onclick = () => this.actions.unpin(cell);
         const title = button(head, 'garden-pin-title', item.content);
-        title.createSpan({ text: item.content });
+        drawTitle(title.createSpan(), item);
         const jump = button(head, 'garden-pin-jump', 'Show in board · ' + project.seed);
         jump.onclick = () => this.actions.jump(cell);
         const body = card.createDiv('garden-pin-body');

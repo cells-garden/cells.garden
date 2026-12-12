@@ -120,7 +120,7 @@ export function openMenu(
     items: MenuItem[],
     anchor: MenuAnchor,
     doc: Document = document,
-    build?: (menu: HTMLElement) => void,
+    build?: (menu: HTMLElement, close: () => void) => void,
 ): HTMLElement {
     const win = doc.defaultView ?? window;
     const at = pointOf(anchor);
@@ -290,7 +290,7 @@ export function openMenu(
         rows[next].focus();
     });
 
-    build?.(menu);
+    build?.(menu, () => close());
     place(menu, at, win);
     openMenus.set(doc, close);
     // Escape closes it from the start: a key pressed right after the click

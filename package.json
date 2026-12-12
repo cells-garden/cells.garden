@@ -1,6 +1,6 @@
 {
   "name": "cells.garden",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "Your tasks grow into a pixel-art garden: a board on every new tab, in the side panel and the toolbar, synced across devices.",
   "license": "Apache-2.0",
@@ -49,7 +49,10 @@
     "design:approve": "node scripts/design-assets.mjs approve",
     "design:deliver": "node scripts/design-delivery.mjs",
     "test:design:review": "node scripts/test-design-review.mjs",
-    "test:design:studio": "node scripts/test-design-studio.mjs"
+    "test:design:studio": "node scripts/test-design-studio.mjs",
+    "dev:desktop": "npm run build:ext && node desktop/start.mjs",
+    "build:desktop": "npm run build:ext && node desktop/package.mjs",
+    "test:desktop": "node desktop/test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/pixelify-sans": "5.3.1",

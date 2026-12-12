@@ -214,20 +214,24 @@ try {
         host.style.display = '';
         await expectActivity(true, 'Scene did not resume when shown');
 
-        const trail = () => host.querySelector('.garden-worm-trail-layer canvas');
+        const trail = () => [...host.querySelectorAll('.garden-worm-trail-layer canvas')]
+            .find(c => c.style.left === '-1px' && c.style.top === '-1px');
+        // A tile appears only when a mark lands on that part of the ground.
+        main.view.trail.draw({ x: 2, y: 2, width: 1, height: 1 }, ctx => {
+            ctx.fillStyle = 'red';
+            ctx.fillRect(2, 2, 1, 1);
+        });
         const old = trail();
         let encoded = false;
         for (const name of ['toDataURL', 'toBlob']) {
             const encode = old[name].bind(old);
             old[name] = (...args) => { encoded = true; return encode(...args); };
         }
-        const ctx = old.getContext('2d');
-        ctx.fillStyle = 'red';
-        ctx.fillRect(2, 2, 1, 1);
         await main.view.onOpen();
         check(!encoded, 'Redrawing encoded the worm trail');
-        check(trail() !== old && trail().getContext('2d').getImageData(2, 2, 1, 1).data[0] === 255,
-            'Redrawing lost the existing trail');
+        // One pixel of padding around the tile overlaps the adjacent tiles.
+        check(trail() === old && old.getContext('2d').getImageData(3, 3, 1, 1).data[0] === 255,
+            'Redrawing lost or copied the existing trail tile');
 
         // Use the real zoom gesture and reopen both surfaces with the same browser storage.
         const zoom = () => new DOMMatrix(getComputedStyle(host.querySelector('.garden-world')).transform).a;

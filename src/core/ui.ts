@@ -42,7 +42,7 @@ export class Modal {
         const bg = this.containerEl.createDiv('modal-bg');
         bg.addEventListener('click', () => this.close());
 
-        this.modalEl = this.containerEl.createDiv('modal');
+        this.modalEl = this.containerEl.createDiv('modal cells-garden-modal');
         const closeBtn = this.modalEl.createDiv({ cls: 'modal-close-button', attr: { role: 'button', 'aria-label': 'Close' } });
         closeBtn.addEventListener('click', () => this.close());
         this.contentEl = this.modalEl.createDiv('modal-content');

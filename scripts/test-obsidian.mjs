@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { checkAndRecycleTutorial } from './test-tutorial.mjs';
+import { checkDisplaySettings } from './test-display.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'obsidian-plugin');
@@ -313,6 +314,7 @@ try {
     });
     assert.equal(writes, 1, 'coalesce repeated writes in one turn');
     console.log('test-obsidian: 32 board changes saved in', writes, 'write');
+    await checkDisplaySettings(page, { plugin: true });
     await checkAndRecycleTutorial(page, { reload: false });
     const afterTutorial = await page.evaluate(() => JSON.parse(window.__pluginData.local['cells.garden/v1']));
     assert.equal(afterTutorial.projects.length, 0, 'recycling the tutorial saves through Plugin.saveData');

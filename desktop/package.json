@@ -1,0 +1,14 @@
+{
+  "name": "cells-garden-desktop",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "main": "main.cjs",
+  "productName": "cells.garden",
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.7.0"
+  },
+  "author": "tastefinger",
+  "license": "Apache-2.0"
+}

@@ -4,6 +4,8 @@
 export interface LayerItem {
     id: string;
     content: string;
+    /** Bold text ranges, in UTF-16 offsets with an exclusive end. Independent of plant highlighting. */
+    bold?: [number, number][];
     /** Optional multiline notes on a task. Pinning the task is a local view preference. */
     note?: string;
     /** Last imported Notion fields, used to protect edits made in the garden. */
@@ -72,7 +74,7 @@ export interface SkyNode {
 }
 
 /** The kinds of item this client can draw. */
-export type ItemKind = 'gnome';
+export type ItemKind = 'gnome' | 'pumpkin' | 'snowman';
 
 /**
  * Something standing in the garden, placed from the Items menu.
@@ -93,6 +95,8 @@ export interface GardenItem {
     id: string;
     kind: string;
     x: number;
+    /** The first date of the season in which this item was hidden. */
+    hiddenFor?: string;
 }
 
 /**

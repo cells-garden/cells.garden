@@ -4,20 +4,20 @@ Canonical submission notes for the cells.garden Chrome extension.
 
 - Item ID: `cighiofbnmdgppphnofkgfoneldalbbf`
 - Publisher: `iverfinne`
-- Current replacement release: `0.2.2`
+- Current replacement release: `0.3.0`
 - Privacy policy: `https://cells.garden/privacy.html`
 - Homepage: `https://cells.garden/about/`
-- Support: `https://github.com/lukketsvane/cells.garden/issues`
+- Support: `https://github.com/cells-garden/cells.garden/issues`
 
 ## Beta update submission
 
-Upload 0.2.2 to the existing item after the release checks pass.
+Upload 0.3.0 to the existing item after the release checks pass.
 
 1. Open the item in the Chrome Web Store Developer Dashboard.
 2. Check the current package and review state. Only cancel a pending review if it must be replaced; do not cancel a published release.
-3. On **Package**, upload the 0.2.2 ZIP. `manifest.json` must be at the ZIP root.
+3. On **Package**, upload the 0.3.0 ZIP. `manifest.json` must be at the ZIP root.
 4. Re-check Store listing and Privacy practices against the copy below.
-5. Submit the 0.2.2 revision for review.
+5. Submit the 0.3.0 revision for review.
 
 Do not create a second store item. A built ZIP is not a published store update: confirm the review and publication state in the dashboard.
 

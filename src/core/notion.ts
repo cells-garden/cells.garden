@@ -108,6 +108,7 @@ export function planNotionImport(current: Garden, { source, tasks }: NotionTasks
                 continue;
             }
             const next = { ...old.item, content: title, isComplete, notion };
+            if (title !== old.item.content) delete next.bold;
             if (layer === old.layer) project[layer][old.index] = next;
             else {
                 moved.add(old.item);

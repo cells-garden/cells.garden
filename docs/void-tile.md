@@ -3,7 +3,25 @@
 The garden repeats `src/assets/void_tile.png` at **32 × 32 CSS pixels** through
 `.garden-canvas-viewport` in `src/core/void-tile.css`. The original PNG supplies
 both colour and transparency. Opaque artwork is valid. It is not an alpha mask.
-Web, Chrome and Obsidian share this asset; no separate exports are needed.
+Web, Chrome, desktop and Obsidian share this asset.
+
+## Wallpaper and display settings
+
+Open **Settings** in the garden menu and choose **Wallpaper** below **Scene**.
+**Void tile** uses the original artwork. **None** leaves the space around the
+garden plain. These choices stay on this device. **Accessibility** adds high
+contrast for board text, controls and keyboard focus. Ground and plant brightness
+can each be set from 85% to 115%. Reset either slider to return to 100%.
+
+The original file remains at its linked Figma path. Additional 32 × 32 native
+PNG exports in `src/assets/wallpaper/` appear automatically after a rebuild.
+For example, `tartan_1.png` appears as **Tartan 1**. The filename identifies the
+selection, so adding a new pattern keeps the current choice. Removing a selected
+pattern returns the display to the original tile.
+
+Author patterns in the master Figma file, register each linked export in the
+[asset index](../design/asset-map.json) and transfer updates using
+`npm run dev:design`. The usual design checks apply to every pattern.
 
 ## Design and review
 

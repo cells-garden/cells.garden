@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { GardenApp } from './app';
+import { accessibilitySettings } from './accessibility';
 import { avatarEl } from './avatar';
 import { AvatarEditorModal } from './avatar-editor';
 import { hourOf, skyAt, skyGradient, timeOf } from './garden-settings';
@@ -12,7 +13,7 @@ import { ICONS } from './icons';
 import { sameData } from './merge';
 import { DEFAULT_SETTINGS, type GardenSettings, type SkyNode } from './model';
 import { ShortcutsModal } from './modals';
-import { currentScene, setScene, type Scene } from './scene';
+import { currentScene, currentWallpaper, setScene, setWallpaper, wallpapers, type Scene } from './scene';
 import { attempt } from './share-ui';
 import { BIO_LIMIT, getProfile, type ProfileDetails, updateProfile, WEBSITE_LIMIT } from './sharing';
 import { Modal, Setting } from './ui';
@@ -127,13 +128,21 @@ export class SettingsModal extends Modal {
         }
 
         const scene = new Setting(contentEl).setName('Scene').setDesc('On this device.');
-        const select = scene.controlEl.createEl('select', { cls: 'dropdown' });
+        const select = scene.controlEl.createEl('select', { cls: 'dropdown', attr: { 'aria-label': 'Scene' } });
         for (const [value, label] of [['forest', 'Forest'], ['mountains', 'Mountains']] as [Scene, string][]) {
             const option = select.createEl('option', { text: label, attr: { value } });
             if (value === currentScene()) option.selected = true;
         }
         select.addEventListener('change', () => setScene(select.value as Scene));
 
+        new Setting(contentEl).setName('Wallpaper').setDesc('Behind the garden on this device.')
+            .addDropdown(dropdown => {
+                dropdown.selectEl.setAttribute('aria-label', 'Wallpaper');
+                for (const { value, label } of wallpapers) dropdown.addOption(value, label);
+                dropdown.setValue(currentWallpaper().value).onChange(setWallpaper);
+            });
+
+        accessibilitySettings(contentEl);
         gardenSettings(contentEl.createDiv(), this.app);
 
         new Setting(contentEl)

@@ -27,6 +27,18 @@ const appHost: HTMLElement = host;
 
 export const inExtension = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
 
+declare global {
+    interface Window {
+        gardenDesktop?: {
+            openGarden(): void;
+            resize(height: number): void;
+            dismiss(): void;
+        };
+    }
+}
+
+export const desktop = location.protocol === 'garden:' ? window.gardenDesktop : undefined;
+
 interface OAuthTakeResponse {
     ok: boolean;
     value?: unknown;
@@ -125,7 +137,7 @@ export const ready = bootGarden(appHost, inExtension ? {
         });
     },
     onClient: (client) => { authClient = client; },
-} : {});
+} : desktop ? { redirectTo: 'https://cells.garden/', emailCodeOnly: true } : {});
 
 if (inExtension) {
     chrome.runtime.onMessage.addListener((message) => {

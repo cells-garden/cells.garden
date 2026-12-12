@@ -8,6 +8,7 @@ on:
     paths:
       - 'src/**'
       - 'ext/**'
+      - 'desktop/**'
       - 'public/privacy/oauth-return.html'
       - 'public/privacy/oauth-return.js'
       - 'obsidian-plugin/**'
@@ -59,6 +60,8 @@ jobs:
       - run: npm run build:obsidian
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Verify the packaged Chrome extension
+        run: npm run test:ext
       - name: Obsidian plugin smoke
         run: npm run test:obsidian
       - name: Check compact Obsidian kanban
@@ -83,8 +86,8 @@ jobs:
           retention-days: 1
 
   release:
-    if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, desktop]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -93,11 +96,22 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: main
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: obsidian-plugin-release
           path: obsidian-plugin
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: chrome-extension-package
+          path: dist-ext
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: packages
+      - name: Check Windows download
+        run: test -s packages/cells.garden-win32-x64.zip
       - name: Commit the verified build if it changed
         run: |
           git add obsidian-plugin/main.js obsidian-plugin/styles.css obsidian-plugin/manifest.json
@@ -105,7 +119,6 @@ jobs:
             git config user.name tastefinger
             git config user.email 41840333+lukketsvane@users.noreply.github.com
             git commit -m "Build the Obsidian plugin"
-            git pull --rebase origin main
             git push origin HEAD:main
           fi
       - name: Attest the verified release files
@@ -124,17 +137,74 @@ jobs:
             echo "Release $version exists."
             exit 0
           fi
-          gh release create "$version" obsidian-plugin/main.js obsidian-plugin/manifest.json obsidian-plugin/styles.css \
-            --target "$(git rev-parse HEAD)" --title "$version" --notes "cells.garden for Obsidian, version $version."
+          (cd dist-ext && zip -qr ../cells.garden-chrome.zip .)
+          gh release create "$version" obsidian-plugin/main.js obsidian-plugin/manifest.json obsidian-plugin/styles.css cells.garden-chrome.zip packages/cells.garden-* \
+            --target "$(git rev-parse HEAD)" --title "$version" --notes "Download the desktop app or Chrome extension archive for your platform. For Obsidian, use main.js, manifest.json and styles.css together. See https://cells.garden/guide/ for setup."
       # Authenticated release lookups also find drafts. Check the same public
       # URLs the installer uses, including on runs that skipped publication.
-      - name: Verify public Obsidian downloads
+      - name: Verify public downloads
         run: |
           version=$(node -p "require('./manifest.json').version")
-          for file in main.js manifest.json styles.css; do
+          for file in main.js manifest.json styles.css cells.garden-chrome.zip cells.garden-win32-x64.zip; do
             curl --fail --location --silent --show-error --retry 4 --retry-all-errors \
               "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$version/$file" \
               --output "$RUNNER_TEMP/$file"
             test -s "$RUNNER_TEMP/$file"
+            if [ -f cells.garden-chrome.zip ]; then
+              case "$file" in
+                cells.garden-chrome.zip) source="$file" ;;
+                *.zip) source="packages/$file" ;;
+                *) source="obsidian-plugin/$file" ;;
+              esac
+              cmp "$source" "$RUNNER_TEMP/$file"
+            fi
           done
           node -e "require('node:assert/strict').deepEqual(require(process.env.RUNNER_TEMP + '/manifest.json'), require('./manifest.json'))"
+
+  desktop:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm ci --prefix desktop --ignore-scripts
+      - run: npm run build:desktop
+      - name: Test the packaged app
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a npm run test:desktop
+          else
+            npm run test:desktop
+          fi
+      - name: Archive the tested application
+        shell: bash
+        working-directory: dist-desktop
+        run: |
+          app="cells.garden-$(node -p "process.platform + '-' + process.arch")"
+          case "$RUNNER_OS" in
+            Windows) 7z a -tzip "$app.zip" "$app" ;;
+            macOS) ditto -c -k --keepParent "$app/cells.garden.app" "$app.zip" ;;
+            Linux) tar czf "$app.tar.gz" "$app" ;;
+          esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            dist-desktop/*.zip
+            dist-desktop/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

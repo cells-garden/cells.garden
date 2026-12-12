@@ -1,0 +1,34 @@
+/* Keep individual sprite highlights and animations independent of display brightness. */
+.garden-ground-layer { filter: var(--cells-ground-filter, none); }
+.garden-plant-wrapper { filter: var(--cells-plant-filter, none); }
+
+.setting-item-control.garden-brightness {
+    align-items: center;
+    flex: 0 1 auto;
+}
+
+.garden-brightness input[type="range"] {
+    width: min(32vw, 128px);
+    min-width: 0;
+}
+
+/* Restrict the palette to this app, including in an Obsidian workspace. */
+:root[data-garden-high-contrast] :is(.garden-bottom-half, .garden-context-menu, .cells-garden-modal, .popup-footer) {
+    color-scheme: dark;
+    --background-primary: #000;
+    --background-primary-alt: #111;
+    --background-secondary: #161616;
+    --background-modifier-border: #bfbfbf;
+    --background-modifier-hover: #333;
+    --text-normal: #fff;
+    --text-muted: #eee;
+    --text-faint: #ddd;
+    --interactive-accent: #ffdf64;
+    --text-on-accent: #000;
+    color: var(--text-normal);
+}
+
+:root[data-garden-high-contrast] :is(.garden-bottom-half, .garden-context-menu, .cells-garden-modal, .popup-footer) :focus-visible {
+    outline: 3px solid var(--interactive-accent);
+    outline-offset: -3px;
+}

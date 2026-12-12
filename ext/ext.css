@@ -76,6 +76,12 @@ html[data-context="popup"].popup-kanban-open body {
     height: 600px;
 }
 
+html[data-context="popup"].desktop-popup {
+    max-height: 100vh;
+    overflow-y: auto;
+    scrollbar-width: none;
+}
+
 html[data-context="popup"] body {
     display: flex;
     flex-direction: column;

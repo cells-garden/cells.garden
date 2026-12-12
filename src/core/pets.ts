@@ -11,7 +11,7 @@ import './shim';
 import type { GardenApp } from './app';
 import { CROW_PREVIEW_URL, mountCrow } from './crow';
 import { EXTRAS } from './extras';
-import { ITEM_TYPES } from './items';
+import { offeredItems } from './items';
 import type { GardenSettings } from './model';
 import { pictureTile } from './tiles';
 import { Modal } from './ui';
@@ -93,7 +93,7 @@ export class PetsModal extends Modal {
 
         if (!EXTRAS) {
             // Preview the available item and pet artwork until extras ship.
-            for (const type of [...ITEM_TYPES, ...PETS]) {
+            for (const type of [...offeredItems(), ...PETS]) {
                 pictureTile(grid, { kind: type.kind, label: type.label, preview: type.preview, state: 'Unavailable', disabled: true });
             }
             return;

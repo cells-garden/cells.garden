@@ -24,6 +24,7 @@
  */
 import { parseDocument } from 'yaml';
 import { assigneesOf } from './assign';
+import { boldRanges } from './bold';
 import { descriptionOf } from './description';
 import type { LayerItem, ProjectData } from './model';
 import { simpleHash } from './model';
@@ -100,6 +101,16 @@ function stringifyProjectFrontmatter(p: ProjectData): string {
     // The people cells are assigned to, the same way, and only when there are
     // any: every other plant keeps the plugin's bytes. The plugin ignores the key.
     const zones = [p.flowers, p.stem, p.roots, p.minerals];
+    // The original format reserves **...** for Highlight. Keep text formatting
+    // separate, just like notes and assignees, without changing plain exports.
+    if (zones.some(zone => zone.some(item => item.bold?.length))) {
+        yaml += 'bold:\n';
+        for (const zone of ['flowers', 'stem', 'roots', 'minerals'] as const) {
+            if (p[zone].some(item => item.bold?.length)) {
+                yaml += `  ${zone}: ${JSON.stringify(p[zone].map(item => boldRanges(item.bold, item.content.length)))}\n`;
+            }
+        }
+    }
     if (zones.some(zone => zone.some(item => item.note))) {
         // JSON strings are valid YAML here and keep line breaks, including checklists.
         yaml += 'notes:\n';
@@ -182,6 +193,7 @@ interface Frontmatter {
     /** The plant's tags: a list, or one line of them split by commas. Ours too. */
     tags?: unknown;
     images?: Record<string, string[]>;
+    bold?: Record<string, unknown>;
     notes?: Record<string, unknown>;
     notionPages?: Record<string, unknown>;
     /** Per zone, per cell: the account ids it is assigned to. Ours; absent from the plugin's files. */
@@ -294,6 +306,7 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
             const imgPaths = Array.isArray(images[category]) ? images[category] : [];
             const zonePeople: unknown[] = Array.isArray(people[category]) ? people[category] : [];
             const notes = fm.notes?.[category];
+            const formatting = fm.bold?.[category];
             const pages = fm.notionPages?.[category];
             return sectionBody.split('\n')
                 .map(line => line.trim())
@@ -309,10 +322,12 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
                     const imgPath: string | undefined = raw ? fromVaultAssetPath(String(raw)) : undefined;
                     const assignees = assigneesOf({ assignees: zonePeople[idx] });
                     const note: unknown = Array.isArray(notes) ? notes[idx] : undefined;
+                    const bold = boldRanges(Array.isArray(formatting) ? formatting[idx] : undefined, content.length);
 
                     return {
                         id: 'item_' + simpleHash(content) + '_' + idx,
                         content: content,
+                        ...(bold.length ? { bold } : {}),
                         ...(typeof note === 'string' && note ? { note } : {}),
                         isComplete: false,
                         ...notionBackupFields(Array.isArray(pages) ? pages[idx] : undefined),

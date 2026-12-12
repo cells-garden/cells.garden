@@ -72,7 +72,8 @@ export function setTag(project: Pick<ProjectData, 'tags'>, tag: string, on: bool
     else delete project.tags;
 }
 
-/** Whether a plant is out of sight: it carries a hidden tag. */
-export function isHidden(project: Pick<ProjectData, 'tags'>, hidden: ReadonlySet<string>): boolean {
+/** Solo temporarily replaces the hidden list, including on plants with several tags. */
+export function isHidden(project: Pick<ProjectData, 'tags'>, hidden: ReadonlySet<string>, solo = ''): boolean {
+    if (solo) return !hasTag(project, solo);
     return hidden.size > 0 && tagsOf(project).some(t => hidden.has(t.toLowerCase()));
 }

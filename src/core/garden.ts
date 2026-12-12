@@ -5,12 +5,14 @@ import type { GardenApp } from './app';
 import { allAssigned, assigneesOf, toggleAssignee } from './assign';
 import { PLANT_TYPES, plantTypeName } from './assets';
 import { avatarEl } from './avatar';
+import { drawTitle, readTitle } from './bold';
 import { ICONS, setIcon } from './icons';
 import { zoneIcon } from './zone-icons';
 import { cleanTag, gardenTags, hasTag, isHidden, MAX_TAG_LENGTH, setTag, tagKey, tagsOf } from './tags';
 import { descriptionOf, MAX_DESCRIPTION_LENGTH, setDescription } from './description';
 import { local } from './local';
 import { menuRow, openMenu, type MenuControls, type MenuItem } from './menu';
+import { editMentions } from './mentions';
 import type { CellTarget } from './notify-core';
 import { assigneeRoom, assigneeStack, type Person } from './people';
 import { ConfirmDeleteModal, CreateProjectModal, ShortcutsModal } from './modals';
@@ -19,6 +21,8 @@ import { mineralOpacity, nightShade, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
 import { snowCap, weatherAt } from './weather';
 import { startSnowfall } from './snowfall';
+import { Trail } from './trail';
+import { worldRect } from './world-rect';
 import { renderGardenItems } from './items';
 import { PanView } from './pan';
 import { PinnedNotes } from './pins';
@@ -201,6 +205,31 @@ function spriteOf(part: HTMLElement): SpritePixels | null {
     return (url && spritePixels.get(url)) || null;
 }
 
+/** A firefly can rest only on a visible stem or flower pixel. Work in world
+ * coordinates so panning, zoom and a board resize never move its perch. */
+function fireflyPerch(plant: HTMLElement | undefined, x: number, y: number): HTMLElement | null {
+    const stack = plant?.firstElementChild;
+    if (!plant || !stack || stack.classList.contains('is-standby-plant')) return null;
+    const dx = x - parseFloat(plant.style.left);
+    const dy = y - parseFloat(plant.style.top);
+    // Stems and flowers start at the horizon, nearest first. Only the first
+    // few can touch the flight path. A redraw can still be loading those.
+    for (const part of stack.children as HTMLCollectionOf<HTMLElement>) {
+        if (!part.matches('.garden-stem-part, .garden-flower-part')) break;
+        const top = parseFloat(part.style.top);
+        if (dy >= top + parseFloat(part.style.height)) break;
+        if (dy < top) continue;
+        const sprite = spriteOf(part);
+        if (!sprite) continue;
+        const col = Math.floor(dx / PIXEL_SCALE + sprite.width / 2);
+        const row = Math.floor((dy - top) / PIXEL_SCALE);
+        if (col < 0 || col >= sprite.width || row < 0 || row >= sprite.height) continue;
+        const u = part.dataset.flipped ? sprite.width - 1 - col : col;
+        if (sprite.alpha[row * sprite.width + u] > OPAQUE) return part;
+    }
+    return null;
+}
+
 /**
  * Whether a plant part has a pixel of its own at a point on screen. Its box
  * is its sprite at a whole number of pixels per art pixel, flipped on every
@@ -209,7 +238,7 @@ function spriteOf(part: HTMLElement): SpritePixels | null {
 function drawnAt(part: HTMLElement, clientX: number, clientY: number): boolean {
     const sprite = spriteOf(part);
     if (!sprite) return true;
-    const rect = part.getBoundingClientRect();
+    const rect = worldRect(part);
     if (!rect.width || !rect.height) return false;
     const column = Math.floor(((clientX - rect.left) / rect.width) * sprite.width);
     const row = Math.floor(((clientY - rect.top) / rect.height) * sprite.height);
@@ -224,7 +253,7 @@ function drawnAt(part: HTMLElement, clientX: number, clientY: number): boolean {
  * put a chip beside the air next to the part. A sprite not read is its box.
  */
 function drawnRect(part: HTMLElement, margin = 0): { left: number; top: number; right: number; bottom: number } {
-    const r = part.getBoundingClientRect();
+    const r = worldRect(part);
     const sprite = spriteOf(part);
     const d = sprite?.drawn;
     if (!sprite || !d || !r.width || !r.height) return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
@@ -402,7 +431,7 @@ export class GardenView extends View {
     private handleTouchStart = (e: TouchEvent) => {
         // A pinned chip's touches are its own: the touch adapter makes a second
         // tap an edit and a hold its menu, as on the board.
-        if (this.inPeek(e.target)) {
+        if (this.inPeek(e.target) || (e.target as HTMLElement).closest('.drawing-toolbar')) {
             this._touchTap = null;
             return;
         }
@@ -414,6 +443,15 @@ export class GardenView extends View {
         this.cancelSettle();
 
         if (e.touches.length === 1) {
+            if (this.isDrawingMode) {
+                // Delay the first dot so a second finger can start a pinch.
+                this._touchTap = null;
+                this.touchStroke = e.touches[0];
+                this.isActivelyErasing = this.selectedToolEraser;
+                this.lastDrawX = -1;
+                this.isTouchPanning = false;
+                return;
+            }
             // 1 Finger: Start Panning
             this.isTouchPanning = true;
             this.isPinching = false;
@@ -423,6 +461,7 @@ export class GardenView extends View {
             this.touchStartTranslateY = this.currentTranslateY;
             this._touchTap = { x: this.touchStartX, y: this.touchStartY, t: performance.now() };
         } else if (e.touches.length === 2) {
+            this.touchStroke = null;
             this._touchTap = null;
             // 2 Fingers: Start Pinching
             this.isTouchPanning = false;
@@ -448,6 +487,11 @@ export class GardenView extends View {
     private handleTouchMove = (e: TouchEvent) => {
         if (this.inPeek(e.target)) return;
         if (e.touches.length > 0) e.preventDefault(); // Prevent page scroll
+        if (this.touchStroke && e.touches.length === 1) {
+            if (this.lastDrawX < 0) this.drawOnCanvas(this.touchStroke);
+            this.drawOnCanvas(e.touches[0]);
+            return;
+        }
 
         const viewport = this.viewport;
         const world = this.world;
@@ -474,7 +518,12 @@ export class GardenView extends View {
                 let newZoom = this.initialPinchZoom * (currentDist / this.initialPinchDistance);
                 newZoom = Math.max(this.minZoomFor(world, viewport), Math.min(this.zoomMax, newZoom));
                 
-                // Adjust translate to keep the pinch center stationary (just like scroll wheel zoom)
+                // In drawing mode two fingers also pan, leaving one finger free to draw.
+                if (this.isDrawingMode) {
+                    const rect = viewport.getBoundingClientRect();
+                    this.pinchCenterX = (t1.clientX + t2.clientX) / 2 - rect.left;
+                    this.pinchCenterY = (t1.clientY + t2.clientY) / 2 - rect.top;
+                }
                 this.currentTranslateX = this.pinchCenterX - (this.pinchWorldX * newZoom);
                 this.currentTranslateY = this.pinchCenterY - (this.pinchWorldY * newZoom);
                 this.zoom = newZoom;
@@ -485,12 +534,20 @@ export class GardenView extends View {
     };
 
     private handleTouchEnd = (e: TouchEvent) => {
+        if (this.touchStroke) {
+            if (e.type !== 'touchcancel') {
+                if (this.lastDrawX < 0) this.drawOnCanvas(this.touchStroke);
+                if (e.changedTouches[0]) this.drawOnCanvas(e.changedTouches[0]);
+            }
+            this.touchStroke = null;
+            return;
+        }
         // If all fingers are lifted, stop everything and save the view state
         if (e.touches.length === 0) {
             const tap = this._touchTap;
             this._touchTap = null;
             const end = e.changedTouches[0];
-            if (tap && end && Math.hypot(end.clientX - tap.x, end.clientY - tap.y) < 8) {
+            if (tap && end && e.type !== 'touchcancel' && Math.hypot(end.clientX - tap.x, end.clientY - tap.y) < 8) {
                 // touchstart is preventDefault()'d so iOS does not reliably synthesize
                 // the click listener attached to a plant part. Resolve the part under
                 // the lifted finger directly: with the board on screen a tap focuses its
@@ -498,7 +555,14 @@ export class GardenView extends View {
                 // a hold its cell's menu too, as a hold does on the board (touch.ts).
                 const target = this.containerEl.ownerDocument.elementFromPoint(end.clientX, end.clientY);
                 const held = performance.now() - tap.t >= HOLD_MS;
-                if (this.peeking()) {
+                // The worm can be only a few pixels high on a phone. Keep its
+                // finger target usable without taking taps on a plant's pixels.
+                const worm = this.wormHitboxEl && worldRect(this.wormHitboxEl);
+                const onWorm = worm && Math.abs(end.clientX - worm.left - worm.width / 2) <= Math.max(22, worm.width / 2)
+                    && Math.abs(end.clientY - worm.top - worm.height / 2) <= Math.max(22, worm.height / 2);
+                if (!this.openCell && onWorm && !this.partAt(end.clientX, end.clientY, target)) {
+                    this.enterDrawingMode();
+                } else if (this.peeking()) {
                     if (held) this.holdPart(end.clientX, end.clientY, target ?? e.target);
                     else this.tapGarden(end.clientX, end.clientY, target ?? e.target);
                 } else if (!held) {
@@ -536,7 +600,7 @@ export class GardenView extends View {
             zoom: this.zoom,
             translateX: this.currentTranslateX,
             translateY: this.currentTranslateY,
-            kanbanScrollLeft: scrollContainer ? scrollContainer.scrollLeft : 0,
+            kanbanScrollLeft: scrollContainer ? scrollContainer.scrollLeft - this.boardOrigin(scrollContainer) : 0,
             kanbanScrollTop: scrollContainer ? scrollContainer.scrollTop : 0,
             viewportWidth: viewport?.offsetWidth || undefined,
             viewportHeight: viewport?.offsetHeight || undefined,
@@ -606,7 +670,7 @@ export class GardenView extends View {
     private nightSkyState: 'unrolled' | 'dead' | 'normal' | 'shower' = 'unrolled';
 
     private startShootingStars() {
-        if (this.shootingStarRAF !== null) return;
+        if (this.shootingStarRAF !== null || !this.shootingStarCanvas) return;
         const win = this.containerEl.ownerDocument.defaultView || window;
 
         /** A star anywhere in the top half of the sky. Without an angle, any angle. */
@@ -831,7 +895,8 @@ export class GardenView extends View {
     private wormElRefs: HTMLElement[] = [];
     private wormPixelSize = 4;
     private wormSpeed = 960; // ms per tick (1/3 of current speed)
-    private wormTrailCanvas: HTMLCanvasElement | null = null;
+    /** The worm's tunnels and the drawings on the ground (trail.ts), kept from one garden drawn to the next. */
+    private trail: Trail | null = null;
     private wormIsRunning = false;
     private wormHitboxEl: HTMLElement | null = null;
     private _savedWormSegments: { x: number; y: number }[] | null = null;
@@ -849,7 +914,7 @@ export class GardenView extends View {
         drx: number; dry: number; // Radius velocities for morphing loops!
         spX: number; spY: number; 
         phase: number;
-        isLanded: boolean;
+        perch: HTMLElement | null;
         landedUntil: number;
         landedX: number;
         landedY: number;
@@ -882,6 +947,7 @@ export class GardenView extends View {
     private selectedToolEraser = false; // Tracks which toolbar button is active
     private isActivelyErasing = false;  // Tracks what the current mouse stroke is doing
     private isCurrentlyDrawing = false;
+    private touchStroke: Touch | null = null;
     private drawingToolbarEl: HTMLElement | null = null;
     private lastDrawX = 0;
     private lastDrawY = 0;
@@ -1069,13 +1135,11 @@ export class GardenView extends View {
 
             // Draw trail pixel on canvas (dirt tunnel effect)
             // Canvas is ground-only, so offset Y by groundLineY
-            if (this.wormTrailCanvas) {
-                const ctx = this.wormTrailCanvas.getContext('2d');
-                if (ctx) {
-                    ctx.fillStyle = 'rgba(0, 0, 0, 1)';
-                    ctx.fillRect(oldTail.x, oldTail.y - groundLineY, seg, seg);
-                }
-            }
+            const tunnel = { x: oldTail.x, y: oldTail.y - groundLineY, width: seg, height: seg };
+            this.trail?.draw(tunnel, (ctx) => {
+                ctx.fillStyle = 'rgba(0, 0, 0, 1)';
+                ctx.fillRect(tunnel.x, tunnel.y, seg, seg);
+            });
 
             // Update DOM
             this.wormElRefs.forEach((el, i) => {
@@ -1168,17 +1232,18 @@ export class GardenView extends View {
 
 
     // --- The Firefly Logic ---
-    private createFireflies(parent: HTMLElement, skyHeight: number) {
+    private createFireflies(parent: HTMLElement, skyHeight: number, width: number) {
         this.fireflySkyHeight = skyHeight;
         this.fireflyState = [];
         parent.empty();
 
-        const touch = this.containerEl.ownerDocument.defaultView?.matchMedia('(pointer: coarse)').matches;
+        const touch = parent.ownerDocument.documentElement.hasAttribute('data-lite')
+            || parent.ownerDocument.defaultView?.matchMedia('(pointer: coarse)').matches;
         const count = Math.min(MAX_FIREFLIES, Math.max(0, Math.round(touch ? this.app.settings.mobileFireflies : this.app.settings.fireflies) || 0));
         for (let i = 0; i < count; i++) {
             const el = parent.createDiv("garden-firefly");
 
-            const cx = Math.random() * parent.offsetWidth;
+            const cx = Math.random() * width;
             const minStartY = Math.max(10, skyHeight - 100);
             const maxStartY = skyHeight - 10;
             const cy = minStartY + (Math.random() * (maxStartY - minStartY));
@@ -1202,19 +1267,19 @@ export class GardenView extends View {
             const phase = Math.random() * Math.PI * 2;
 
             const blinkDuration = 1.5 + Math.random() * 2.5;
-            el.style.animation = `garden-firefly-blink ${blinkDuration}s ease-in-out infinite`;
+            el.style.setProperty('--blink-duration', `${blinkDuration}s`);
             
             this.fireflyState.push({ 
                 el, cx, cy, vx, vy, rx, ry, drx, dry, spX, spY, phase, 
-                isLanded: false, landedUntil: 0, landedX: 0, landedY: 0 
+                perch: null, landedUntil: 0, landedX: 0, landedY: 0
             });
             
-            el.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
+            el.style.transform = `translate(${cx}px, ${cy}px)`;
         }
     }
 
     private startFireflies() {
-        if (this.fireflyRAF !== null) return;
+        if (this.fireflyRAF !== null || !this.fireflyState.length) return;
 
         // 1. Fade them in
         for (const f of this.fireflyState) {
@@ -1222,37 +1287,25 @@ export class GardenView extends View {
         }
 
         const world = this.world;
-        if (!world) return;
+        if (!world || this.motionPreference.matches) return;
 
-        // Cache plant bounds for landing
-        const plantWrappers = Array.from(world.querySelectorAll<HTMLElement>('.garden-plant-wrapper'));
-        const plantBounds = plantWrappers.map(p => {
-            if (!p.querySelector('.garden-stem-part, .garden-flower-part')) return null;
-            const leftStr = p.style.left;
-            const center = leftStr ? parseFloat(leftStr) : 0;
-            const width = parseInt(p.dataset.width || '30'); 
-            return { left: center - (width / 2), right: center + (width / 2) };
-        }).filter(b => b !== null) as { left: number, right: number }[];
+        const plants = world.querySelectorAll<HTMLElement>('.garden-plant-wrapper');
+        const firstCentre = plants.length ? parseFloat(plants[0].style.left) : 0;
+        const maxX = parseFloat(world.style.width) - 10;
 
         const win = this.containerEl.ownerDocument.defaultView || window;
 
         const animate = (time: number) => {
-            const maxX = world.offsetWidth - 10;
             const minY = this.fireflySkyHeight - 350; 
             const maxY = this.fireflySkyHeight - 5;   
 
             for (const f of this.fireflyState) {
                 // --- LANDED STATE ---
-                if (f.isLanded) {
-                    if (time < f.landedUntil) {
-                        f.el.style.transform = `translate3d(${f.landedX}px, ${f.landedY}px, 0)`;
-                        continue; 
-                    } else {
-                        // Take off!
-                        f.isLanded = false;
-                        f.cx = f.landedX;
-                        f.cy = f.landedY;
-                    }
+                if (f.perch) {
+                    if (f.perch.isConnected && time < f.landedUntil) continue;
+                    f.perch = null;
+                    f.cx = f.landedX;
+                    f.cy = f.landedY;
                 }
 
                 // --- WANDERING DRIFT CENTER ---
@@ -1300,29 +1353,22 @@ export class GardenView extends View {
                 if (f.ry < 5 || f.ry > 60) f.dry *= -1;
 
                 // --- LISSAJOUS FLUTTER ---
-                let x = f.cx + Math.sin(time * f.spX + f.phase) * f.rx;
-                let y = f.cy + Math.sin(time * f.spY + f.phase) * f.ry;
+                const x = f.cx + Math.sin(time * f.spX + f.phase) * f.rx;
+                const y = f.cy + Math.sin(time * f.spY + f.phase) * f.ry;
 
                 // --- LANDING DETECTION ---
-                const isNearGround = y >= this.fireflySkyHeight - 60;
-                
-                if (isNearGround) {
-                    for (const bound of plantBounds) {
-                        if (x >= bound.left && x <= bound.right) {
-                            if (Math.random() < 0.02) {
-                                f.isLanded = true;
-                                f.landedX = x;
-                                f.landedY = y;
-                                f.landedUntil = time + 4000 + Math.random() * 56000;
-                                f.el.style.transform = `translate3d(${f.landedX}px, ${f.landedY}px, 0)`;
-                                break;
-                            }
-                        }
+                if (y >= this.fireflySkyHeight - 60 && Math.random() < 0.02) {
+                    const middle = x + PIXEL_SCALE / 2;
+                    const slot = Math.round((middle - firstCentre) / PLANT_SPACING);
+                    f.perch = fireflyPerch(plants[slot], middle, y + PIXEL_SCALE / 2);
+                    if (f.perch) {
+                        f.landedX = x;
+                        f.landedY = y;
+                        f.landedUntil = time + 4000 + Math.random() * 56000;
                     }
-                    if (f.isLanded) continue;
                 }
 
-                f.el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+                f.el.style.transform = `translate(${x}px, ${y}px)`;
             }
 
             this.fireflyRAF = win.requestAnimationFrame(animate);
@@ -1390,7 +1436,7 @@ export class GardenView extends View {
     private updateSky?: () => void;
     private readonly motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
     private motionChanged = () => {
-        if (EXTRAS || this.world?.classList.contains('is-snowing')) this.scheduleRender();
+        if (EXTRAS || this.fireflyState.length || this.world?.classList.contains('is-snowing')) this.scheduleRender();
     };
 
     // A hidden Obsidian leaf still shares the active window's animation clock.
@@ -1444,7 +1490,7 @@ export class GardenView extends View {
     }
 
     private layoutHeld(): boolean {
-        return this._boardDragging || !!this._resizeCleanup || this.notes.holdingGrip;
+        return this._boardDragging || this.isCurrentlyDrawing || !!this.touchStroke || !!this._resizeCleanup || this.notes.holdingGrip;
     }
 
     /** onOpen, debounced, so a run of fast edits draws the garden once. */
@@ -1497,18 +1543,17 @@ export class GardenView extends View {
                 this.zoom = persistedState.zoom;
                 this.currentTranslateX = persistedState.translateX;
                 this.currentTranslateY = persistedState.translateY;
-                scrollStates.selectors = scrollStates.selectors.map(s => {
-                    if (s.selector.startsWith('.kanban-scroll-container')) {
-                        return { ...s, scrollLeft: persistedState.kanbanScrollLeft, scrollTop: persistedState.kanbanScrollTop };
-                    }
-                    return s;
+                // There may be no board to sample on a cold start.
+                scrollStates.selectors.push({
+                    selector: '.kanban-scroll-container[0]',
+                    scrollLeft: persistedState.kanbanScrollLeft,
+                    scrollTop: persistedState.kanbanScrollTop,
                 });
             }
             // If no persistedState, we do nothing! this.zoom and this.currentTranslateX naturally persist!
 
 
             // Save canvas/camera anchors before DOM is destroyed.
-            const oldTrail = this.wormTrailCanvas;
             const oldGroundLineY = this._dynamicGroundLineY;
             const oldViewport = this.viewport;
             const oldGroundRatio = oldViewport ? this.groundScreenRatio(oldViewport) : null;
@@ -1552,10 +1597,14 @@ export class GardenView extends View {
             if (!this.openCell) this.drawPins();
             this.restorePeek();
             if (this.isDrawingMode) this.attachDrawingMode();
-            // Copy directly between canvases. Encoding the whole underground
-            // area as PNG on each edit was blocking the host's UI thread.
-            if (oldTrail?.width && oldTrail.height && this.wormTrailCanvas) {
-                this.wormTrailCanvas.getContext('2d')?.drawImage(oldTrail, 0, this._dynamicGroundLineY - oldGroundLineY);
+            // Only transfer tiles when this stage wins. They stay at the same
+            // depth below the horizon, even when a taller plant extends the sky.
+            const layer = container.querySelector<HTMLElement>('.garden-worm-trail-layer');
+            if (layer) {
+                const next = new Trail(layer, layer.offsetWidth, layer.offsetHeight);
+                if (this.trail) next.adopt(this.trail);
+                this.trail = next;
+                for (const segment of this._savedWormSegments ?? []) segment.y += this._dynamicGroundLineY - oldGroundLineY;
             }
 
             // --- VIEW RESTORATION ---
@@ -1597,7 +1646,7 @@ export class GardenView extends View {
                                 const columnStep = firstCol && secondCol
                                     ? secondCol.offsetLeft - firstCol.offsetLeft
                                     : (firstCol?.offsetWidth ?? 0);
-                                scrollContainer.scrollLeft = columnStep > 0
+                                scrollContainer.scrollLeft = columnStep > 0 && !this.boardOrigin(scrollContainer)
                                     ? Math.round(middle / columnStep) * columnStep
                                     : middle;
                             }
@@ -1631,6 +1680,8 @@ export class GardenView extends View {
 
     // --- Drawing Mode ---
     private enterDrawingMode() {
+        if (this.isDrawingMode) return;
+        this.hidePeek();
         this.isDrawingMode = true;
         this.selectedToolEraser = false;
         this.attachDrawingMode();
@@ -1655,6 +1706,7 @@ export class GardenView extends View {
     private exitDrawingMode() {
         this.isDrawingMode = false;
         this.isCurrentlyDrawing = false;
+        this.touchStroke = null;
         delete this.containerEl.ownerDocument.documentElement.dataset.drawing;
         this.drawingToolbarEl?.remove();
         this.drawingToolbarEl = null;
@@ -1697,47 +1749,58 @@ export class GardenView extends View {
         e.preventDefault();
     };
 
-    private screenToCanvasCoords(e: MouseEvent): { x: number; y: number } | null {
-        if (!this.wormTrailCanvas) return null;
-        const rect = this.wormTrailCanvas.getBoundingClientRect();
-        // rect is the CSS-displayed size of the canvas (affected by zoom/pan transform)
-        // canvas.width/height is the pixel resolution
-        const scaleX = this.wormTrailCanvas.width / rect.width;
-        const scaleY = this.wormTrailCanvas.height / rect.height;
+    private screenToCanvasCoords(e: MouseEvent | Touch): { x: number; y: number } | null {
+        const layer = this.trail?.layer;
+        if (!layer) return null;
+        const rect = worldRect(layer);
+        if (!rect.width || !rect.height) return null;
+        // rect is the CSS-displayed size of the ground (affected by zoom/pan transform)
+        // offsetWidth/offsetHeight is its size in world pixels, a trail pixel each
+        const scaleX = layer.offsetWidth / rect.width;
+        const scaleY = layer.offsetHeight / rect.height;
         return {
             x: (e.clientX - rect.left) * scaleX,
             y: (e.clientY - rect.top) * scaleY
         };
     }
 
-    private drawOnCanvas(e: MouseEvent) {
-        if (!this.wormTrailCanvas) return;
-        const ctx = this.wormTrailCanvas.getContext('2d');
-        if (!ctx) return;
+    private drawOnCanvas(e: MouseEvent | Touch) {
+        const trail = this.trail;
+        if (!trail) return;
         const coords = this.screenToCanvasCoords(e);
         if (!coords) return;
 
         const brush = this.isActivelyErasing ? 32 : 4;
-        ctx.fillStyle = 'rgba(0, 0, 0, 1)';
-        ctx.strokeStyle = 'rgba(0, 0, 0, 1)';
+        const erasing = this.isActivelyErasing;
+        const from = this.lastDrawX >= 0 ? { x: this.lastDrawX, y: this.lastDrawY } : coords;
+        // All the stroke can reach: the line between its ends, a brush wide, with its square caps.
+        const reach = {
+            x: Math.min(from.x, coords.x) - brush,
+            y: Math.min(from.y, coords.y) - brush,
+            width: Math.abs(coords.x - from.x) + 2 * brush,
+            height: Math.abs(coords.y - from.y) + 2 * brush,
+        };
+        trail.draw(reach, (ctx) => {
+            ctx.fillStyle = 'rgba(0, 0, 0, 1)';
+            ctx.strokeStyle = 'rgba(0, 0, 0, 1)';
 
-        if (this.isActivelyErasing) {
-            // A round eraser, rubbing the tunnels back out.
-            ctx.globalCompositeOperation = 'destination-out';
-            ctx.beginPath();
-            ctx.arc(coords.x, coords.y, brush / 2, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.globalCompositeOperation = 'source-over';
-        } else if (this.lastDrawX >= 0) {
-            ctx.lineWidth = brush;
-            ctx.lineCap = 'square';
-            ctx.beginPath();
-            ctx.moveTo(this.lastDrawX, this.lastDrawY);
-            ctx.lineTo(coords.x, coords.y);
-            ctx.stroke();
-        } else {
-            ctx.fillRect(coords.x - brush / 2, coords.y - brush / 2, brush, brush);
-        }
+            if (erasing) ctx.globalCompositeOperation = 'destination-out';
+            if (erasing && this.lastDrawX < 0) {
+                // A round eraser, rubbing the tunnels back out.
+                ctx.beginPath();
+                ctx.arc(coords.x, coords.y, brush / 2, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (this.lastDrawX >= 0) {
+                ctx.lineWidth = brush;
+                ctx.lineCap = erasing ? 'round' : 'square';
+                ctx.beginPath();
+                ctx.moveTo(this.lastDrawX, this.lastDrawY);
+                ctx.lineTo(coords.x, coords.y);
+                ctx.stroke();
+            } else {
+                ctx.fillRect(coords.x - brush / 2, coords.y - brush / 2, brush, brush);
+            }
+        }, !erasing);
 
         this.lastDrawX = coords.x;
         this.lastDrawY = coords.y;
@@ -1759,7 +1822,10 @@ export class GardenView extends View {
             { glyph: '✕', label: 'Exit drawing mode', onClick: () => this.exitDrawingMode() },
         ];
         for (const tool of tools) {
-            const btn = row.createEl('button', { cls: 'drawing-toolbar-btn', text: tool.glyph, attr: { type: 'button' } });
+            const btn = row.createEl('button', {
+                cls: 'drawing-toolbar-btn', text: tool.glyph,
+                attr: { type: 'button', 'aria-label': tool.label },
+            });
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 tool.onClick();
@@ -1778,8 +1844,7 @@ export class GardenView extends View {
     }
 
     private clearDrawing() {
-        const ctx = this.wormTrailCanvas?.getContext('2d');
-        if (ctx && this.wormTrailCanvas) ctx.clearRect(0, 0, this.wormTrailCanvas.width, this.wormTrailCanvas.height);
+        this.trail?.clear();
     }
 
     /** The label under the buttons: what the pointer is over, or the tool in hand. */
@@ -1985,6 +2050,8 @@ export class GardenView extends View {
         this.saveViewStateNow();
 
         this.pauseScene();
+        this.trail?.clear();
+        this.trail = null;
         this._renderDebounce = stop(this._renderDebounce);
 
         for (const [type, fn] of [
@@ -2046,7 +2113,7 @@ export class GardenView extends View {
 
     private handleKanbanMouseMove = (e: MouseEvent) => {
         if (!this.isPanningKanban) return;
-        const container = this.containerEl.querySelector<HTMLElement>('.kanban-scroll-container');
+        const container = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
         if (!container) return;
 
         const dx = e.clientX - this.kanbanStartX;
@@ -2059,7 +2126,7 @@ export class GardenView extends View {
     private handleKanbanMouseUp = () => {
         if (!this.isPanningKanban) return;
         this.isPanningKanban = false;
-        const container = this.containerEl.querySelector<HTMLElement>('.kanban-scroll-container');
+        const container = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
         if (container) {
             container.setCssStyles({ cursor: '', userSelect: '' });
         }
@@ -2607,7 +2674,9 @@ export class GardenView extends View {
         if (cell.zone) {
             zoneIcon(chip, cell.zone, ZONE_LABELS[cell.zone]);
         }
-        const text = chip.createSpan({ cls: 'garden-peek-text', text: cell.text });
+        const text = chip.createSpan({ cls: 'garden-peek-text' });
+        if (cell.item) drawTitle(text, cell.item);
+        else text.setText(cell.text);
         if (cell.zone && cell.item?.id === this._peekDraft) text.dataset.placeholder = ZONE_PLACEHOLDERS[cell.zone];
         // The seed wears its plant's hue, as on the board.
         if (!cell.zone) text.style.filter = `hue-rotate(${cell.project.hue ?? 0}deg)`;
@@ -2677,7 +2746,7 @@ export class GardenView extends View {
         const others = Array.from(viewport.querySelectorAll<HTMLElement>(PART))
             .filter(el => {
                 if (el === part) return false;
-                const b = inFrame(el.getBoundingClientRect());
+                const b = inFrame(worldRect(el));
                 return b.right > reach.left && b.left < reach.right && b.bottom > reach.top && b.top < reach.bottom;
             })
             .map(el => inFrame(drawnRect(el)));
@@ -2752,7 +2821,8 @@ export class GardenView extends View {
         const field = chip.querySelector<HTMLElement>('.garden-peek-text');
         if (field) field.contentEditable = 'false';
         const cell = peek ? this.peekCell(peek.itemId, peek.projectId) : null;
-        const text = field?.getText().trim() ?? '';
+        const title = field ? readTitle(field) : { content: '' };
+        const text = title.content;
         const draft = !!peek && peek.itemId === this._peekDraft;
         if (draft) this._peekDraft = null;
         if (draft && peek && (!keep || !text)) {
@@ -2762,14 +2832,16 @@ export class GardenView extends View {
             if (this._peek === peek) this.hidePeek();
             return;
         }
-        if (keep && peek && cell && text && text !== cell.text) {
-            if (cell.item) this.keepText(cell.item, text);
+        if (keep && peek && cell && text && (cell.item || text !== cell.text)) {
+            if (cell.item) this.keepText(cell.item, title);
             else this.renameSeed(cell.project, text);
             // The board under the garden says the same.
             const boardCell = this.kanbanCell(peek.itemId, peek.projectId);
             if (boardCell) {
-                boardCell.setText(text);
-                if (cell.item) this.paintAssignees(boardCell, cell.item);
+                if (cell.item) {
+                    drawTitle(boardCell, cell.item);
+                    this.paintAssignees(boardCell, cell.item);
+                } else boardCell.setText(text);
             }
         }
         if (field && this.containerEl.ownerDocument.activeElement === field) field.blur();
@@ -3003,14 +3075,25 @@ export class GardenView extends View {
             if (extra > 0) world.style.setProperty('--soil-extension', `${extra}px`);
             else world.style.removeProperty('--soil-extension');
         }
-        // Standard 2D camera math: origin at top-left makes centering predictable
+        // A transform alone can leave a backing layer at the full size of a
+        // large garden on a high-DPI phone. Reduce its layout scale in powers
+        // of two, leaving the smooth part of the pinch to the transform.
+        const layoutScale = this.zoom < 0.5 && world.classList.contains('large-mobile-world') && CSS.supports('zoom', '0.5')
+            ? 2 ** Math.ceil(Math.log2(this.zoom)) : 1;
+        world.style.zoom = layoutScale === 1 ? '' : String(layoutScale);
         world.setCssStyles({ transformOrigin: '0 0' });
-        world.style.transform = `translate(${this.currentTranslateX}px, ${this.currentTranslateY}px) scale(${this.zoom})`;
+        world.style.transform = `translate(${this.currentTranslateX / layoutScale}px, ${this.currentTranslateY / layoutScale}px) scale(${this.zoom / layoutScale})`;
         this.notes.move(this.currentTranslateX, this.currentTranslateY + this._dynamicGroundLineY * this.zoom, this.zoom);
         this.followPeek();
     }
 
     // --- Scroll Position Preservation ---
+    /** Boards with room on both sides save the offset from their centred position. */
+    private boardOrigin(board: HTMLElement) {
+        const space = board.ownerDocument.defaultView?.getComputedStyle(board, '::before').width;
+        return space && parseFloat(space) > 0 ? (board.scrollWidth - board.clientWidth) / 2 : 0;
+    }
+
     saveScrollPositions(): { scrollTop: number; selectors: { selector: string; scrollTop: number; scrollLeft: number }[] } {
         const selectors = ['.kanban-scroll-container', '.kanban-list', '.seed-content', '.column-body'];
         const entries: { selector: string; scrollTop: number; scrollLeft: number }[] = [];
@@ -3018,7 +3101,8 @@ export class GardenView extends View {
         for (const selector of selectors) {
             this.containerEl.querySelectorAll(selector).forEach((el, i) => {
                 const htmlEl = el as HTMLElement;
-                entries.push({ selector: `${selector}[${i}]`, scrollTop: htmlEl.scrollTop, scrollLeft: htmlEl.scrollLeft });
+                const origin = selector === '.kanban-scroll-container' ? this.boardOrigin(htmlEl) : 0;
+                entries.push({ selector: `${selector}[${i}]`, scrollTop: htmlEl.scrollTop, scrollLeft: htmlEl.scrollLeft - origin });
             });
         }
 
@@ -3034,7 +3118,8 @@ export class GardenView extends View {
                 const htmlEl = els[parseInt(match[2])] as HTMLElement | undefined;
                 if (!htmlEl) continue;
                 if (htmlEl.scrollTop !== entry.scrollTop) htmlEl.scrollTop = entry.scrollTop;
-                if (htmlEl.scrollLeft !== entry.scrollLeft) htmlEl.scrollLeft = entry.scrollLeft;
+                const left = entry.scrollLeft + (match[1] === '.kanban-scroll-container' ? this.boardOrigin(htmlEl) : 0);
+                if (htmlEl.scrollLeft !== left) htmlEl.scrollLeft = left;
             }
         };
         // At once, before the swapped-in board paints, or it shows at the top for a
@@ -3096,6 +3181,7 @@ export class GardenView extends View {
         
         // Attach the pan listener
         scrollContainer.addEventListener('mousedown', this.handleKanbanMouseDown);
+        scrollContainer.addEventListener('scroll', () => this.scheduleViewStateSave(), { passive: true });
         scrollContainer.addEventListener('auxclick', (e) => e.preventDefault()); // Prevent middle-click autoscroll bug
 
         const addLeftBtn = scrollContainer.createEl('button', {
@@ -3171,6 +3257,8 @@ export class GardenView extends View {
      */
     private syncKanbanSeedLine(scrollContainer: HTMLElement) {
         const columns = Array.from(scrollContainer.querySelectorAll<HTMLElement>(':scope > .project-column'));
+        scrollContainer.style.setProperty('--garden-column-count', String(columns.length));
+        scrollContainer.toggleClass('is-single', columns.length === 1);
         if (columns.length === 0) {
             scrollContainer.setCssProps({ '--kanban-seed-offset': '' });
             return;
@@ -3228,21 +3316,30 @@ export class GardenView extends View {
         const groundHeight = Math.max(maxUnderground + 160, BASE_GROUND);
         this._dynamicGroundLineY = skyHeight;
         world.style.height = `${skyHeight + groundHeight}px`;
+        if (calculatedWidth * (skyHeight + groundHeight) > 4_000_000 &&
+                (viewport.ownerDocument.documentElement.hasAttribute('data-lite') || window.matchMedia('(pointer: coarse)').matches)) {
+            world.addClass('large-mobile-world');
+        }
         // Every layer's placement is written against these two (see styles.css).
         world.style.setProperty('--sky', `${skyHeight}px`);
         world.style.setProperty('--ground', `${groundHeight}px`);
 
-        const { snow, frost } = weatherAt();
+        const drawnOn = new Date();
+        const { snow, frost } = weatherAt(drawnOn);
         world.toggleClass('is-snowing', snow);
         world.toggleClass('is-frosty', frost);
         const skyColorLayer = world.createDiv("garden-sky-color-layer");
 
         // The stars canvas is one screen pixel per art pixel; CSS scales it up.
         const shootingStarLayer = world.createDiv("garden-shooting-star-layer");
-        const ssCanvas = shootingStarLayer.createEl('canvas');
-        ssCanvas.width = Math.floor(calculatedWidth / PIXEL_SCALE);
-        ssCanvas.height = Math.floor(skyHeight / PIXEL_SCALE);
-        this.shootingStarCanvas = ssCanvas;
+        // The lite stylesheet hides this layer. Avoid allocating or animating it.
+        this.shootingStarCanvas = null;
+        if (!viewport.ownerDocument.documentElement.hasAttribute('data-lite')) {
+            const ssCanvas = shootingStarLayer.createEl('canvas');
+            ssCanvas.width = Math.floor(calculatedWidth / PIXEL_SCALE);
+            ssCanvas.height = Math.floor(skyHeight / PIXEL_SCALE);
+            this.shootingStarCanvas = ssCanvas;
+        }
 
         // Satellites are elements, not canvas, so they move smoothly.
         this.satelliteLayer = world.createDiv("garden-satellite-layer");
@@ -3260,8 +3357,12 @@ export class GardenView extends View {
         const cloudLayer = world.createDiv("garden-cloud-layer");
         cloudLayer.style.backgroundImage = `url(${cloudUrl})`;
         cloudLayer.style.backgroundSize = `${cloudScaledW}px ${cloudScaledH}px`;
-        // Through a variable, so light mode (styles.css) can stop it without !important.
-        cloudLayer.setCssProps({ '--garden-cloud-animation': `garden-cloud-scroll ${CLOUD_SCROLL_DURATION}s linear infinite` });
+        // A phone repaints only the strip the clouds actually fill, once per moving pixel.
+        const timing = viewport.ownerDocument.documentElement.hasAttribute('data-lite') ? `steps(${cloudScaledW})` : 'linear';
+        cloudLayer.setCssProps({
+            '--garden-cloud-animation': `garden-cloud-scroll ${CLOUD_SCROLL_DURATION}s ${timing} infinite`,
+            '--garden-cloud-height': `${cloudScaledH}px`,
+        });
         // The keyframes scroll by the cloud's own width.
         cloudLayer.setCssProps({ '--garden-cloud-width': `${cloudScaledW}px` });
 
@@ -3275,11 +3376,7 @@ export class GardenView extends View {
         groundLayer.style.backgroundSize = `${tile}px ${tile}px`;
 
         // The worm's tunnels, and whatever anyone drew: the ground only.
-        const trailLayer = world.createDiv("garden-worm-trail-layer");
-        const trailCanvas = trailLayer.createEl('canvas');
-        trailCanvas.width = calculatedWidth;
-        trailCanvas.height = groundHeight;
-        this.wormTrailCanvas = trailCanvas;
+        world.createDiv("garden-worm-trail-layer");
 
         const wormLayer = world.createDiv("garden-worm-layer");
         const reducedMotion = this.motionPreference.matches;
@@ -3310,15 +3407,6 @@ export class GardenView extends View {
         const grassImg = await loadImage(grassUrl);
         const grassLayer = world.createDiv("garden-grass-layer");
         grassLayer.style.backgroundImage = `url(${grassUrl})`;
-        // On a snowy day snow lies on the blades and between them, the way it lies on the plants.
-        if (snow) {
-            learnSprite(grassUrl, grassImg);
-            const grassSnow = snowCapOf(grassUrl);
-            if (grassSnow) {
-                grassLayer.addClass('has-snow');
-                grassLayer.style.backgroundImage = `url(${grassSnow}), url(${grassUrl})`;
-            }
-        }
         grassLayer.style.backgroundSize = `${Math.round(grassImg.naturalWidth * PIXEL_SCALE)}px ${Math.round(grassImg.naturalHeight * PIXEL_SCALE)}px`;
         grassLayer.setCssProps({ '--grass-height': `${Math.round(grassImg.naturalHeight * PIXEL_SCALE)}px` });
 
@@ -3342,7 +3430,7 @@ export class GardenView extends View {
         const plantsLayer = world.createDiv("garden-plants-layer");
         // The insects sleep through frost. The worm stays underground for drawing.
         const fireflyLayer = frost ? null : world.createDiv("garden-firefly-layer");
-        if (fireflyLayer) this.createFireflies(fireflyLayer, skyHeight);
+        if (fireflyLayer) this.createFireflies(fireflyLayer, skyHeight, calculatedWidth);
         else this.fireflyState = [];
         if (!frost) {
             const antEl = plantsLayer.createDiv("garden-ant");
@@ -3370,8 +3458,10 @@ export class GardenView extends View {
         };
         updateSky();
         this.updateSky = () => {
-            const next = weatherAt();
-            if (next.snow !== snow || next.frost !== frost) this.scheduleRender();
+            const now = new Date();
+            const next = weatherAt(now);
+            const newDay = EXTRAS && now.toDateString() !== drawnOn.toDateString();
+            if (newDay || next.snow !== snow || next.frost !== frost) this.scheduleRender();
             else updateSky();
         };
 
@@ -3476,18 +3566,9 @@ export class GardenView extends View {
 
 
     private scareFireflies(projectId: string) {
-        const wrapper = this.containerEl.querySelector<HTMLElement>(`.garden-plant-wrapper[data-project-id="${projectId}"]`);
-        if (!wrapper) return;
-
-        const leftStr = wrapper.style.left;
-        const center = leftStr ? parseFloat(leftStr) : 0;
-        const width = parseInt(wrapper.dataset.width || '30');
-        const left = center - (width / 2);
-        const right = center + (width / 2);
-
         for (const f of this.fireflyState) {
-            if (f.isLanded && f.landedX >= left && f.landedX <= right) {
-                f.isLanded = false;
+            if (f.perch?.closest<HTMLElement>('.garden-plant-wrapper')?.dataset.projectId === projectId) {
+                f.perch = null;
                 f.cx = f.landedX;
                 f.cy = f.landedY;
                 // Give them a gentle burst of speed to fly away
@@ -3552,7 +3633,8 @@ export class GardenView extends View {
                 ?? this.app.gardenData.find(p => p.id === target.projectId);
             const there = !!project && (['flowers', 'stem', 'roots', 'minerals'] as const).some(z => project[z].some(i => i.id === target.itemId));
             // A cell asked for by name is shown, even on a plant whose tag is hidden here.
-            if (project && there && isHidden(project, this.app.hiddenTags)) {
+            if (project && there && isHidden(project, this.app.hiddenTags, this.app.soloTag)) {
+                if (this.app.soloTag) this.app.setSoloTag('');
                 for (const tag of tagsOf(project)) this.app.setTagHidden(tag, false);
             }
             if (project && there && (late || !this.renderPending()) && this.showCell(target.itemId, project.id)) return true;
@@ -3568,7 +3650,7 @@ export class GardenView extends View {
             const part = viewport ? this.findPart(viewport, itemId, projectId) : null;
             if (!part || !viewport) return false;
             const frame = viewport.getBoundingClientRect();
-            const box = part.getBoundingClientRect();
+            const box = worldRect(part);
             if (box.right > frame.left && box.left < frame.right && box.bottom > frame.top && box.top < frame.bottom) {
                 this.showPeek(part, true);
                 return true;
@@ -3611,6 +3693,9 @@ export class GardenView extends View {
      * from the one before it, so a taller sprite simply overlaps further.
      */
     private async renderPlantSprite(parent: HTMLElement, project: ProjectData) {
+        const assets = this.app.assetManager;
+        // Every cell in a sprite of this plant's own, however its data came here (cell-sprites.ts).
+        const cells = assets.fitPlant(project);
         const stemContainer = parent.createDiv("garden-stem-container");
         stemContainer.style.filter = spriteFilter(project.standby, project.hue ?? 0);
         stemContainer.toggleClass('is-standby-plant', !!project.standby);
@@ -3637,11 +3722,15 @@ export class GardenView extends View {
             this.attachPlantPartEvents(el);
             el.toggleClass('garden-part-slow-pulse', !!item.highlighted && !project.standby);
 
-            let url = item.imagePath ? this.app.assetManager.getImageUrlSync(item.imagePath) : null;
+            let url = item.imagePath ? assets.getImageUrlSync(item.imagePath) : null;
             if (!url && (type === 'stem' || type === 'flower')) {
-                // A plant from before the art pack: fall back to the bundled plant_1 sprites.
+                // No sprite the pack has (none yet, or art it does not know): one of the plant's
+                // own type, picked by the cell's id. plant_1, and a type the pack lacks, keep the
+                // bundled plant_1 sprites a plant from before the art pack always fell back to.
+                const own = project.plantType === 'plant_1' ? null : assets.ownSprite(item.id, type === 'stem' ? 'stem' : 'flowers', project.plantType);
                 const hash = simpleHash(item.id);
-                url = type === 'flower' ? (hash % 2 === 0 ? flower1Url : flower2Url) : stemParts[hash % stemParts.length];
+                url = (own && assets.getImageUrlSync(own))
+                    || (type === 'flower' ? (hash % 2 === 0 ? flower1Url : flower2Url) : stemParts[hash % stemParts.length]);
             }
 
             const { width, height } = await this.getImageDimensions(url);
@@ -3669,8 +3758,8 @@ export class GardenView extends View {
 
         // Above ground, nearest the horizon first: stems, then flowers on top.
         const above = [
-            ...[...project.stem].reverse().map(s => ({ type: 'stem' as const, item: s })),
-            ...[...project.flowers].reverse().map(f => ({ type: 'flower' as const, item: f })),
+            ...[...cells.stem].reverse().map(s => ({ type: 'stem' as const, item: s })),
+            ...[...cells.flowers].reverse().map(f => ({ type: 'flower' as const, item: f })),
         ];
         for (const [i, block] of above.entries()) {
             await part(block.type, block.item, (height) => -(i * FIXED_STACK_STEP + height), i % 2 !== 0);
@@ -3679,7 +3768,7 @@ export class GardenView extends View {
         await part('seed', { id: project.id, imagePath: project.seedImagePath }, () => 0, false);
 
         // Below ground, a root and a mineral share each step. Standby keeps the roots only, unless the garden says otherwise.
-        const depth = Math.max(project.roots.length, project.minerals.length);
+        const depth = Math.max(cells.roots.length, cells.minerals.length);
         const showMinerals = !project.standby || !settings.standbyHidesMinerals;
         // Just one glint per active plant. Keep its position and timing stable across edits.
         const frost = !project.standby && parent.closest('.garden-world.is-frosty');
@@ -3687,10 +3776,10 @@ export class GardenView extends View {
         const glint = frost && project.minerals.length ? glintSeed % project.minerals.length : -1;
         for (let i = 0; i < depth; i++) {
             const y = (i + 1) * FIXED_STACK_STEP;
-            if (project.roots[i]) await part('root', project.roots[i], () => y, i % 2 !== 0);
-            if (project.minerals[i] && showMinerals) {
-                const el = await part('mineral', project.minerals[i], () => y, i % 2 !== 0);
-                const opacity = mineralOpacity(settings, i, project.minerals.length);
+            if (cells.roots[i]) await part('root', cells.roots[i], () => y, i % 2 !== 0);
+            if (cells.minerals[i] && showMinerals) {
+                const el = await part('mineral', cells.minerals[i], () => y, i % 2 !== 0);
+                const opacity = mineralOpacity(settings, i, cells.minerals.length);
                 if (opacity < 1) el.style.opacity = String(opacity);
                 if (i === glint) {
                     el.addClass('has-frost-glint');
@@ -3699,7 +3788,7 @@ export class GardenView extends View {
             }
         }
 
-        // Centre the plant on its anchor, and leave the width where the fireflies can read it.
+        // Centre the plant on its anchor and keep the width for the camera.
         stemContainer.style.width = `${maxWidth}px`;
         stemContainer.style.left = `${-maxWidth / 2}px`;
         parent.dataset.width = maxWidth.toString();
@@ -3729,8 +3818,9 @@ export class GardenView extends View {
 
     /** Write the garden and draw it again: what every edit from a menu or a key does. */
     private async save() {
-        await this.app.saveGardenData();
+        const saved = await this.app.saveGardenData();
         await this.onOpen();
+        return saved;
     }
 
     /**
@@ -3748,8 +3838,8 @@ export class GardenView extends View {
      * place on screen is its index here, not in the garden.
      */
     private shownPlants(): ProjectData[] {
-        const hidden = this.app.hiddenTags;
-        return hidden.size > 0 ? this.app.gardenData.filter(p => !isHidden(p, hidden)) : this.app.gardenData;
+        const { hiddenTags, soloTag, gardenData } = this.app;
+        return hiddenTags.size || soloTag ? gardenData.filter(p => !isHidden(p, hiddenTags, soloTag)) : gardenData;
     }
 
     private liveItem(itemId: string): LayerItem | null {
@@ -3838,11 +3928,22 @@ export class GardenView extends View {
         return { ...item, id: `item_${Date.now()}_${n}` };
     }
 
-    /** Insert copies of items right after the last selected cell, or at the top of its zone. */
+    /**
+     * Insert copies of items right after the last selected cell, or at the top
+     * of its zone. A copy from another zone or another type of plant (a cut and
+     * a paste is a move) is given a sprite of where it lands, as a new cell is.
+     */
     private async insertItems(items: LayerItem[]) {
         const anchor = this.selectedLocations().pop();
         if (!anchor || items.length === 0) return;
-        const copies = items.map((item, n) => this.copyOf(item, n));
+        const assets = this.app.assetManager;
+        const copies = items.map((item, n) => {
+            const copy = this.copyOf(item, n);
+            if (!assets.spriteFits(copy.imagePath, anchor.arrayName, anchor.project.plantType)) {
+                copy.imagePath = assets.assignRandomImage(anchor.arrayName, anchor.project.plantType) || undefined;
+            }
+            return copy;
+        });
         anchor.project[anchor.arrayName].splice(anchor.index + 1, 0, ...copies);
         await this.app.saveGardenData();
         await this.reselect(copies.map(c => c.id));
@@ -4079,6 +4180,7 @@ export class GardenView extends View {
     }
 
     private startEditing(el: HTMLElement) {
+        if (el.hasClass('is-editing')) return;
         el.removeClass('is-selected');
         // Only the text is written in: the pictures of its people wait outside until it is kept.
         el.querySelector(':scope > .garden-assignees')?.remove();
@@ -4090,13 +4192,25 @@ export class GardenView extends View {
         const sel = window.getSelection();
         sel?.removeAllRanges();
         sel?.addRange(range);
+        const account = this.app.account;
+        const cell = this.locateCell(el);
+        if (account && cell) editMentions(el, account, cell.project, id => {
+            const current = this.locateCell(el);
+            if (!current || this.app.account !== account) return;
+            this.keepText(current.item, readTitle(el));
+            if (!assigneesOf(current.item).includes(id)) {
+                void this.toggleAssignment(current.project, [current.item.id], id, () => {});
+            }
+        });
     }
 
     private stopEditing(el: HTMLElement, item: LayerItem) {
         el.removeClass('is-editing');
         el.contentEditable = "false";
-        this.keepText(item, el.getText().trim());
-        this.paintAssignees(el, this.liveItem(item.id) ?? item);
+        this.keepText(item, readTitle(el));
+        const live = this.liveItem(item.id) ?? item;
+        drawTitle(el, live);
+        this.paintAssignees(el, live);
     }
 
     /**
@@ -4242,11 +4356,14 @@ export class GardenView extends View {
     }
 
     /** Keep a cell's new text: how a board cell and the garden's chip both write it. */
-    private keepText(item: LayerItem, text: string) {
-        if (text === item.content) return;
-        item.content = text;
+    private keepText(item: LayerItem, { content, bold }: Pick<LayerItem, 'content' | 'bold'>) {
+        if (content === item.content && JSON.stringify(bold) === JSON.stringify(item.bold)) return;
         const live = this.liveItem(item.id);
-        if (live && live !== item) live.content = text;
+        for (const target of live && live !== item ? [item, live] : [item]) {
+            target.content = content;
+            if (bold) target.bold = bold;
+            else delete target.bold;
+        }
         this.drawPins();
         void this.app.saveGardenData();
     }
@@ -4525,6 +4642,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
                 },
             },
             ...(assign ? [assign] : []),
+            ...(allMinerals ? [this.mineralMenu(cells)] : []),
             {
                 label: 'Move to',
                 panel: (panel, menu) => {
@@ -4568,6 +4686,36 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         ], { x: e.clientX, y: e.clientY });
     }
 
+    private mineralMenu(cells: HTMLElement[]): MenuItem {
+        const assets = this.app.assetManager;
+        return {
+            label: 'Mineral icon',
+            panel: (panel, menu) => {
+                panel.addClass('garden-menu-minerals');
+                const current = cells.map(cell => this.locateCell(cell)?.item.imagePath);
+                for (const path of assets.getMineralChoices()) {
+                    const src = assets.getImageUrlSync(path);
+                    if (!src) continue;
+                    const name = path.split('/').pop()!.replace(/\.png$/, '').replace(/^mineral/, 'Mineral ');
+                    const button = panel.createEl('button', {
+                        cls: 'garden-menu-item',
+                        attr: { type: 'button', title: name, 'aria-label': name, 'aria-pressed': String(current.every(p => p === path)) },
+                    });
+                    button.createEl('img', { cls: 'garden-menu-sprite', attr: { src, alt: '', draggable: 'false' } });
+                    button.onclick = event => {
+                        event.stopPropagation();
+                        for (const cell of cells) {
+                            const target = this.locateCell(cell);
+                            if (target?.arrayName === 'minerals') target.item.imagePath = path;
+                        }
+                        menu.close();
+                        void this.save();
+                    };
+                }
+            },
+        };
+    }
+
     private confirmRecycle(project: ProjectData) {
         new ConfirmDeleteModal(project.seed, async () => {
             const index = this.app.gardenData.findIndex(p => p.id === project.id);
@@ -4582,6 +4730,14 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
      * its menu brings them back, a tag at a time or all at once.
      */
     private createHiddenNote(parent: HTMLElement) {
+        if (this.app.soloTag) {
+            const note = parent.createEl('button', {
+                cls: 'kanban-hidden-note', text: 'Exit solo',
+                attr: { type: 'button', title: 'Showing only ' + this.app.soloTag },
+            });
+            note.onclick = () => this.app.setSoloTag('');
+            return;
+        }
         const hidden = this.app.gardenData.filter(p => isHidden(p, this.app.hiddenTags));
         if (hidden.length === 0) return;
         const tags = gardenTags(hidden).filter(tag => this.app.hiddenTags.has(tagKey(tag)));
@@ -4758,7 +4914,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         if (hasTag(live, tag) === on) return true;
         setTag(live, tag, on);
         if (live !== project) setTag(project, tag, on);
-        if (on && isHidden(live, this.app.hiddenTags)) {
+        if (isHidden(live, this.app.hiddenTags, this.app.soloTag)) {
             this._activeSeedId = null;
             this.afterSeedPress(() => void this.save());
             return false;
@@ -4819,6 +4975,14 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
                         this.app.setTagHidden(tag, true);
                     },
                 },
+                {
+                    label: tagKey(this.app.soloTag) === tagKey(tag) ? 'Exit solo' : 'Solo',
+                    sub: 'This view',
+                    onClick: () => {
+                        this._activeSeedId = null;
+                        this.app.setSoloTag(tagKey(this.app.soloTag) === tagKey(tag) ? '' : tag);
+                    },
+                },
                 { label: 'Remove from this plant', onClick: () => takeOff(tag, chip) },
             ], chip, doc);
         };
@@ -4830,7 +4994,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             const label = chip.createEl('button', {
                 cls: 'seed-tag-label',
                 text: tag,
-                attr: { type: 'button', 'aria-haspopup': 'menu', title: `Hide or remove ${tag}` },
+                attr: { type: 'button', 'aria-haspopup': 'menu', title: `Hide, solo or remove ${tag}` },
             });
             label.onclick = (e) => {
                 e.stopPropagation();
@@ -5237,10 +5401,9 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         project[arrayName].forEach(item => {
             const el = listContainer.createDiv({ cls: "garden-item draggable-cell", attr: { tabindex: "0" } });
             el.dataset.id = item.id;
-            el.setText(item.content);
+            drawTitle(el, item);
             this.paintAssignees(el, item);
             if (item.highlighted) {
-                el.setCssStyles({ fontWeight: 'bold' });
                 el.addClass('garden-item-highlighted');
             }
             
@@ -5293,6 +5456,11 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             });
 
             el.addEventListener("keydown", (e: KeyboardEvent) => {
+                if (el.isContentEditable && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+                    // Let the editor format its selection without triggering a host shortcut.
+                    e.stopPropagation();
+                    return;
+                }
                 const erase = e.key === "Backspace" || e.key === "Delete";
                 if (e.key !== "Enter" && !erase) return;
                 const editing = el.hasClass("is-editing");
@@ -5357,9 +5525,11 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         const movedItem = sourceArray.splice(itemIndex, 1)[0];
         if (!movedItem) return;
 
-        // If moved to a different category, reassign image to match new category
-        if (sourceArrayName !== targetArrayName) {
-            movedItem.imagePath = this.app.assetManager.assignRandomImage(targetArrayName, targetProject.plantType) || undefined;
+        // A cell takes the look of where it lands: a sprite of its new zone, of
+        // its new plant's type, picked as a new cell's is. No chimeras.
+        const assets = this.app.assetManager;
+        if (sourceArrayName !== targetArrayName || !assets.spriteFits(movedItem.imagePath, targetArrayName, targetProject.plantType)) {
+            movedItem.imagePath = assets.assignRandomImage(targetArrayName, targetProject.plantType) || undefined;
         }
 
         const targetArray = targetProject[targetArrayName];
@@ -5477,13 +5647,16 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         list.prepend(draft);
         draft.focus();
         draft.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const account = this.app.account;
+        const assignees = new Set<string>();
+        if (account) editMentions(draft, account, this.live(project), id => assignees.add(id));
 
         let done = false;
         const finish = async (keep: boolean) => {
             if (done) return;
             done = true;
-            const content = (draft.textContent ?? '').trim();
-            if (!keep || !content) {
+            const title = readTitle(draft);
+            if (!keep || !title.content) {
                 draft.remove();
                 return;
             }
@@ -5491,12 +5664,17 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             const randomImagePath = this.app.assetManager.assignRandomImage(arrayName, project.plantType);
             const newItem: LayerItem = {
                 id: 'item_' + Date.now(),
-                content,
+                ...title,
                 isComplete: arrayName === 'flowers',
                 imagePath: randomImagePath || undefined
             };
-            this.live(project)[arrayName].unshift(newItem);
-            await this.save();
+            const live = this.live(project);
+            if (account && account === this.app.account && assignees.size) newItem.assignees = [...assignees];
+            live[arrayName].unshift(newItem);
+            const saved = await this.save();
+            if (saved && account && account === this.app.account && newItem.assignees) {
+                account.assigned(live, newItem, newItem.assignees);
+            }
         };
 
         draft.addEventListener('keydown', (e) => {

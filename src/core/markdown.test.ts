@@ -72,6 +72,16 @@ test('multiline notes stay with their cells, separate from the task title', () =
     assert.equal(back.flowers.length, 0);
 });
 
+test('partial bold formatting survives a file round trip independently of Highlight', () => {
+    const bold: [number, number][] = [[0, 4], [8, 12]];
+    const p = plant({ roots: [item('plain'), item('Test 💚 bold', { bold }), item('Test 💚 bold', { bold, highlighted: true })] });
+    const back = roundTrip(p);
+    assert.deepEqual(back.roots.map(i => i.bold), [undefined, bold, bold]);
+    assert.deepEqual(back.roots.map(i => !!i.highlighted), [false, false, true]);
+    const invalid = markdownToProject(projectToMarkdown(p).replaceAll('[0,4]', '[0,999]'), 'test');
+    assert.deepEqual(invalid?.roots[1].bold, [[8, 12]]);
+});
+
 test('a plant writes the frontmatter and sections the plugin writes', () => {
     const md = projectToMarkdown(plant({
         flowers: [item('Runs in a browser')],

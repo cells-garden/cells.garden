@@ -25,6 +25,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { checkAndRecycleTutorial } from './test-tutorial.mjs';
+import { checkDisplaySettings } from './test-display.mjs';
 import { loadEnv } from 'vite';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -302,6 +303,7 @@ try {
     await newtab.goto(`chrome-extension://${extId}/newtab.html`);
     await newtab.waitForSelector('.garden-canvas-viewport');
     assert(await newtab.getAttribute('html', 'data-context') === 'newtab', 'newtab.html must set data-context="newtab"');
+    if (hasSupabase) await checkDisplaySettings(newtab);
     await checkAndRecycleTutorial(newtab);
     assert(/empty/i.test(await newtab.textContent('.kanban-empty-message h3')), 'recycling the tutorial leaves an empty garden');
 
@@ -315,6 +317,8 @@ try {
     await newtab.click('.stem-zone .zone-add-btn');
     await newtab.waitForSelector('.garden-item.is-draft');
     await newtab.fill('.garden-item.is-draft', STEM);
+    await newtab.keyboard.press('ControlOrMeta+a');
+    await newtab.keyboard.press('ControlOrMeta+b');
     await newtab.keyboard.press('Enter');
     await newtab.waitForFunction((t) => [...document.querySelectorAll('.garden-item')].some((el) => el.textContent === t), STEM);
     assert((await newtab.$$('.garden-stem-container > div')).length > 0, 'the plant did not grow a stem part');
@@ -337,6 +341,7 @@ try {
     await panel.waitForSelector('.project-column');
     assert(await panel.textContent('.seed-content') === SEED, 'the side panel does not show the plant from the new tab page');
     assert((await panel.$$eval('.garden-item', (els) => els.map((e) => e.textContent))).includes(STEM), 'the side panel does not show the stem cell');
+    assert.equal(await panel.textContent('.stem-zone .garden-item b'), STEM, 'the side panel restores bold from a new tab');
 
     const size = await panel.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,

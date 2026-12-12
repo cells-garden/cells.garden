@@ -21,7 +21,7 @@ import { GardenQuestionModal, NewSpaceModal, RenameGardenModal, ShareGardenModal
 import { SharePlantModal } from './share-plant';
 import { FriendsModal } from './friends';
 import { EXTRAS } from './extras';
-import { ITEM_TYPES, ItemsModal, shownItems } from './items';
+import { ItemsModal, offeredItems, shownItems } from './items';
 import { PetsModal, activePetCount } from './pets';
 import { applyScene } from './scene';
 import { SettingsModal, type SettingsAccount } from './settings';
@@ -134,9 +134,7 @@ export interface BootOptions extends AuthOptions {
 }
 
 export async function bootGarden(host: HTMLElement, options: BootOptions = {}): Promise<GardenApp> {
-    applyScene();
-    // The experimental contrast panel is deferred beyond beta; keep its stored preference.
-    document.documentElement.removeAttribute('data-high-contrast');
+    applyScene(options.embedded?.signal);
     // Extension pages never receive a link, so only the web app looks.
     const inExtension = !!(window as { chrome?: { runtime?: { id?: string } } }).chrome?.runtime?.id;
     const routes = options.routes === true;
@@ -510,9 +508,14 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         const uid = currentUser;
         const petCount = activePetCount(app.settings);
         const itemCount = shownItems(app.settings).length;
+        const itemsMenu = EXTRAS && offeredItems().length > 0 ? [{
+            label: 'Items',
+            sub: itemCount ? itemCount + ' placed' : undefined,
+            onClick: () => new ItemsModal(app).open(),
+        }] : [];
         const openAbout = () => routes ? location.assign('/about/') : new AboutModal().open();
         const about: MenuItem = { label: 'About', onClick: openAbout };
-        // The practice garden, local appearance and About are available before
+        // The practice garden, display settings and About are available before
         // sign-in. auth.ts puts Sign in first.
         // Tags stay while the garden has them, so hidden plants can come back.
         // Export or import is among the rest, so the guide and the about page
@@ -522,7 +525,9 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         if (!uid && routes) {
             return [
                 { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') },
+                ...itemsMenu,
                 ...appearance,
+                { label: 'Settings', onClick: () => new SettingsModal(null, app).open() },
                 about,
                 ...tagsMenu(app),
             ];
@@ -547,12 +552,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
             ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
                 : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
-            // Items wait for Max's approval, so only a build with the extras offers them.
-            ...(EXTRAS && ITEM_TYPES.length > 0 ? [{
-                label: 'Items',
-                sub: itemCount ? itemCount + ' placed' : undefined,
-                onClick: () => new ItemsModal(app).open(),
-            }] : []),
+            ...itemsMenu,
             {
                 label: 'Pets',
                 sub: petCount ? petCount + ' on' : 'Off',
@@ -842,13 +842,18 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
  */
 function tagsMenu(app: GardenApp): MenuItem[] {
     const tags = gardenTags(app.gardenData);
-    if (tags.length === 0) return [];
+    if (tags.length === 0 && !app.soloTag) return [];
     const hiddenCount = () => tags.filter(tag => app.hiddenTags.has(tagKey(tag))).length;
     const sub = () => (hiddenCount() ? `${hiddenCount()} hidden` : 'All shown');
     return [{
         label: 'Tags',
-        sub: sub(),
+        sub: app.soloTag ? 'Solo · ' + app.soloTag : sub(),
         panel: (panel, menu) => {
+            if (app.soloTag) {
+                const exit = menuRow(panel, { label: 'Exit solo', sub: app.soloTag });
+                exit.onclick = () => { app.setSoloTag(''); menu.close(); };
+                return;
+            }
             for (const tag of tags) {
                 const row = menuRow(panel, { label: tag, active: !app.hiddenTags.has(tagKey(tag)) });
                 row.dataset.tag = tag;
@@ -863,6 +868,9 @@ function tagsMenu(app: GardenApp): MenuItem[] {
                     if (check) check.textContent = shown ? '' : '✓';
                     menu.setSub(sub());
                 };
+                const solo = menuRow(panel, { label: 'Solo', sub: tag });
+                solo.setAttribute('aria-label', 'Solo ' + tag);
+                solo.onclick = () => { app.setSoloTag(tag); menu.close(); };
             }
         },
     }];

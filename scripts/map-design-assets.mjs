@@ -7,7 +7,7 @@ import { ROOT, manifest, coverage, createFigmaClient, sha256, imageUrl } from '.
 
 export function repositoryAssets(root = ROOT) {
     const directory = resolve(root, 'src/assets');
-    return readdirSync(directory, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => {
+    return readdirSync(directory, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile() && entry.name !== 'README.md').map(entry => {
         const absolute = resolve(entry.parentPath, entry.name);
         const bytes = readFileSync(absolute);
         const path = relative(root, absolute).replaceAll('\\', '/');

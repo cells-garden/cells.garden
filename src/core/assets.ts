@@ -12,6 +12,8 @@
  */
 
 import { legacyImagePath } from './asset-paths';
+import { fitGardenSprites, fitPlantSprites, ownSprite, spriteFits, type SpriteFolders } from './cell-sprites';
+import type { Garden, LayerName, ProjectData } from './model';
 
 const PACK_PREFIX = '../assets/pack/';
 
@@ -34,6 +36,11 @@ for (const path of PACK.keys()) {
     list.push(path);
     FOLDERS.set(dir, list);
 }
+
+/** FOLDERS with each folder in number order, stem2 before stem10. */
+const SORTED: SpriteFolders = new Map(
+    Array.from(FOLDERS, ([dir, paths]) => [dir, [...paths].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))]),
+);
 
 // --- PLANT TYPES REGISTRY ---
 // Every top-level folder in the pack that has a stem/ or flowers/ subfolder.
@@ -76,6 +83,10 @@ export interface SeedChoice {
 }
 
 export class AssetManager {
+    getMineralChoices(): readonly string[] {
+        return this.sortedFolder('minerals');
+    }
+
     /** The plant's own folder first, else the shared one (roots, minerals, seeds). No folder is ever empty. */
     assignRandomImage(category: string, plantType?: string): string | null {
         const paths = (plantType && FOLDERS.get(`${plantType}/${category}`)) || FOLDERS.get(category) || [];
@@ -90,9 +101,28 @@ export class AssetManager {
     }
 
     /** Stable numeric ordering inside one art folder. */
-    private sortedFolder(folder: string): string[] {
-        return [...(FOLDERS.get(folder) ?? [])]
-            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    private sortedFolder(folder: string): readonly string[] {
+        return SORTED.get(folder) ?? [];
+    }
+
+    /** Whether a cell in `zone` of a plant of `plantType` keeps the sprite at `path` (cell-sprites.ts). */
+    spriteFits(path: string | undefined, zone: LayerName, plantType: string | undefined): boolean {
+        return spriteFits(SORTED, path, zone, plantType);
+    }
+
+    /** The sprite the cell with this id wears in `zone` of a plant of `plantType` when it has none that fits. */
+    ownSprite(id: string, zone: LayerName, plantType: string | undefined): string | null {
+        return ownSprite(SORTED, id, zone, plantType);
+    }
+
+    /** The plant with each cell in a sprite of its own zone and type; the same object when all were. */
+    fitPlant<T extends Pick<ProjectData, LayerName | 'plantType'>>(project: T): T {
+        return fitPlantSprites(SORTED, project);
+    }
+
+    /** The same for every plant of a garden. */
+    fitGarden(garden: Garden): Garden {
+        return fitGardenSprites(SORTED, garden);
     }
 
     /**

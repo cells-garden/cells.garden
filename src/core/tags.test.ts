@@ -44,3 +44,12 @@ test('a plant is hidden when one of its tags is', () => {
     assert.ok(!isHidden({}, hidden));
     assert.ok(!isHidden({ tags: ['work'] }, new Set()));
 });
+
+test('solo includes overlapping tags, excludes untagged plants and preserves earlier choices', () => {
+    const hidden = new Set(['work']);
+    const plant = { tags: ['Work', 'Home'] };
+    assert.ok(!isHidden(plant, hidden, 'HOME'));
+    assert.ok(isHidden({ tags: ['School'] }, hidden, 'Home'));
+    assert.ok(isHidden({}, hidden, 'Home'));
+    assert.ok(isHidden(plant, hidden));
+});

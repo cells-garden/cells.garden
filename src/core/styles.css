@@ -144,7 +144,7 @@
 }
 
 /* The sky shines through the scenery's own alpha masks. This sits just above
-   the grass, beneath the flakes and the plants. */
+   the grass, beneath the plants and the nearest flakes. */
 .garden-sky-light {
     position: absolute;
     inset: auto 0 var(--ground);
@@ -177,9 +177,9 @@
     pointer-events: none;
 }
 
-/* Behind the plants, including silhouettes, but above the grass and its shade. */
+/* Dim flakes pass in front of the tree line (3) and behind items (5), pets and plants. */
 .garden-snow-back-layer {
-    z-index: 7;
+    z-index: 4;
 }
 
 /* The ground, from the horizon to the bottom of the world. */
@@ -196,7 +196,9 @@
     pointer-events: none;
 }
 
-/* The worm's tunnels are drawn on the ground, so this starts at the horizon. */
+/* The worm's tunnels are drawn on the ground, so this starts at the horizon.
+   They are drawn in tiles (trail.ts) that overlap at their edges: the layer,
+   not each tile, is see-through, so the overlaps are still one drawing. */
 .garden-worm-trail-layer {
     position: absolute;
     top: var(--sky);
@@ -204,14 +206,13 @@
     bottom: 0;
     left: 0;
     z-index: 3;
+    overflow: hidden;
+    opacity: 0.12;
     pointer-events: none;
 }
 
 .garden-worm-trail-layer canvas {
     position: absolute;
-    top: 0;
-    left: 0;
-    opacity: 0.12;
 }
 
 .garden-worm-layer {
@@ -268,6 +269,17 @@
     background-color: var(--firefly-color, #5e7e50);
     transition: background-color 30s ease, opacity 2s ease-in;
     will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .garden-firefly {
+        animation: garden-firefly-blink var(--blink-duration) ease-in-out infinite;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .garden-cloud-layer { animation: none; }
+    .garden-firefly { transition: none; }
 }
 
 /* The worm's squares, and the one box that catches the pointer over them. */
@@ -1247,6 +1259,14 @@
     scroll-padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 }
 
+/* Small boards have room to pan by a fifth of the pane in either direction.
+   The two 44px add buttons stay next to the plants. Full boards need no gap. */
+.kanban-scroll-container:not(.is-empty)::before,
+.kanban-scroll-container:not(.is-empty)::after {
+    content: '';
+    flex: 0 0 max(0px, 70% - var(--garden-column-count, 0) * var(--garden-column-width, 255px) / 2 - 44px);
+}
+
 .kanban-scroll-container .project-column {
     display: flex;
     flex: 0 0 var(--garden-column-width, 255px);
@@ -1338,6 +1358,8 @@
         --garden-column-width: calc(100vw - 44px);
         scroll-snap-type: x mandatory;
     }
+
+    .kanban-scroll-container.is-single { scroll-snap-type: none; }
 
     .kanban-scroll-container .project-column {
         scroll-snap-align: start;
@@ -1838,8 +1860,9 @@
     cursor: text;
 }
 
-/* A highlighted cell is bold on the board, and here. */
-.garden-peek-chip.is-highlighted {
+/* Show the highlight outside the editor. Inside it, bold belongs to the text selection. */
+.garden-item.garden-item-highlighted:not(.is-editing),
+.garden-peek-chip.is-highlighted:not(.is-editing) {
     font-weight: bold;
 }
 
@@ -2455,10 +2478,28 @@
 }
 
 /* Twenty-seven seeds: six and a half rows show, the half row says there is more. */
+.garden-menu-minerals,
 .garden-menu-seeds {
     max-height: 208px;
     overflow-y: auto;
     overscroll-behavior: contain;
+}
+
+.garden-menu-panel.garden-menu-minerals.is-open {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+    min-width: min(220px, 70vw);
+}
+
+.garden-menu-minerals .garden-menu-item {
+    justify-content: center;
+    min-height: 44px;
+    padding: 2px;
+}
+
+.garden-menu-minerals .garden-menu-item[aria-pressed="true"] {
+    outline: 1px solid currentColor;
+    outline-offset: -2px;
 }
 
 /* The icons are 5 by 4 art pixels, white on clear. Five times over, and as a
@@ -2802,14 +2843,55 @@
     .garden-tile { padding-inline: 0; }
 }
 
-/* Light mode: iPhones and iPads (web main.ts, the Obsidian plugin) and any page
-   draw the garden without the moving and blurred layers
-   that cost a phone the most memory. */
-:root[data-lite] .garden-cloud-layer { animation: none; }
+/* Light mode on phones keeps movement near the horizon and skips the star layers. */
+:root[data-lite] .garden-cloud-layer {
+    top: auto;
+    bottom: var(--ground);
+    max-height: var(--garden-cloud-height);
+}
 :root[data-lite] .garden-stars-layer,
 :root[data-lite] .garden-shooting-star-layer,
-:root[data-lite] .garden-satellite-layer,
-:root[data-lite] .garden-firefly-layer { display: none; }
+:root[data-lite] .garden-satellite-layer { display: none; }
 :root[data-lite] .garden-firefly,
 :root[data-lite] .garden-worm-segment { will-change: auto; }
+:root[data-lite] .garden-firefly { transition: background-color 30s ease; }
 :root[data-lite] .garden-peek-chip { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--background-primary); }
+
+/* Animate brightness as a number in lite mode so the browser can paint the
+   pulse and glint with the rest of the garden instead of promoting every
+   highlighted part to its own composited layer. */
+@property --garden-pulse {
+    syntax: '<number>';
+    inherits: false;
+    initial-value: 0;
+}
+
+@keyframes garden-highlight-pulse-lite {
+    0%, 100% { --garden-pulse: 0; }
+    50% { --garden-pulse: 1; }
+}
+
+:root[data-lite] .garden-stem-container:not(.is-standby-plant) .garden-part-slow-pulse {
+    animation-name: garden-highlight-pulse-lite;
+    filter: brightness(calc(1.1 + 0.5 * var(--garden-pulse)));
+    /* Its filter changes every frame: a transition on it would be animating the filter again. */
+    transition: none;
+}
+
+@keyframes garden-frost-glint-lite {
+    0%, 88%, 100% { --garden-pulse: 0; }
+    94% { --garden-pulse: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    :root[data-lite] .garden-firefly {
+        animation-name: garden-highlight-pulse-lite;
+        filter: brightness(calc(0.8 + 0.4 * var(--garden-pulse)));
+        box-shadow: 0 0 calc(4px + 2px * var(--garden-pulse)) 1px rgba(126, 179, 87, var(--glow-opacity, 0));
+    }
+    :root[data-lite] .has-frost-glint:not(.is-hovered, .garden-part-highlighted, .garden-part-slow-pulse, .garden-part-bounce) {
+        animation-name: garden-frost-glint-lite;
+        filter: brightness(calc(1.2 + 0.4 * var(--garden-pulse)));
+        transition: none;
+    }
+}

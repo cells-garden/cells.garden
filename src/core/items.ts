@@ -11,8 +11,10 @@ import './shim';
 import type { GardenApp } from './app';
 import { openMenu } from './menu';
 import type { GardenItem, GardenSettings, ItemKind } from './model';
+import { itemSeason, saveItem, toggleSeasonalItem, visibleItems } from './seasons';
 import { pictureTile } from './tiles';
 import { Modal } from './ui';
+import { worldRect } from './world-rect';
 
 import gnomeUrl from '../assets/pets/gnome.png';
 
@@ -35,12 +37,28 @@ if (import.meta.env.MODE === 'design-review') {
     ITEM_TYPES.push({ kind: 'gnome', label: 'Garden gnome', sprite: gnomeUrl, preview: gnomeUrl });
 }
 
+// Only offer a seasonal item when its native exports are present. Missing art
+// leaves saved positions untouched and never produces an empty tile.
+const artwork = import.meta.glob<string>(['../assets/pack/pumpkin/*.png', '../assets/pack/snowman/*.png'], {
+    eager: true, import: 'default', query: '?inline',
+});
+const pumpkin = artwork['../assets/pack/pumpkin/pumpkin_1_off.png'];
+if (pumpkin) {
+    const lit = [1, 2, 3].map(i => artwork[`../assets/pack/pumpkin/pumpkin_1_on_${i}.png`]);
+    ITEM_TYPES.push({ kind: 'pumpkin', label: 'Pumpkin', sprite: pumpkin, preview: lit[0] || pumpkin, lit: lit.every(Boolean) ? lit : undefined });
+}
+const snowman = artwork['../assets/pack/snowman/snowman_1.png'];
+if (snowman) ITEM_TYPES.push({ kind: 'snowman', label: 'Snowman', sprite: snowman, preview: snowman });
+
 const typeOf = (kind: string) => ITEM_TYPES.find(type => type.kind === kind);
 
+export function offeredItems(date = new Date()): ItemType[] {
+    return ITEM_TYPES.filter(type => itemSeason(type.kind, date) !== null);
+}
+
 /** The items this client draws: those of a kind it knows, one of each kind. */
-export function shownItems(settings: GardenSettings): GardenItem[] {
-    const seen = new Set<string>();
-    return settings.items.filter(item => typeOf(item.kind) && !seen.has(item.kind) && seen.add(item.kind));
+export function shownItems(settings: GardenSettings, date = new Date()): GardenItem[] {
+    return visibleItems(settings.items, ITEM_TYPES.map(type => type.kind), date);
 }
 
 /** What the item layer needs from the garden view. */
@@ -80,8 +98,16 @@ export function placeItem(app: GardenApp, kind: ItemKind) {
     app.view?.scheduleRender();
 }
 
-function moveItem(app: GardenApp, id: string, x: number) {
-    saveItems(app, app.settings.items.map(item => (item.id === id ? { ...item, x: storedX(x) } : item)));
+function moveItem(app: GardenApp, item: GardenItem, x: number) {
+    const current = app.settings.items.find(other => other.id === item.id) ?? item;
+    saveItems(app, saveItem(app.settings.items, { ...current, x: storedX(x) }));
+}
+
+function toggleSeasonal(app: GardenApp, kind: ItemKind) {
+    const items = toggleSeasonalItem(app.settings.items, kind, new Date());
+    if (items === app.settings.items) return;
+    saveItems(app, items);
+    app.view?.scheduleRender();
 }
 
 function removeItem(app: GardenApp, id: string) {
@@ -149,7 +175,9 @@ function drawItem(
     let dragging = false;
 
     const openItemMenu = (at: { x: number; y: number } | HTMLElement) => openMenu(
-        [{ label: 'Remove', danger: true, onClick: () => removeItem(app, item.id) }],
+        [itemSeason(type.kind, new Date())
+            ? { label: 'Hide', onClick: () => toggleSeasonal(app, type.kind) }
+            : { label: 'Remove', danger: true, onClick: () => removeItem(app, item.id) }],
         at,
         el.ownerDocument,
     );
@@ -160,7 +188,7 @@ function drawItem(
         ground.onDrag(null);
         if (keep) {
             settled = x;
-            moveItem(app, item.id, ground.toSlot(x));
+            moveItem(app, item, ground.toSlot(x));
         } else {
             x = settled;
             place();
@@ -193,7 +221,7 @@ function drawItem(
     el.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || press) return;
         e.stopPropagation();
-        const rect = layer.getBoundingClientRect();
+        const rect = worldRect(layer);
         press = {
             pointer: e.pointerId,
             x: e.clientX,
@@ -252,16 +280,20 @@ export class ItemsModal extends Modal {
         contentEl.createEl('h2', { text: 'Items' });
 
         const grid = contentEl.createDiv('garden-tiles');
-        for (const type of ITEM_TYPES) {
-            const placed = this.app.settings.items.find(item => item.kind === type.kind);
+        const date = new Date();
+        const shown = shownItems(this.app.settings, date);
+        for (const type of offeredItems(date)) {
+            const placed = shown.find(item => item.kind === type.kind);
+            const seasonal = itemSeason(type.kind, date);
             pictureTile(grid, {
                 kind: type.kind,
                 label: type.label,
                 preview: type.preview,
-                state: placed ? 'Placed' : 'Add',
+                state: placed ? 'Placed' : seasonal ? 'Hidden' : 'Add',
                 pressed: !!placed,
                 onClick: () => {
-                    if (placed) removeItem(this.app, placed.id);
+                    if (seasonal) toggleSeasonal(this.app, type.kind);
+                    else if (placed) removeItem(this.app, placed.id);
                     else placeItem(this.app, type.kind);
                     // Out of the way, so the garden shows what changed.
                     this.close();

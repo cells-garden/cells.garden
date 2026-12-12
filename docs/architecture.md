@@ -59,7 +59,15 @@ interface GardenStore {
 - First sign-in on a device offers the anonymous garden to an account that has none yet, once.
 - Camera, kanban scroll and the divider between them are per surface (web, new tab, side panel) and stay on the device.
 
-The `.env` file carries the Supabase URL and publishable key on purpose; both are public by design and RLS protects the data. Private credentials must never enter the repository. See `supabase/README.md` for the migrations and dashboard settings.
+Select text in an editable task and press **Ctrl+B** or **Cmd+B** to toggle bold. A cell stores plain text and optional character ranges. Markdown backups keep those ranges in the `bold` frontmatter field because the original plugin uses `**…**` for Highlight. Highlight still brightens the plant part independently.
+
+The `.env` file carries the Supabase URL and publishable key on purpose. Both are public by design and RLS protects the data. Private credentials must never enter the repository. See [supabase/README.md](../supabase/README.md) for the migrations and dashboard settings.
+
+## Seasonal items
+
+The extras build reads native exports under `src/assets/pack/`. The pumpkin uses `pumpkin/pumpkin_1_off.png` and optional lit frames `pumpkin_1_on_1.png` through `pumpkin_1_on_3.png`. The snowman uses `snowman/snowman_1.png`. Missing drawings stay out of the garden and its menus. The current release includes neither drawing.
+
+When artwork is available, pumpkins appear in October and November. Snowmen appear from December 5 through the last day of February. Right-click or hold an item to hide it until next season, or show it again from **Items**. Viewing a garden leaves its saved data unchanged. Moving or hiding an item saves its position with the garden.
 
 ## Web navigation and tutorial
 
@@ -102,3 +110,7 @@ pack/seeds/seed_icons/seed<n>.png               27
 A plant's menu names each type from `PLANT_TYPE_NAMES` in `assets.ts` (Bell, Branch, Vine, Spray, Arch, Fork, Starburst, Cluster and Plume); a folder without a name goes by its own. Its seed list shows `seeds/seed_icons/seed<n>.png` for the seed `seeds/seed<n>.png`.
 
 The first web build carried the twelve `plant_1` sprites bundled with the plugin, under their names there (`plant_1_part3.png`, `plant_1_flower2.png`). Gardens saved then still hold those paths, so `asset-paths.ts` maps them onto the same ordinal in the vault naming and they keep rendering.
+
+Dragging or pasting a cell into another plant gives it that plant's stems and flowers. All plants share the same roots and minerals. When a garden or shared plant arrives from an older client, `cell-sprites.ts` corrects mismatched sprites before merging. Only `imagePath` changes. Each device uses the cell ID to select the same replacement and leaves unfamiliar artwork folders alone.
+
+On phones, a large garden uses CSS zoom for coarse changes in scale and a transform for the rest of the gesture. This keeps the browser's composited layers close to the size shown on screen. The worm and drawing tools share 256 × 256 pixel tiles allocated only where a stroke lands. Tap the worm, draw on the soil with one finger and use two fingers to move or zoom the garden.

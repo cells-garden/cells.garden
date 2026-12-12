@@ -1,7 +1,7 @@
 {
   "id": "cells-garden",
   "name": "cells.garden",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "minAppVersion": "1.8.7",
   "description": "Turn projects and tasks into a pixel-art garden. Work locally, or sign in to sync, share and assign tasks across devices.",
   "author": "tastefinger",

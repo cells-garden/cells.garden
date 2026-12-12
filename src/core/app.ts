@@ -122,9 +122,17 @@ export class GardenApp {
 
     /** The tags whose plants are out of sight on this device (tags.ts), by tagKey. */
     hiddenTags = readHiddenTags();
+    /** A temporary view of this garden. Leaving Solo restores the previous hidden list. */
+    soloTag = '';
+
+    setSoloTag(tag: string) {
+        this.soloTag = tag;
+        this.view?.scheduleRender();
+    }
 
     /** Hide or show every plant that carries `tag`, on this device, and draw the garden without or with them. */
     setTagHidden(tag: string, hidden: boolean) {
+        if (this.soloTag) this.setSoloTag('');
         const key = tagKey(tag);
         if (!key || this.hiddenTags.has(key) === hidden) return;
         if (hidden) this.hiddenTags.add(key);
@@ -135,6 +143,7 @@ export class GardenApp {
 
     /** Show every plant again. */
     showAllTags() {
+        if (this.soloTag) this.setSoloTag('');
         if (this.hiddenTags.size === 0) return;
         this.hiddenTags.clear();
         writeHiddenTags(this.hiddenTags);
@@ -175,7 +184,7 @@ export class GardenApp {
     async mount(host: HTMLElement) {
         const stored = (await this.store.load()) ?? emptyGarden();
         if (this.closed) return;
-        const garden = upgradeLegacyTutorial(stored);
+        const garden = this.assetManager.fitGarden(upgradeLegacyTutorial(stored));
         this.applyGarden(garden);
         if (garden !== stored) await this.saveGardenData();
         if (this.closed) return;
@@ -246,9 +255,11 @@ export class GardenApp {
                 writeJson(this.mirror.key + '/pending', last.updatedAt);
                 void this.mirror.save(last).catch(() => {});
             }
+            if (this.store.key !== next.key) this.soloTag = '';
             this.store = next;
             this.mirror = mirror;
-            this.synced = remote ? snapshot(remote) : null;
+            // Compare like with like during sync so a corrected sprite never counts as a local edit.
+            this.synced = remote ? snapshot(this.assetManager.fitGarden(remote)) : null;
             this.pending = false;
             this.queued = null;
         };
@@ -295,7 +306,7 @@ export class GardenApp {
 
             if (this.closed) return;
             adopt();
-            const upgraded = upgradeLegacyTutorial(chosen);
+            const upgraded = this.assetManager.fitGarden(upgradeLegacyTutorial(chosen));
             if (upgraded !== chosen) pushToRemote = true;
             this.applyGarden(upgraded);
             if (pushToRemote) {
@@ -334,7 +345,9 @@ export class GardenApp {
         this._unsubscribe?.();
         // Another tab / device changed the garden: reload and re-render.
         // (Was the vault `modify` listener in Obsidian.)
-        this._unsubscribe = this.store.subscribe?.((incoming) => {
+        this._unsubscribe = this.store.subscribe?.((arrived) => {
+            // Healed before the merge, as the garden here was: a heal is not an edit made here.
+            const incoming = this.assetManager.fitGarden(arrived);
             // With nothing unsaved here this is just `incoming`; otherwise both sides' work is kept.
             const garden = this.synced ? mergeGardens(this.synced, this.toGarden(), incoming) : incoming;
             this.synced = snapshot(incoming);
@@ -348,7 +361,12 @@ export class GardenApp {
     }
 
     private applyGarden(garden: Garden) {
-        this.gardenData = garden.projects.filter(p => p && p.stem && p.flowers && p.roots && p.minerals);
+        // A cell another client moved to a plant of another type wears that type's
+        // sprite here (cell-sprites.ts); so does one a merge left on a plant that
+        // changed its type meanwhile.
+        this.gardenData = garden.projects
+            .filter(p => p && p.stem && p.flowers && p.roots && p.minerals)
+            .map(p => this.assetManager.fitPlant(p));
         // SORT BY ORDER: Ensure columns appear in the arrangement the user chose!
         this.gardenData.sort((a, b) => (a.order || 0) - (b.order || 0));
         this.arrange();
@@ -367,13 +385,13 @@ export class GardenApp {
         const index = this.gardenData.findIndex(p => p.id === id);
         if (index === -1) return;
         const current = this.gardenData[index];
-        this.gardenData[index] = { ...data, id: current.id, order: current.order, sharedPlantId: current.sharedPlantId };
+        this.gardenData[index] = this.assetManager.fitPlant({ ...data, id: current.id, order: current.order, sharedPlantId: current.sharedPlantId });
         this.view?.scheduleRender();
     }
 
     /** Add a plant at the right end of the row and save. */
     async addProject(project: ProjectData): Promise<void> {
-        this.gardenData.push({ ...project, order: this.gardenData.length });
+        this.gardenData.push(this.assetManager.fitPlant({ ...project, order: this.gardenData.length }));
         this.arrange();
         this.view?.scheduleRender();
         await this.saveGardenData();
@@ -427,8 +445,9 @@ export class GardenApp {
                 if (store !== this.store) return false; // switched gardens while saving
                 if (written) {
                     // The store merged in someone else's work. Keep anything edited here since.
-                    const current = mergeGardens(garden, this.toGarden(), written);
-                    this.synced = snapshot(written);
+                    const fitted = this.assetManager.fitGarden(written);
+                    const current = mergeGardens(garden, this.toGarden(), fitted);
+                    this.synced = snapshot(fitted);
                     this.applyGarden(current);
                     if (this.mirror) await this.mirror.save(current).catch(() => {});
                     if (store !== this.store) return false;

@@ -2,7 +2,7 @@
 import { menuRow, type MenuItem } from './menu';
 import { Modal } from './ui';
 
-export const ISSUE_URL = 'https://github.com/lukketsvane/cells.garden/issues/new';
+export const ISSUE_URL = 'https://github.com/cells-garden/cells.garden/issues/new';
 export const SUPPORT_EMAIL = 'cells.garden@proton.me';
 export const ABOUT_URL = 'https://cells.garden/about/';
 export const SUPPORT_URL = 'https://buymeacoffee.com/cells.garden';
@@ -37,7 +37,7 @@ export class AboutModal extends Modal {
         for (const [text, href] of [
             ['About the project', ABOUT_URL],
             ['Support cells.garden', SUPPORT_URL],
-            ['Source code', 'https://github.com/lukketsvane/cells.garden'],
+            ['Source code', 'https://github.com/cells-garden/cells.garden'],
             ['Privacy', 'https://cells.garden/privacy.html'],
             [SUPPORT_EMAIL, `mailto:${SUPPORT_EMAIL}`],
         ]) {

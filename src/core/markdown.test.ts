@@ -9,6 +9,7 @@ import {
     toVaultAssetPath,
 } from './markdown';
 import type { LayerItem, ProjectData } from './model';
+import { putAside, restoreCell } from './project-tools-data';
 
 function item(content: string, extra: Partial<LayerItem> = {}): LayerItem {
     return { id: 'item_' + content, content, isComplete: false, ...extra };
@@ -171,6 +172,38 @@ test('a cell holding a line break stays one cell', () => {
     const p = plant({ stem: [item('before\nafter'), item('next')] });
     const back = roundTrip(p);
     assert.deepEqual(back.stem.map(i => i.content), ['before after', 'next']);
+});
+
+test('cells put aside stay recoverable but never become live tasks on import', () => {
+    const p = plant({ setAside: [{
+        ...item('Old review', { id: 'item_old', imagePath: 'minerals/mineral3.png', assignees: ['one'],
+            highlighted: true, note: 'First line\n---\n## Stem\n- second line', bold: [[0, 3]] }),
+        layer: 'minerals', position: 2,
+    }] });
+    const back = roundTrip(p);
+    assert.deepEqual(back.setAside, p.setAside);
+    assert.deepEqual(back.minerals, []);
+    assert.deepEqual(back.stem, []);
+    assert.doesNotMatch(projectToMarkdown(plant()), /setAside/);
+});
+
+test('an identically titled cell moving up a row on export cannot take an id reserved for restore', () => {
+    const first = roundTrip(plant({ minerals: [
+        item('Daily task', { note: 'First' }), item('Daily task', { note: 'Second' }),
+    ] }));
+    const [saved] = first.minerals;
+    assert.ok(putAside(first, 'minerals', saved));
+    const back = roundTrip(first);
+    assert.equal(back.setAside?.[0].id, saved.id);
+    assert.notEqual(back.minerals[0].id, saved.id);
+    assert.equal(roundTrip(back).minerals[0].id, back.minerals[0].id);
+    assert.ok(restoreCell(back, saved.id));
+    assert.deepEqual(back.minerals.map(cell => cell.note), ['First', 'Second']);
+});
+
+test('identical titles in different layers get distinct generated ids', () => {
+    const back = roundTrip(plant({ roots: [item('Daily task')], minerals: [item('Daily task')] }));
+    assert.notEqual(back.roots[0].id, back.minerals[0].id);
 });
 
 test('highlighted cells round trip, and so does a cell that merely looks bold', () => {

@@ -24,7 +24,14 @@ async function syncExport(path, { root = ROOT, asset = 'gnome', rename = renameF
     const indexBytes = readFileSync(indexPath);
     const index = JSON.parse(indexBytes);
     let updatedIndex = indexBytes.toString('utf8');
-    const changes = exports.filter(item => !readFileSync(resolve(root, item.path)).equals(item.bytes));
+    // A first native export may already be indexed before its file exists.
+    // Only the exact indexed bytes can create it. Never overwrite a local edit.
+    const additions = exports.filter(item => !existsSync(resolve(root, item.path)));
+    for (const item of additions) {
+        const entry = index.assets.find(candidate => candidate.path === item.path);
+        if (entry?.sha256 !== sha256(item.bytes)) throw new Error(`Missing artwork does not match the index: ${item.path}`);
+    }
+    const changes = exports.filter(item => !additions.includes(item) && !readFileSync(resolve(root, item.path)).equals(item.bytes));
     for (const item of changes) {
         const entry = index.assets.find(candidate => candidate.path === item.path);
         if (!entry || sha256(readFileSync(resolve(root, item.path))) !== entry.sha256) throw new Error(`Artwork changed outside the mapped export: ${item.path}`);
@@ -50,7 +57,14 @@ async function syncExport(path, { root = ROOT, asset = 'gnome', rename = renameF
         } finally { if (existsSync(temporary)) unlinkSync(temporary); }
     };
     const written = [];
+    const created = [];
     try {
+        for (const item of additions) {
+            const target = resolve(root, item.path);
+            mkdirSync(dirname(target), { recursive: true });
+            writeFileSync(target, item.bytes, { flag: 'wx' });
+            created.push(target);
+        }
         for (let i = 0; i < changes.length; i++) {
             await write(originals[i].path, changes[i].bytes, originals[i].bytes);
             written.push(i);
@@ -58,6 +72,9 @@ async function syncExport(path, { root = ROOT, asset = 'gnome', rename = renameF
         if (changes.length) await write(indexPath, JSON.stringify(JSON.parse(updatedIndex)) === JSON.stringify(index) ? updatedIndex : JSON.stringify(index, null, 2) + '\n', indexBytes);
     } catch (error) {
         const failures = [];
+        for (const target of created) {
+            try { unlinkSync(target); } catch (failure) { failures.push(failure); }
+        }
         for (const i of written.reverse()) {
             try { await write(originals[i].path, originals[i].bytes, changes[i].bytes); }
             catch (failure) { failures.push(failure); }
@@ -65,7 +82,7 @@ async function syncExport(path, { root = ROOT, asset = 'gnome', rename = renameF
         if (failures.length) throw new AggregateError([error, ...failures], `${error.message}; rollback failed: ${failures.map(failure => failure.message).join('; ')}`);
         throw error;
     }
-    const paths = changes.map(item => item.path);
+    const paths = [...additions, ...changes].map(item => item.path);
     if (paths.length && onChange) await onChange(paths);
     return paths;
 }

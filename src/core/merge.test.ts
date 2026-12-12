@@ -30,6 +30,23 @@ function copy<T>(value: T): T {
 const seeds = (g: Garden) => g.projects.map(p => p.seed);
 const stem = (g: Garden, i = 0) => g.projects[i].stem.map(s => s.content);
 
+test('concurrent Weed actions keep both cells available to restore', () => {
+    const base = garden([plant('a', 0, { minerals: [item('first'), item('second')] })]);
+    const local = copy(base), remote = copy(base);
+    for (const [position, view] of [local, remote].entries()) {
+        const p = view.projects[0];
+        p.setAside = [{ ...p.minerals.splice(position, 1)[0], layer: 'minerals', position }];
+    }
+    const merged = mergeGardens(base, local, remote, now).projects[0];
+    assert.deepEqual(merged.minerals, []);
+    assert.deepEqual(merged.setAside?.map(cell => cell.id).sort(), ['first', 'second']);
+    const concurrent = copy(base);
+    concurrent.projects[0].minerals[0].note = 'Written meanwhile';
+    const edited = mergeGardens(base, local, concurrent, now).projects[0];
+    assert.equal(edited.minerals[0].note, 'Written meanwhile');
+    assert.equal(edited.setAside, undefined);
+});
+
 test('nothing changed locally: the result is remote, timestamp included', () => {
     const base = garden([plant('a', 0, { stem: [item('s1')] })]);
     const remote = copy(base);

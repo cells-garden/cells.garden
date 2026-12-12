@@ -56,7 +56,7 @@ async function runFigmaBridge({ assets, fileKey, pageNodeId, token, syncAll }) {
                 const asset = assets.find(value => value.name === name);
                 try {
                     const frame = await figma.getNodeByIdAsync(asset.exportNodeId);
-                    if (!frame || frame.name !== asset.path || frame.width !== asset.width || frame.height !== asset.height) throw new Error(`Native export mapping changed: ${asset.path}`);
+                    if (!frame || frame.name !== asset.exportName || frame.width !== asset.width || frame.height !== asset.height) throw new Error(`Native export mapping changed: ${asset.path}`);
                     const bytes = await frame.exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: 1 } });
                     if (bytes.length > 1024 * 1024) throw new Error(`Export exceeds 1 MB: ${asset.path}`);
                     if (closed) return;
@@ -124,7 +124,8 @@ export function createDesignBridge({ root = ROOT, token, sync, syncAll = false }
         ...coverage.assets.filter(asset => asset.format === 'png' && asset.sourceNodeId && asset.exportNodeId),
         ...Object.values(manifest.assets),
     ].map(asset => [asset.path, asset])).values()].map(asset => ({
-        name: assetKey(asset.path), path: asset.path, sourceNodeId: asset.sourceNodeId, exportNodeId: asset.exportNodeId, width: asset.width, height: asset.height,
+        name: assetKey(asset.path), path: asset.path, sourceNodeId: asset.sourceNodeId, exportNodeId: asset.exportNodeId,
+        exportName: asset.exportName ?? asset.path, width: asset.width, height: asset.height,
     }));
     const byName = new Map(assets.map(asset => [asset.name, asset]));
     const pluginDirectory = resolve(root, '.design-staging/figma-live');

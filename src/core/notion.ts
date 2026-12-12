@@ -82,6 +82,10 @@ export function planNotionImport(current: Garden, { source, tasks }: NotionTasks
     };
     const seen = new Map<string, { item: LayerItem; layer: LayerName; index: number } | null>();
     for (const plant of current.projects) {
+        // A task put aside is still in the garden. Only an explicit restore should bring it back.
+        if (Array.isArray(plant.setAside)) {
+            for (const item of plant.setAside) if (item?.id) seen.set(item.id, null);
+        }
         for (const layer of layers) {
             plant[layer].forEach((item, index) => {
                 if (item.id.startsWith('notion_page_')) {

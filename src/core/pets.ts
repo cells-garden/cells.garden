@@ -9,15 +9,20 @@
  */
 import './shim';
 import type { GardenApp } from './app';
-import { CROW_PREVIEW_URL, mountCrow } from './crow';
+import { openPip } from './pip';
+import { forgetMoments, mountPip } from './pip-pebble';
+import { CROW_PREVIEW_URL } from './crow';
 import { EXTRAS } from './extras';
 import { offeredItems } from './items';
 import type { GardenSettings } from './model';
 import { pictureTile } from './tiles';
-import { Modal } from './ui';
+import { Modal, Setting } from './ui';
 
 /** What a pet knows of the garden around it, in world px. */
 export interface PetScene {
+    app: GardenApp;
+    /** Where Pip returns after a journal visit, in world px. */
+    shelterX: number;
     /** The world's width. A pet keeps inside it. */
     width: number;
     /** The ground line, down from the top of the world: where feet go. */
@@ -62,7 +67,7 @@ interface PetType {
  * seen.
  */
 const PETS: PetType[] = [
-    { key: 'petCrow', kind: 'crow', label: 'Crow', preview: CROW_PREVIEW_URL, mount: mountCrow },
+    { key: 'petCrow', kind: 'crow', label: EXTRAS ? 'Pip the crow' : 'Crow', preview: CROW_PREVIEW_URL, mount: mountPip },
 ];
 
 function isOn(settings: GardenSettings, key: PetType['key']): boolean {
@@ -115,6 +120,13 @@ export class PetsModal extends Modal {
                 },
             });
         }
+        new Setting(contentEl)
+            .setName('Pip the crow')
+            .setDesc('Tap her to write a private note. Hold to make her hop.')
+            .addButton(button => button.setButtonText('Journal').onClick(() => {
+                this.close();
+                openPip(this.app);
+            }));
     }
 }
 
@@ -135,7 +147,8 @@ export function renderGardenPets(
     scene: PetScene,
     spots: Map<string, PetSpot>,
 ): GardenPets | null {
-    const pets = PETS.filter((pet) => isOn(settings, pet.key));
+    const pets = PETS.filter(pet => isOn(settings, pet.key) && !(pet.key === 'petCrow' && scene.app.focusId));
+    if (!pets.some(pet => pet.key === 'petCrow')) forgetMoments(scene.app);
     if (pets.length === 0) return null;
     const layer = world.createDiv('garden-pets-layer');
     const lives = pets.map((pet) => ({ key: pet.key, life: pet.mount(layer, scene, spots.get(pet.key) ?? null) }));

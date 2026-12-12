@@ -174,6 +174,7 @@ async function applyImport(app: GardenApp, result: ImportResult, mode: ImportMod
 // --- The modal -------------------------------------------------------------
 
 class GardenFilesModal extends Modal {
+    private readonly origin = this.app.store;
     private status: HTMLElement | null = null;
     private busy = false;
 
@@ -257,6 +258,7 @@ class GardenFilesModal extends Modal {
         if (this.busy) return;
         button.disabled = true;
         await this.run('Packing…', 'Could not build the archive', 'export', async () => {
+            if (this.origin !== this.app.store) throw new Error('The garden changed. Open the files menu again.');
             const { name, bytes } = await gardenArchive(this.app);
             saveToDisk(name, bytes);
             this.setStatus([`Saved ${name}.`]);
@@ -307,7 +309,7 @@ class GardenFilesModal extends Modal {
             .setDesc('Anyone with access to this garden can see the tasks and their Notion links.')
             .addButton(btn => btn.setButtonText('Import Notion tasks').setCta().onClick(() => {
                 void this.run('Importing…', 'Could not import tasks', 'notion', async () => {
-                    if (store !== this.app.store) throw new Error('The garden changed. Choose the file again.');
+                    if (store !== this.app.store || this.origin !== store) throw new Error('The garden changed. Choose the file again.');
                     const current = this.app.toGarden();
                     if (current.updatedAt !== before.updatedAt || current.projects !== before.projects) {
                         this.offerNotion(snapshot);
@@ -335,6 +337,7 @@ class GardenFilesModal extends Modal {
 
     private apply(result: ImportResult, mode: ImportMode) {
         return this.run('Planting…', 'Could not save the imported garden', 'import', async () => {
+            if (this.origin !== this.app.store) throw new Error('The garden changed. Choose the file again.');
             this.setStatus([await applyImport(this.app, result, mode)]);
         });
     }

@@ -10,7 +10,9 @@ import { GardenApp, type Account } from './app';
 import { assignNotice } from './assign';
 import { AboutModal, helpItem } from './support';
 import { AuthPill, type AuthOptions } from './auth';
-import { menuRow, type MenuItem } from './menu';
+import { menuRow, openMenu, type MenuItem } from './menu';
+import { reflectionMenu } from './reflections';
+import { privateReady } from './private-garden';
 import { gardenTags, tagKey } from './tags';
 import { NotificationCenter, sendAssignNotice } from './notifications';
 import { NotificationBell } from './notify-panel';
@@ -168,7 +170,14 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     const supabase = createSupabase();
     if (!supabase) {
         // No pill menu to hold export and import, so they keep a button.
-        new GardenFilesButton(app, host);
+        if (EXTRAS) {
+            const menu = host.createEl('button', { type: 'button', text: 'Garden', cls: 'garden-files-button' });
+            menu.onclick = () => openMenu([
+                ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
+                { label: 'Pets', onClick: () => new PetsModal(app).open() },
+                { label: 'Export or import', onClick: () => openGardenFiles(app) },
+            ], menu);
+        } else new GardenFilesButton(app, host);
         const route = routes ? parseRoute(location.pathname) : null;
         if (route?.kind === 'garden' && route.id !== 'local') notify(host, 'This build cannot open online gardens. Showing the garden on this device.');
         if (peekPendingJoin()) {
@@ -525,6 +534,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         if (!uid && routes) {
             return [
                 { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') },
+                ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
+                ...(EXTRAS ? [{ label: 'Pets', onClick: () => new PetsModal(app).open() }] : []),
                 ...itemsMenu,
                 ...appearance,
                 { label: 'Settings', onClick: () => new SettingsModal(null, app).open() },
@@ -550,6 +561,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 },
             }] : []),
             ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
+            ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
             ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
                 : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
             ...itemsMenu,
@@ -727,6 +739,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             } else if (route.kind === 'home') showGardenAddress('local', 'replace');
         }
         if (uid === currentUser) return; // token refresh, same user
+        if (EXTRAS) app.preparePrivateUser(uid);
         currentUser = uid;
         reconnect = null;
         offline = null;

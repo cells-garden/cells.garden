@@ -1,0 +1,299 @@
+.garden-logbook.modal {
+    width: min(100%, 806px);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.garden-logbook .modal-content {
+    container: logbook / inline-size;
+    font-family: var(--font-ui, system-ui);
+}
+
+.garden-logbook h2:focus { outline: none; }
+.garden-logbook h2 img {
+    width: 48px;
+    margin: -4px 10px 0 0;
+    vertical-align: middle;
+    image-rendering: pixelated;
+}
+.garden-logbook .logbook-row,
+.garden-logbook .logbook-shelf {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.garden-logbook .logbook-row { flex-wrap: wrap; }
+.garden-logbook .logbook-actions { margin-top: 12px; }
+.garden-logbook .logbook-turns { justify-content: center; }
+.garden-logbook button:disabled { opacity: .5; cursor: default; }
+.garden-logbook button { min-height: 36px; }
+.garden-logbook :is(input, select, textarea) {
+    display: block;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    max-height: 12em;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--background-modifier-border);
+    color: var(--text-normal);
+    background-color: var(--background-primary-alt);
+    font: inherit;
+}
+
+.logbook-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 12px 0;
+}
+
+.logbook-row select { flex: 1; }
+.logbook-row:empty { display: none; }
+.logbook-field textarea { min-height: 78px; resize: vertical; }
+.garden-logbook .logbook-shelf {
+    position: relative;
+    gap: 0;
+    overflow-x: auto;
+    margin: 6px 0;
+    padding: 8px 0;
+    scrollbar-width: thin;
+}
+.logbook-shelf img { width: 68px; height: auto; image-rendering: pixelated; }
+.logbook-shelf > img { width: 136px; margin: 18px auto; }
+.logbook-shelf button:first-child { margin-left: auto; }
+.logbook-shelf button:last-child { margin-right: auto; }
+.logbook-shelf button {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    padding: 4px 6px;
+    color: var(--text-muted);
+    border: 0;
+    background: transparent;
+    font: 600 18px/1 'Pixelify Sans Variable', var(--font-ui);
+    cursor: pointer;
+}
+.logbook-shelf button img { transform: perspective(245px) rotateY(-49deg); }
+.logbook-shelf button[aria-pressed=true] { color: var(--interactive-accent); }
+.logbook-shelf button[aria-pressed=true] img { transform: perspective(245px) rotateY(-17deg); }
+.logbook-shelf button:is(:hover, :focus-visible) img { transform: perspective(245px) translateZ(20px) rotateY(0deg); }
+.logbook-tabs button[aria-pressed=true] { border-color: var(--interactive-accent); }
+
+/* The cover travels from its year to the binding. Turn a half of the same
+   native spread around the binding, leaving the actual entry underneath. */
+.logbook-stage { position: relative; overflow-x: clip; }
+.logbook-cover { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+    .logbook-shelf button img { transition: transform 230ms ease; }
+    .logbook-cover, .logbook-stage:is(.is-opening, .turn-next, .turn-back)::after {
+        position: absolute;
+        top: 0;
+        left: 50%;
+        width: 50%;
+        height: 100%;
+        transform-origin: left center;
+        image-rendering: pixelated;
+        pointer-events: none;
+    }
+    .logbook-stage.is-opening .logbook-viewport { animation: book-reveal 700ms ease both; }
+    .logbook-stage.is-opening .logbook-cover {
+        display: block;
+        z-index: 1;
+        transform-style: preserve-3d;
+        animation: book-open 850ms ease both;
+    }
+    .logbook-cover img, .logbook-cover::after {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        backface-visibility: hidden;
+    }
+    .logbook-cover::after {
+        content: '';
+        transform: rotateY(180deg);
+        background: url('../assets/reflections/pages.png') left center / 200% 100% no-repeat;
+        animation: book-inside 850ms ease both;
+    }
+    .logbook-stage:is(.is-opening, .turn-next, .turn-back)::after {
+        content: '';
+        background: url('../assets/reflections/pages.png') right center / 200% 100% no-repeat;
+        animation: book-turn 420ms ease-in-out both;
+    }
+    .logbook-stage.is-opening::after { animation-delay: 600ms; }
+    .logbook-stage.turn-back::after {
+        background-position: left center;
+        left: 0;
+        transform-origin: right center;
+        --page-angle: 175deg;
+    }
+    @container logbook (max-width: 580px) {
+        .logbook-cover, .logbook-stage:is(.is-opening, .turn-next, .turn-back)::after {
+            left: 0;
+            width: 100%;
+        }
+    }
+}
+@keyframes book-open {
+    0% { transform: translate(var(--shelf-x), var(--shelf-y)) scale(var(--shelf-scale)) perspective(950px) rotateY(-25deg); }
+    27% { transform: translate(calc(var(--shelf-x) * .5), calc(var(--shelf-y) * .65)) scale(.56) perspective(950px) rotateY(-42deg); }
+    50% { transform: perspective(950px) rotateY(0deg); }
+    100% { transform: perspective(950px) rotateY(-177deg); }
+}
+@keyframes book-inside {
+    0%, 80% { opacity: 1; }
+    100% { opacity: 0; }
+}
+@keyframes book-reveal {
+    0%, 45% { opacity: .14; }
+    100% { opacity: 1; }
+}
+@keyframes book-turn {
+    0% { opacity: 0; transform: perspective(950px) rotateY(0deg); }
+    12%, 68% { opacity: 1; }
+    100% { opacity: 0; transform: perspective(950px) rotateY(var(--page-angle, -175deg)); }
+}
+
+/* Position the text on the native pages. Keep the book's aspect ratio at every size. */
+.logbook-viewport { overflow: clip; }
+.logbook-spread {
+    container-type: inline-size;
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    width: 100%;
+    aspect-ratio: 126 / 67;
+    background: url('../assets/reflections/pages.png') center / 100% 100% no-repeat;
+    image-rendering: pixelated;
+    color: #081412;
+    font: 20px/1.35 'Pixelify Sans Variable', var(--font-ui, system-ui);
+}
+.logbook-ribbon {
+    position: absolute;
+    top: 0;
+    right: 10%;
+    width: 6%;
+    pointer-events: none;
+}
+.logbook-left, .logbook-right {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+}
+/* The seven rows on the exported page occupy 55 of its 126 native pixels. */
+.logbook-left {
+    margin: 2% 10% 18% 20%;
+    grid-template-rows: 1fr minmax(0, 5fr) 1fr;
+    line-height: 6.16cqw;
+}
+.logbook-spread h3 {
+    margin: 0;
+    min-height: 0;
+    font-size: 1.18em;
+    line-height: inherit;
+    overflow-y: auto;
+}
+.logbook-note, .logbook-result {
+    white-space: pre-wrap;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    user-select: text;
+}
+.logbook-full { margin-top: 8px; }
+.logbook-full summary { cursor: pointer; }
+.garden-logbook .logbook-full p { margin: 8px 0; white-space: pre-wrap; user-select: text; }
+.logbook-spread .logbook-left textarea {
+    min-height: 0;
+    max-height: none;
+    height: 100%;
+    width: 100%;
+    resize: none;
+    color: inherit;
+    background-color: transparent;
+    padding: 0;
+    border: 0;
+    line-height: inherit;
+}
+.logbook-left textarea::placeholder { color: inherit; opacity: .85; }
+.logbook-spread :is(footer, figcaption) {
+    font-weight: 600;
+    font-size: .85em;
+    line-height: 1.1;
+}
+.logbook-left footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+}
+.logbook-left footer input {
+    color-scheme: light;
+    font-size: 15px;
+    padding: 2px 4px;
+    color: inherit;
+    background: transparent;
+    border-color: #08141266;
+}
+.logbook-left time { font-weight: 400; }
+.logbook-right {
+    margin: 7% 16% 18% 12%;
+    grid-template-rows: minmax(0, 1fr) 6.16cqw;
+    align-items: center;
+    text-align: center;
+}
+.logbook-right .logbook-specimen { align-self: stretch; margin-bottom: 8px; }
+.logbook-specimen { position: relative; container: specimen / size; }
+.logbook-specimen img {
+    --part-scale: 2;
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--part-base) * var(--part-scale) * 1px);
+    width: auto;
+    max-width: none;
+    height: auto;
+    image-rendering: pixelated;
+    transform-origin: 50% 100%;
+    transform: translateX(-50%) scale(calc(var(--part-side) * var(--part-scale)), var(--part-scale));
+}
+@container specimen (min-width: 150px) and (min-height: 162px) {
+    .logbook-specimen img { --part-scale: 3; }
+}
+@container specimen (min-width: 190px) and (min-height: 216px) {
+    .logbook-specimen img { --part-scale: 4; }
+}
+@container specimen (min-width: 240px) and (min-height: 250px) {
+    .logbook-specimen img { --part-scale: 5; }
+}
+.garden-logbook .logbook-result { text-align: center; margin-top: 8px; max-height: 4.5em; }
+.logbook-harvest {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40%;
+    align-items: center;
+    gap: 12px;
+}
+.logbook-harvest .logbook-right { margin: 0; grid-template-rows: 1fr auto; height: 190px; color: var(--text-muted); }
+.logbook-harvest h3 { margin: 0 0 8px; }
+
+.garden-logbook .logbook-tabs { display: none; }
+@container logbook (max-width: 580px) {
+    .garden-logbook .logbook-tabs { display: flex; justify-content: center; margin-top: 4px; }
+    .logbook-spread { width: 200%; font-size: clamp(16px, 5cqw, 21px); }
+    .show-flower .logbook-spread { transform: translateX(-50%); }
+}
+@container logbook (max-width: 385px) {
+    .logbook-left footer:has(input) span { display: none; }
+}
+@container logbook (max-width: 320px) {
+    .logbook-harvest { grid-template-columns: minmax(0, 1fr) 100px; gap: 4px; }
+}
+@media (max-width: 520px) {
+    .garden-logbook.modal { padding: 16px; }
+    .garden-logbook button { min-height: 44px; }
+}

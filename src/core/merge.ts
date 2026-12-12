@@ -120,6 +120,14 @@ function mergeProject(b: ProjectData | undefined, l: ProjectData, r: ProjectData
     for (const layer of LAYERS) {
         merged[layer] = mergeList(b ? b[layer] : null, l[layer] ?? [], r[layer] ?? [], prefer, mergeFields);
     }
+    if (b?.setAside || l.setAside || r.setAside) {
+        const aside = mergeList(b ? b.setAside ?? [] : null, l.setAside ?? [], r.setAside ?? [], prefer, mergeFields);
+        // A concurrent edit can win over removal from the original layer.
+        // In that case the live cell already exists and must not be restored twice.
+        const live = new Set(LAYERS.flatMap(layer => merged[layer].map(cell => cell.id)));
+        merged.setAside = aside.filter(item => !live.has(item.id));
+        if (!merged.setAside.length) delete merged.setAside;
+    }
     return merged;
 }
 

@@ -1,0 +1,154 @@
+/* The existing mineral is offset to the right in its 35 x 7 art tile.
+   Centre its visible pixels in a larger hit area at the crow's feet. */
+.garden-pet.pip-pebble {
+    width: 64px;
+    height: 64px;
+    transform: translate(-50%, -100%);
+    overflow: hidden;
+}
+.pip-pebble img {
+    position: absolute;
+    width: 140px;
+    max-width: none;
+    left: -66px;
+    bottom: 14px;
+    pointer-events: none;
+    image-rendering: pixelated;
+}
+.pip-pebble.is-fading {
+    transition: opacity 1.2s ease-out;
+    opacity: 0;
+}
+.pip-journal {
+    overflow-wrap: anywhere;
+}
+.pip-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: -4px 20px 16px 0;
+}
+.pip-heading img {
+    width: 104px;
+    margin: -20px -8px 0 -12px;
+    height: auto;
+    flex-shrink: 0;
+    image-rendering: pixelated;
+}
+.pip-journal .pip-heading h2 {
+    font-size: 22px;
+    margin: 4px 0 0;
+}
+.pip-heading span,
+.pip-history time,
+.pip-recall span,
+.pip-journal .pip-check + p,
+.pip-status {
+    color: var(--text-muted);
+    font-size: 13px;
+}
+.pip-journal select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    padding: 8px;
+    background: var(--background-primary-alt);
+    color: var(--text-normal);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 6px;
+    font: inherit;
+}
+.pip-journal h3 {
+    font-size: 15px;
+    margin: 16px 0 8px;
+}
+.pip-recall:not(:empty) {
+    margin-top: 16px;
+    padding-left: 12px;
+    border-left: 2px solid var(--interactive-accent);
+}
+.pip-journal blockquote {
+    margin: 4px 0;
+    white-space: pre-wrap;
+    line-height: 1.5;
+}
+.pip-draft,
+.pip-preview,
+.pip-journal .pip-links {
+    margin-top: 16px;
+}
+.pip-journal .setting-item-control {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 8px;
+}
+.pip-journal .setting-item-control textarea {
+    line-height: 1.45;
+}
+.pip-journal .setting-item-control button {
+    padding-inline: 12px;
+    min-height: 38px;
+}
+.pip-journal button:disabled {
+    opacity: .6;
+    cursor: default;
+}
+.pip-journal .setting-item-control .mod-cta {
+    margin-left: auto;
+}
+.pip-journal .setting-item-control button[aria-pressed="true"] {
+    border-color: var(--interactive-accent);
+}
+.pip-journal .pip-links[hidden] {
+    display: none;
+}
+.pip-journal .pip-links {
+    border-block-start: 1px solid var(--background-modifier-border);
+    padding-top: 12px;
+}
+.pip-history article {
+    border-block-end: 1px solid var(--background-modifier-border);
+    padding: 8px 0;
+}
+.pip-journal .pip-links button:not(.mod-cta),
+.pip-history .setting-item-control button:not(.mod-cta) {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    padding: 4px 8px;
+}
+.pip-journal .pip-links button:first-child,
+.pip-history .setting-item-control button:first-child {
+    margin-left: -8px;
+}
+.pip-check {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 12px 0 8px;
+    min-height: 32px;
+    cursor: pointer;
+    font-size: 13px;
+}
+.pip-check input {
+    flex-shrink: 0;
+    margin: 0;
+    accent-color: var(--interactive-accent);
+}
+.pip-status:not(:empty) {
+    margin-top: 8px;
+}
+@media (max-width: 420px) {
+    .pip-journal { padding: 18px 16px; }
+    .pip-journal .pip-heading img { width: 78px; }
+    .pip-journal .pip-heading h2 { font-size: 19px; }
+    .pip-journal .setting-item-control button { padding-inline: 9px; }
+}
+@media (pointer: coarse) {
+    .pip-journal .setting-item-control button,
+    .pip-journal select,
+    .pip-check {
+        min-height: 44px;
+    }
+}

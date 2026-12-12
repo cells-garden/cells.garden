@@ -1,0 +1,140 @@
+.garden-project-tools {
+    overflow-wrap: anywhere;
+}
+
+.garden-project-tools img {
+    image-rendering: pixelated;
+}
+
+.garden-project-tools .tools-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.garden-project-tools .tools-head img {
+    width: 80px;
+    flex-shrink: 0;
+    margin-bottom: 12px;
+}
+
+.garden-project-tools .tools-ring {
+    width: 42px;
+}
+
+.garden-project-tools .tools-choices {
+    display: flex;
+    gap: 6px;
+    margin-block: 8px 12px;
+}
+
+.garden-project-tools .tools-choices button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    gap: 4px;
+    padding: 6px 2px 10px;
+    border-radius: 6px;
+    background: transparent;
+    border: 0;
+    color: var(--text-normal);
+    font: inherit;
+    cursor: pointer;
+}
+
+.garden-project-tools .tools-choices button:hover {
+    background: var(--background-modifier-hover);
+}
+
+.garden-project-tools .tools-choices img {
+    width: min(100%, 88px);
+}
+
+.garden-project-tools .tools-choices span {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.garden-project-tools h2 {
+    padding-right: 24px;
+    outline: none;
+}
+
+.garden-project-tools h3 {
+    font-size: 15px;
+    margin: 20px 0 6px;
+}
+
+.garden-project-tools .setting-item-info {
+    flex: 1;
+}
+
+.garden-project-tools .setting-item-control {
+    flex: 0 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.garden-project-tools .tools-field {
+    display: block;
+    margin: 12px 0;
+    font-size: 14px;
+}
+
+.garden-project-tools .tools-field > span {
+    display: block;
+    margin-bottom: 5px;
+}
+
+.garden-project-tools .tools-field select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 8px;
+    font: inherit;
+    color: var(--text-normal);
+    background: var(--background-primary-alt);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 6px;
+}
+
+.garden-project-tools .tools-field textarea {
+    min-height: 100px;
+}
+
+.garden-project-tools .tools-actions {
+    margin: 16px 0 6px;
+}
+
+.garden-project-tools .tools-audience {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.garden-project-tools .tools-entry {
+    white-space: pre-wrap;
+    margin: 12px 0;
+    font-size: 14px;
+}
+
+.garden-project-tools .tools-entry time {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 12px;
+}
+
+.garden-project-tools [role="status"] {
+    margin: 12px 0 0;
+    color: var(--text-normal);
+}
+
+@media (pointer: coarse) {
+    .garden-project-tools .setting-item-control :is(button, select, input) {
+        min-height: 44px;
+    }
+}

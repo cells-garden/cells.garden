@@ -256,6 +256,27 @@ test('merging a file that says nothing of a description or tags keeps the plant\
     assert.equal('tags' in replaced.projects[0], false);
 });
 
+test('merging older Markdown keeps recoverable cells while replacing restores exactly the file', () => {
+    const saved = { ...item('Old task', { note: 'Keep my note' }), layer: 'minerals' as const, position: 2 };
+    const current = garden([plant({ setAside: [saved] })]);
+    const older = vaultFilesToGarden(gardenToVaultFiles(garden([plant({ seed: 'Edited' })])));
+    const merged = mergeGarden(current, older, 'merge').garden.projects[0];
+    assert.equal(merged.seed, 'Edited');
+    assert.deepEqual(merged.setAside, [saved]);
+    assert.equal('setAside' in mergeGarden(current, older, 'replace').garden.projects[0], false);
+});
+
+test('merging set-aside lists keeps incoming edits and omits cells already back on the board', () => {
+    const aside = (title: string) => ({ ...item(title), layer: 'minerals' as const, position: 0 });
+    const current = garden([plant({ setAside: [aside('Keep'), aside('Edited'), aside('Restored')] })]);
+    const edited = { ...aside('Edited'), note: 'From the file' };
+    const incoming = importOf([plant({ stem: [item('Restored')], setAside: [edited, aside('New')] })]);
+    const once = mergeGarden(current, incoming, 'merge').garden;
+    assert.deepEqual(once.projects[0].setAside, [edited, aside('New'), aside('Keep')]);
+    assert.deepEqual(mergeGarden(once, incoming, 'merge').garden, once);
+    assert.deepEqual(mergeGarden(current, incoming, 'replace').garden.projects[0].setAside, [edited, aside('New')]);
+});
+
 test('merge keeps the settings this device is using', () => {
     const current = garden([], { ...DEFAULT_SETTINGS, fireflyCount: 2 });
     const incoming = { ...importOf([]), settings: { ...DEFAULT_SETTINGS, fireflyCount: 30 } };

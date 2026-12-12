@@ -2,8 +2,8 @@
  * The crow, the first pet: it lives on the ground among the plants and now and
  * then takes to the air. It walks, hops and pecks, and sometimes flies off,
  * glides and lands somewhere else in the world. When the camera has moved on
- * and left it out of sight, it flies over to where the camera is. A tap
- * startles it into the air; a hold makes it hop.
+ * and left it out of sight, it flies over to where the camera is. Tap to
+ * write in the journal and hold to make it hop.
  */
 import './shim';
 import { PIXEL_SCALE } from './model';
@@ -80,11 +80,15 @@ const clear = (timer: number | null): null => {
 
 type Range = { min: number; max: number };
 
+interface CrowLife extends PetLife {
+    visit(target: number, drop?: () => void): void;
+}
+
 /** The crow's behaviour module: see PetType in pets.ts. */
-export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | null): PetLife {
+export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | null, onTap: (x: number) => void): CrowLife {
     const crow = layer.createEl('button', {
         cls: 'garden-pet garden-pet-crow',
-        attr: { type: 'button', 'aria-label': 'Crow. Tap to make it fly. Hold to make it hop.' },
+        attr: { type: 'button', 'aria-label': 'Pip the crow. Tap for your private journal. Hold to make her hop.' },
     });
     crow.setCssProps({ '--crow-atlas': 'url("' + CROW_ATLAS_URL + '")' });
     // Keep sprite scale self-contained so stale CSS can never shrink or mis-crop it.
@@ -259,7 +263,7 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
      * Take off, fly an arc over the garden flapping on the way up and gliding
      * on the way down, and land at `target` on the ground.
      */
-    const fly = (target: number) => {
+    const fly = (target: number, landed = rest) => {
         if (Math.abs(target - x) < MIN_FLIGHT) return hop();
         nextTimer = clear(nextTimer);
         mode = 'flying';
@@ -294,7 +298,7 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
                 travel(lengthOf('landing'), (t) => {
                     const down = 1 - Math.pow(1 - Math.min(1, t / 0.62), 2);
                     return [x1 + (target - x1) * down, ground - LIFT * (1 - down)];
-                }, rest);
+                }, landed);
             });
         });
     };
@@ -310,11 +314,6 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
         else if (roll < 0.8) hop();
         // Most flights stay in view; now and then one lands elsewhere in the world.
         else fly(spotIn(Math.random() < 0.7 ? inView() : world, 160));
-    };
-
-    const startle = () => {
-        if (!live || scene.reducedMotion || mode === 'flying') return;
-        fly(spotIn(inView(), 160));
     };
 
     const hopOnHold = () => {
@@ -333,6 +332,7 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
     crow.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (live && e.detail === 0) onTap(x);
     });
     crow.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -341,6 +341,7 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
 
     crow.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
+        if (!e.isPrimary || e.button !== 0) return;
         crow.setPointerCapture?.(e.pointerId);
         press = { x: e.clientX, y: e.clientY, at: performance.now() };
         held = false;
@@ -360,12 +361,13 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
 
     crow.addEventListener('pointerup', (e) => {
         e.stopPropagation();
+        if (!e.isPrimary || e.button !== 0) return;
         holdTimer = clear(holdTimer);
         const started = press;
         press = null;
         if (!started || held) return;
         if (Math.hypot(e.clientX - started.x, e.clientY - started.y) < 10 && performance.now() - started.at < HOLD_MS) {
-            startle();
+            onTap(x);
         }
     });
 
@@ -375,15 +377,36 @@ export function mountCrow(layer: HTMLElement, scene: PetScene, spot: PetSpot | n
     });
 
     crow.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        startle();
+        if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
     });
 
     place(x, y);
     showFrame();
 
     return {
+        visit(target, drop) {
+            if (!live) return;
+            if (scene.reducedMotion) return drop?.();
+            nextTimer = clear(nextTimer);
+            const arrived = () => {
+                if (!drop) return rest();
+                peck();
+                drop();
+            };
+            const to = clamp(target, world.min, world.max);
+            const from = x;
+            const distance = Math.abs(to - from);
+            if (distance >= MIN_FLIGHT) return fly(to, arrived);
+            if (distance < 1) {
+                stopMoving();
+                place(to, scene.horizon);
+                return arrived();
+            }
+            mode = 'walking';
+            face(to - from);
+            play('walk');
+            travel(distance / WALK_SPEED, t => [from + (to - from) * t, scene.horizon], arrived);
+        },
         start() {
             if (live) return;
             live = true;

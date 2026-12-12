@@ -46,15 +46,15 @@ export function windAt(seconds: number): number {
 }
 
 /** How many flakes of each depth fill a sky of this many art pixels. */
-export function flakeCounts(width: number, height: number): number[] {
-    return DEPTHS.map(d => Math.round((width * height) / d.area));
+export function flakeCounts(width: number, height: number, density = 1): number[] {
+    return DEPTHS.map(d => Math.round((width * height * density) / d.area));
 }
 
 /**
  * The two sides of the plants share one flake budget, pixel grid and clock.
  * The page sizes both canvases alike. Stop when either leaves the page.
  */
-export function startSnowfall(back: HTMLCanvasElement, front: HTMLCanvasElement, scale: number): () => void {
+export function startSnowfall(back: HTMLCanvasElement, front: HTMLCanvasElement, scale: number, density = 1): () => void {
     const win = front.ownerDocument.defaultView || window;
     const behind = back.getContext('2d');
     const ahead = front.getContext('2d');
@@ -80,7 +80,7 @@ export function startSnowfall(back: HTMLCanvasElement, front: HTMLCanvasElement,
         if (width === front.width && height === front.height && flakes.length) return;
         front.width = back.width = width;
         front.height = back.height = height;
-        const counts = flakeCounts(width, height);
+        const counts = flakeCounts(width, height, density);
         const kept: Flake[] = [];
         DEPTHS.forEach((depth, i) => {
             const mine = flakes.filter(f => f.depth === depth && f.x < width && f.y < height).slice(0, counts[i]);

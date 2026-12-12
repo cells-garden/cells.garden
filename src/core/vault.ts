@@ -206,11 +206,16 @@ export function mergeGarden(
     for (const incoming of result.projects) {
         const existing = byId.get(incoming.id);
         if (existing) {
-            // Keep the column where it is; the file decides everything else,
-            // but for the words under the plant's name when it has none: Max's
-            // plugin never writes them, nor did an export from before they were
-            // written, and such a file is no reason to lose them.
-            merged[merged.indexOf(existing)] = { ...incoming, ...wordsKept(existing, incoming), order: existing.order };
+            // Older files omit descriptions, tags and cells put aside. Keep those
+            // details when the incoming file has no replacement for them.
+            const project = { ...incoming, ...wordsKept(existing, incoming), order: existing.order };
+            if (existing.setAside?.length) {
+                const seen = new Set([...incoming.minerals, ...incoming.roots, ...incoming.stem,
+                    ...incoming.flowers, ...(incoming.setAside ?? [])].map(cell => cell.id));
+                const kept = existing.setAside.filter(cell => !seen.has(cell.id));
+                if (kept.length) project.setAside = [...(incoming.setAside ?? []), ...kept];
+            }
+            merged[merged.indexOf(existing)] = project;
             updated++;
         } else {
             merged.push({ ...incoming, order: ++lastColumn });

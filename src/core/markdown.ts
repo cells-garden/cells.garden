@@ -29,6 +29,7 @@ import { descriptionOf } from './description';
 import type { LayerItem, ProjectData } from './model';
 import { simpleHash } from './model';
 import { notionBackupFields } from './notion';
+import { readAside } from './project-tools-data';
 import { tagsOf } from './tags';
 
 /** The vault folder Max's plugin scans for art. */
@@ -140,6 +141,12 @@ function stringifyProjectFrontmatter(p: ProjectData): string {
         }
     }
 
+    // Keep recoverable cells out of the four live lists. Ordinary exports stay byte-identical.
+    if (p.setAside?.length) {
+        yaml += 'setAside: ' + JSON.stringify(readAside(p.setAside).map(item =>
+            item.imagePath ? { ...item, imagePath: toVaultAssetPath(item.imagePath) } : item)) + '\n';
+    }
+
     return yaml;
 }
 
@@ -192,6 +199,7 @@ interface Frontmatter {
     description?: unknown;
     /** The plant's tags: a list, or one line of them split by commas. Ours too. */
     tags?: unknown;
+    setAside?: unknown;
     images?: Record<string, string[]>;
     bold?: Record<string, unknown>;
     notes?: Record<string, unknown>;
@@ -269,6 +277,8 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
     if (!fm || fm.type !== 'garden-cell') return null;
 
     const projectId = fm.id || fallbackProjectId(basename);
+    const setAside = readAside(fm.setAside).map(item =>
+        item.imagePath ? { ...item, imagePath: fromVaultAssetPath(item.imagePath) } : item);
 
     // Detect new format: has 'images' key in frontmatter (even if empty)
     const isNewFormat = fm.images !== undefined;
@@ -301,6 +311,17 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
 
         const people = fm.assignees && typeof fm.assignees === 'object' ? fm.assignees : {};
 
+        // Setting one of two identically titled cells aside shifts the other
+        // into its old position. Keep the saved id available for restoration.
+        const usedIds = new Set(setAside.map(item => item.id));
+        const generatedId = (content: string, index: number) => {
+            const base = 'item_' + simpleHash(content) + '_' + index;
+            let id = base;
+            for (let suffix = 1; usedIds.has(id); suffix++) id = base + '_' + suffix;
+            usedIds.add(id);
+            return id;
+        };
+
         const parseListItems = (sectionName: string, category: string): LayerItem[] => {
             const sectionBody = sections[sectionName] || '';
             const imgPaths = Array.isArray(images[category]) ? images[category] : [];
@@ -323,14 +344,15 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
                     const assignees = assigneesOf({ assignees: zonePeople[idx] });
                     const note: unknown = Array.isArray(notes) ? notes[idx] : undefined;
                     const bold = boldRanges(Array.isArray(formatting) ? formatting[idx] : undefined, content.length);
+                    const notion = notionBackupFields(Array.isArray(pages) ? pages[idx] : undefined);
 
                     return {
-                        id: 'item_' + simpleHash(content) + '_' + idx,
+                        id: notion?.id ?? generatedId(content, idx),
                         content: content,
                         ...(bold.length ? { bold } : {}),
                         ...(typeof note === 'string' && note ? { note } : {}),
                         isComplete: false,
-                        ...notionBackupFields(Array.isArray(pages) ? pages[idx] : undefined),
+                        ...notion,
                         highlighted: isHighlighted || undefined,
                         imagePath: imgPath,
                         ...(assignees.length > 0 ? { assignees } : {}),
@@ -366,6 +388,7 @@ export function markdownToProject(contents: string, basename: string): ProjectDa
 
     return {
         id: projectId,
+        ...(setAside.length ? { setAside } : {}),
         name: basename,
         seed: typeof fm.seed === 'string' && fm.seed !== '' ? fm.seed : basename,
         seedImagePath: fm.seedImagePath ? fromVaultAssetPath(fm.seedImagePath) : undefined,

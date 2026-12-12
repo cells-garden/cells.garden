@@ -19,7 +19,10 @@ import { ConfirmDeleteModal, CreateProjectModal, ShortcutsModal } from './modals
 import { View } from './ui';
 import { mineralOpacity, nightShade, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
-import { snowCap, weatherAt } from './weather';
+import { ideaMenu, openArchive, openProjectHistory, projectMenu } from './reflections';
+import { drawLinks, drawShelter } from './reflection-scene';
+import restUrl from '../assets/reflections/rest.png';
+import { seasonalWeather, snowCap, weatherAt } from './weather';
 import { startSnowfall } from './snowfall';
 import { Trail } from './trail';
 import { worldRect } from './world-rect';
@@ -593,6 +596,7 @@ export class GardenView extends View {
     private _viewStateKey = 'cells.garden/view/' + (document.documentElement.dataset.context || 'web');
 
     private saveViewState() {
+        if (this.app.focusId) return;
         const scrollContainer = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
         const viewport = this.viewport;
         const ratio = viewport ? this.groundScreenRatio(viewport) : null;
@@ -1469,7 +1473,7 @@ export class GardenView extends View {
         this.startPets();
         const snow = this.world.querySelector<HTMLCanvasElement>('.garden-snow-layer');
         const back = this.world.querySelector<HTMLCanvasElement>('.garden-snow-back-layer');
-        if (back && snow) this._stopSnowfall = startSnowfall(back, snow, PIXEL_SCALE);
+        if (back && snow) this._stopSnowfall = startSnowfall(back, snow, PIXEL_SCALE, snow.hasClass('peak-snow') ? 1.4 : 1);
         if (this.updateSky) {
             this.updateSky();
             this._skyUpdateInterval = window.setInterval(this.updateSky, 60000);
@@ -1537,6 +1541,7 @@ export class GardenView extends View {
             
             // Save current scroll positions BEFORE destroying the DOM
             const scrollStates = this.saveScrollPositions();
+            const camera = { zoom: this.zoom, x: this.currentTranslateX, key: this.app.store.key };
             
             if (persistedState) {
                 // App just started: override camera coordinates with saved ones from data.json
@@ -1654,6 +1659,23 @@ export class GardenView extends View {
                         this.saveViewState();
                     });
                 });
+            } else if (EXTRAS && this.lastFocus !== this.app.focusId) {
+                if (this.app.focusId) {
+                    if (!this.lastFocus) this.beforeFocus = { ...camera, ratio: oldGroundRatio, scroll: scrollStates };
+                    this.focusProject(this.app.gardenData.findIndex(p => p.id === this.app.focusId));
+                    const cell = this.kanbanCell(this.app.focusTask ?? this.app.focusId, this.app.focusId);
+                    cell?.scrollIntoView({ block: 'center', inline: 'center' });
+                } else {
+                    const back = this.beforeFocus;
+                    if (back && back.key === this.app.store.key && this.viewport && this.world) {
+                        this.zoom = back.zoom;
+                        this.currentTranslateX = back.x;
+                        this.anchorGroundToRatio(this.viewport, this.world, back.ratio ?? DEFAULT_GROUND_SCREEN_RATIO);
+                        this.restoreScrollPositions(back.scroll);
+                    }
+                    this.beforeFocus = null;
+                }
+                this.lastFocus = this.app.focusId;
             } else {
                 // Normal re-render: keep the old horizon on the same screen line even
                 // when a taller plant changes the world's sky height.
@@ -2268,7 +2290,8 @@ export class GardenView extends View {
         const above = extents.aboveHeight + margin;
         const below = Math.max(extents.undergroundDepth, 40) + margin;
         // Width: the sprite itself (renderPlantSprite leaves it on the wrapper) plus room on each side.
-        const wrapper = this.contentEl.querySelector<HTMLElement>(`.garden-plant-wrapper[data-project-id="${project.id}"]`);
+        const wrapper = Array.from(this.contentEl.querySelectorAll<HTMLElement>('.garden-plant-wrapper'))
+            .find(el => el.dataset.projectId === project.id);
         const spriteWidth = Number(wrapper?.dataset.width) || STEM_ORIGIN_WIDTH * PIXEL_SCALE;
         const widthBasis = Math.max(spriteWidth + 2 * margin, 300);
         const fit = Math.min(vw / widthBasis, (vh * horizon) / above, (vh * (1 - horizon)) / below);
@@ -3129,6 +3152,10 @@ export class GardenView extends View {
         win.requestAnimationFrame(() => win.requestAnimationFrame(apply));
     }
 
+    private lastFocus: string | null = null;
+    private beforeFocus: { key: string; zoom: number; x: number; ratio: number | null;
+        scroll: ReturnType<GardenView['saveScrollPositions']> } | null = null;
+
     async renderGarden(container: HTMLElement) {
 
         container.empty();
@@ -3139,6 +3166,15 @@ export class GardenView extends View {
         canvasParent.setCssProps({ '--garden-canvas-flex': `0 0 ${this._splitRatio * 100}%` });
         await this.renderGardenCanvas(canvasParent);
         if (this.closed) return;
+        if (EXTRAS && this.app.focusId) {
+            const p = this.app.visibleProjects[0];
+            const task = p?.minerals.find(item => item.id === this.app.focusTask);
+            const exit = canvasParent.createEl('button', {
+                type: 'button', cls: 'review-focus', text: 'Exit Focus · ' + (task?.content || p?.seed || 'Project'),
+                attr: { 'aria-label': 'Exit focus' },
+            });
+            exit.onclick = () => this.app.setFocus();
+        }
 
         const resizer = splitContainer.createDiv("garden-resizer");
         const bottomHalf = splitContainer.createDiv("garden-bottom-half");
@@ -3325,7 +3361,8 @@ export class GardenView extends View {
         world.style.setProperty('--ground', `${groundHeight}px`);
 
         const drawnOn = new Date();
-        const { snow, frost } = weatherAt(drawnOn);
+        const weather = (date: Date) => EXTRAS ? seasonalWeather(date, window.location.search) : { ...weatherAt(date), rain: false, peak: false };
+        const { snow, frost, rain, peak } = weather(drawnOn);
         world.toggleClass('is-snowing', snow);
         world.toggleClass('is-frosty', frost);
         const skyColorLayer = world.createDiv("garden-sky-color-layer");
@@ -3347,6 +3384,7 @@ export class GardenView extends View {
         const starsLayer = world.createDiv("garden-stars-layer");
         const starsImg = await loadImage(starsPatternUrl);
         starsLayer.style.backgroundImage = `url(${starsPatternUrl})`;
+        const orbit = EXTRAS && this.app.settings.skyMode === 'cycle' ? world.createDiv('garden-daylight') : null;
         starsLayer.style.backgroundSize = `${Math.round(starsImg.naturalWidth * PIXEL_SCALE)}px ${Math.round(starsImg.naturalHeight * PIXEL_SCALE)}px`;
 
         const mountainsImg = await loadImage(mountainsUrl);
@@ -3393,7 +3431,10 @@ export class GardenView extends View {
                 spriteSize: (url) => this.getImageDimensions(url),
                 onDrag: (item) => { this._itemDrag = item; },
             });
+            const shelterX = plantCentre(0) - PLANT_SPACING;
+            if (this.app.settings.petCrow) drawShelter(world, this.app, shelterX, drawnOn);
             const pets = renderGardenPets(world, this.app.settings, {
+                app: this.app, shelterX,
                 width: calculatedWidth,
                 horizon: skyHeight,
                 view: () => this.visibleSlice(),
@@ -3424,8 +3465,9 @@ export class GardenView extends View {
 
         if (snow && !reducedMotion) {
             world.createEl('canvas', { cls: 'garden-snow-back-layer' });
-            world.createEl('canvas', { cls: 'garden-snow-layer' });
+            world.createEl('canvas', { cls: 'garden-snow-layer' }).toggleClass('peak-snow', peak);
         }
+        if (rain && !reducedMotion) world.createDiv('garden-rain');
 
         const plantsLayer = world.createDiv("garden-plants-layer");
         // The insects sleep through frost. The worm stays underground for drawing.
@@ -3447,6 +3489,15 @@ export class GardenView extends View {
         // running on a world nobody sees.
         const updateSky = () => {
             const { skyColor, starOpacity } = this.getDayNightState();
+            if (orbit) {
+                const now = new Date();
+                const hour = now.getHours() + now.getMinutes() / 60;
+                const night = hour < 6 || hour >= 20;
+                const fraction = night ? ((hour + 4) % 24) / 10 : (hour - 6) / 14;
+                orbit.toggleClass('is-night', night);
+                orbit.style.left = (10 + 80 * fraction) + '%';
+                orbit.style.bottom = 'calc(var(--ground) + ' + Math.round(210 + 315 * Math.sin(fraction * Math.PI)) + 'px)';
+            }
             skyColorLayer.style.backgroundColor = skyColor;
             starsLayer.style.opacity = String(starOpacity);
             light.style.backgroundColor = skyColor;
@@ -3459,7 +3510,7 @@ export class GardenView extends View {
         updateSky();
         this.updateSky = () => {
             const now = new Date();
-            const next = weatherAt(now);
+            const next = weather(now);
             const newDay = EXTRAS && now.toDateString() !== drawnOn.toDateString();
             if (newDay || next.snow !== snow || next.frost !== frost) this.scheduleRender();
             else updateSky();
@@ -3480,6 +3531,7 @@ export class GardenView extends View {
             return this.renderPlantSprite(wrapper, project);
         });
         this._plantsDrawn.set(viewport, Promise.allSettled(drawn));
+        if (EXTRAS && !this.openCell) drawLinks(plantsLayer, this.app, shown, plantCentre);
 
 
         // --- The borders between your plants and your friends' ---
@@ -3632,8 +3684,13 @@ export class GardenView extends View {
             const project = (target.plantId ? this.app.gardenData.find(p => p.sharedPlantId === target.plantId) : undefined)
                 ?? this.app.gardenData.find(p => p.id === target.projectId);
             const there = !!project && (['flowers', 'stem', 'roots', 'minerals'] as const).some(z => project[z].some(i => i.id === target.itemId));
+            if (EXTRAS && project && there && this.app.isArchived(project)) {
+                openProjectHistory(this.app, project);
+                return true;
+            }
+            if (project && there && this.app.focusId && project.id !== this.app.focusId) this.app.setFocus();
             // A cell asked for by name is shown, even on a plant whose tag is hidden here.
-            if (project && there && isHidden(project, this.app.hiddenTags, this.app.soloTag)) {
+            if (project && there && !this.app.focusId && isHidden(project, this.app.hiddenTags, this.app.soloTag)) {
                 if (this.app.soloTag) this.app.setSoloTag('');
                 for (const tag of tagsOf(project)) this.app.setTagHidden(tag, false);
             }
@@ -3693,6 +3750,8 @@ export class GardenView extends View {
      * from the one before it, so a taller sprite simply overlaps further.
      */
     private async renderPlantSprite(parent: HTMLElement, project: ProjectData) {
+        if (EXTRAS && this.app.focusId === project.id && project.standby) project = { ...project, standby: false };
+        else if (EXTRAS && this.app.isResting(project)) project = { ...project, standby: true };
         const assets = this.app.assetManager;
         // Every cell in a sprite of this plant's own, however its data came here (cell-sprites.ts).
         const cells = assets.fitPlant(project);
@@ -3838,8 +3897,7 @@ export class GardenView extends View {
      * place on screen is its index here, not in the garden.
      */
     private shownPlants(): ProjectData[] {
-        const { hiddenTags, soloTag, gardenData } = this.app;
-        return hiddenTags.size || soloTag ? gardenData.filter(p => !isHidden(p, hiddenTags, soloTag)) : gardenData;
+        return this.app.visibleProjects;
     }
 
     private liveItem(itemId: string): LayerItem | null {
@@ -4429,6 +4487,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             },
         );
 
+        if (EXTRAS) items.push(...projectMenu(this.app, live));
         if (PLANT_TYPES.length > 1) {
             items.push({
                 label: 'Plant type',
@@ -4623,6 +4682,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
         openMenu([
             ...grow,
+            ...(EXTRAS && !multi ? ideaMenu(this.app, one.project, one.item, one.arrayName) : []),
             ...multi ? [] : [{
                 label: this.notes.has(one.project.id, one.item.id) ? 'Unpin from garden' : 'Pin to garden',
                 onClick: () => this.togglePin(one.project.id, one.item.id),
@@ -4721,6 +4781,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             const index = this.app.gardenData.findIndex(p => p.id === project.id);
             if (index === -1) return;
             this.app.gardenData.splice(index, 1);
+            if (this.app.focusId === project.id) this.app.setFocus();
             await this.save();
         }).open();
     }
@@ -4730,6 +4791,11 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
      * its menu brings them back, a tag at a time or all at once.
      */
     private createHiddenNote(parent: HTMLElement) {
+        if (this.app.focusId) return;
+        if (EXTRAS && this.app.gardenData.some(p => this.app.isArchived(p))) {
+            const archived = parent.createEl('button', { type: 'button', cls: 'kanban-hidden-note', text: 'Project archive' });
+            archived.onclick = () => openArchive(this.app);
+        }
         if (this.app.soloTag) {
             const note = parent.createEl('button', {
                 cls: 'kanban-hidden-note', text: 'Exit solo',
@@ -4738,7 +4804,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             note.onclick = () => this.app.setSoloTag('');
             return;
         }
-        const hidden = this.app.gardenData.filter(p => isHidden(p, this.app.hiddenTags));
+        const hidden = this.app.gardenData.filter(p => !this.app.isArchived(p) && isHidden(p, this.app.hiddenTags));
         if (hidden.length === 0) return;
         const tags = gardenTags(hidden).filter(tag => this.app.hiddenTags.has(tagKey(tag)));
         const note = parent.createEl('button', {
@@ -4914,6 +4980,10 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         if (hasTag(live, tag) === on) return true;
         setTag(live, tag, on);
         if (live !== project) setTag(project, tag, on);
+        if (EXTRAS) {
+            const layer = this.world?.querySelector<HTMLElement>('.garden-plants-layer');
+            if (layer) drawLinks(layer, this.app, this.shownPlants(), plantCentre);
+        }
         if (isHidden(live, this.app.hiddenTags, this.app.soloTag)) {
             this._activeSeedId = null;
             this.afterSeedPress(() => void this.save());
@@ -5321,8 +5391,9 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         const menuBtn = seedCell.createEl('button', { cls: 'seed-context-btn', attr: { type: 'button' } });
         const updateMenuBtn = () => {
             setIcon(menuBtn, project.standby ? ICONS.eyeClosed : ICONS.dots);
+            menuBtn.setAttribute('aria-label', (project.standby ? 'Wake up ' : 'Project menu for ') + project.seed);
             menuBtn.toggleClass('is-standby-eye', !!project.standby);
-            column.toggleClass('is-standby', !!project.standby);
+            column.toggleClass('is-standby', this.app.focusId !== project.id && (!!project.standby || this.app.isResting(project)));
         };
 
         // Clicking the eye toggles standby off. Clicking the dots opens the menu.
@@ -5354,6 +5425,11 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         });
 
         updateMenuBtn(); // Set initial state
+        if (EXTRAS && this.app.isResting(project)) {
+            const rest = seedCell.createEl('button', { type: 'button', cls: 'review-state', attr: { 'aria-label': 'Resume ' + project.seed } });
+            rest.createEl('img', { attr: { src: restUrl, alt: 'Resting' } });
+            rest.onclick = () => openProjectHistory(this.app, this.live(project));
+        }
 
         // --- The description and tags under the name, and when the cell is active ---
         this.createSeedMeta(seedCell, project);
@@ -5401,6 +5477,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         project[arrayName].forEach(item => {
             const el = listContainer.createDiv({ cls: "garden-item draggable-cell", attr: { tabindex: "0" } });
             el.dataset.id = item.id;
+            if (EXTRAS && item.id === this.app.focusTask && project.id === this.app.focusId) el.addClass('garden-item-highlighted');
             drawTitle(el, item);
             this.paintAssignees(el, item);
             if (item.highlighted) {
@@ -5602,6 +5679,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
      async createNewProject(position: 'left' | 'right' = 'right') {
         new CreateProjectModal(async (seed) => {
+            if (this.app.focusId) this.app.setFocus();
             const seedImagePath = this.app.assetManager.assignRandomImage('seeds'); 
 
              const newProject: ProjectData = {

@@ -46,6 +46,8 @@ export interface ProjectData {
      * travels with the plant and merges with it.
      */
     description?: string;
+    /** Reversible Weed and Prune actions retain the cell and its former place. */
+    setAside?: (LayerItem & { layer: LayerName; position: number })[];
     roots: LayerItem[];
     stem: LayerItem[];
     flowers: LayerItem[];

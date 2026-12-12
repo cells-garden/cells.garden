@@ -71,6 +71,10 @@ const MARGIN = 10;
 /** How to close the menu open in a document, so the next one closes it properly. */
 const openMenus = new WeakMap<Document, () => void>();
 
+export function closeMenu(doc: Document) {
+    openMenus.get(doc)?.();
+}
+
 let panelCount = 0;
 
 /**

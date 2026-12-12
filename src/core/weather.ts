@@ -35,6 +35,18 @@ export function weatherAt(date = new Date(), search = window.location.search) {
     return { snow, frost: snow || seasonOf(date) === 'winter' };
 }
 
+/** Daily weather follows local dates. The festive spell crosses New Year. */
+export function seasonalWeather(date: Date, search: string) {
+    const season = seasonOf(date);
+    const params = new URLSearchParams(search);
+    const peak = (date.getMonth() === 11 && date.getDate() >= 12) || (date.getMonth() === 0 && date.getDate() <= 12);
+    const snow = peak && !params.has('snow') ? dayRoll(date) < 0.8 : snowing(date, search);
+    const frost = snow || season === 'winter';
+    const showers = season === 'summer' ? 0.12 : season === 'spring' ? 0.34 : 0.39;
+    const rain = !frost && (params.has('rain') ? params.get('rain') !== '0' : dayRoll(date) < showers);
+    return { snow, frost, rain, peak };
+}
+
 /** The snow on top of a surface, and the shaded snow under it where it lies deep. */
 const SNOW = [255, 255, 255] as const;
 const SNOW_SHADE = [218, 222, 228] as const;

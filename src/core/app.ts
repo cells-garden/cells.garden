@@ -7,6 +7,9 @@ import { defaultSettings, emptyGarden, settingsFrom } from './model';
 import type { Person } from './people';
 import { GardenGoneError, readJson, snapshot, writeJson, type GardenStore } from './store';
 import { tagKey } from './tags';
+import { EXTRAS } from './extras';
+import { closePrivate, expectPrivateUser, privateKey, readPrivate, writePrivate } from './private-garden';
+import { decisionsFrom, visiblePlants, type Decision } from './review-state';
 import { upgradeLegacyTutorial } from './tutorial';
 
 export type SyncState = 'local' | 'syncing' | 'synced' | 'error';
@@ -112,6 +115,54 @@ export class GardenApp {
 
     constructor(public store: GardenStore) {}
 
+    // Review is personal, even on a shared board. A focused view lasts only in
+    // this tab. The saved plant list, order and tag preferences stay intact.
+    private decisions = new Map<string, Decision>();
+    focusId: string | null = null;
+    focusTask: string | null = null;
+
+    preparePrivateUser(uid: string | null) {
+        expectPrivateUser(this, uid);
+        this.decisions.clear();
+        this.setFocus();
+    }
+
+    get visibleProjects() {
+        return visiblePlants(this.gardenData, this.decisions, this.focusId, this.hiddenTags, this.soloTag);
+    }
+
+    decision(project: ProjectData) { return this.decisions.get(project.id); }
+    isArchived(project: ProjectData) { return this.decision(project)?.status === 'compost'; }
+    isResting(project: ProjectData) { return this.decision(project)?.status === 'rest'; }
+
+    setFocus(project?: ProjectData, task?: LayerItem) {
+        this.focusId = project?.id ?? null;
+        this.focusTask = task?.id ?? null;
+        this.view?.scheduleRender();
+    }
+
+    decide(project: ProjectData, status: Decision['status'], note?: string): boolean {
+        if (!EXTRAS || !this.gardenData.some(p => p.id === project.id)) return false;
+        const next = decisionsFrom(readPrivate(this, 'review', []));
+        next.set(project.id, { id: project.id, status, date: new Date().toISOString(), note: note ?? next.get(project.id)?.note });
+        if (!writePrivate(this, 'review', [...next.values()])) return false;
+        this.decisions = next;
+        if (this.focusId === project.id && status !== 'active') this.setFocus();
+        else this.view?.scheduleRender();
+        return true;
+    }
+
+    private readonly refreshDecisions = (event: StorageEvent) => {
+        if (event.key !== privateKey(this, 'review') && event.key !== null) return;
+        this.loadDecisions();
+        this.view?.scheduleRender();
+    };
+
+    private loadDecisions() {
+        this.decisions = decisionsFrom(readPrivate(this, 'review', []));
+        if (this.focusId && !this.gardenData.some(p => p.id === this.focusId && !this.isArchived(p) && !this.isResting(p))) this.setFocus();
+    }
+
     /**
      * Shared plants someone else owns, by their plants row id. They stand to
      * either side of the user's own plants, so the garden reads as yours in the
@@ -195,10 +246,15 @@ export class GardenApp {
 
         this.subscribeStore();
         window.addEventListener('pagehide', this.flush);
+        if (EXTRAS) window.addEventListener('storage', this.refreshDecisions);
     }
 
     async unmount() {
         this.closed = true;
+        if (EXTRAS) {
+            window.removeEventListener('storage', this.refreshDecisions);
+            closePrivate(this);
+        }
         this.finishNoteEdit();
         window.removeEventListener('pagehide', this.flush);
         this.clearRetry();
@@ -255,7 +311,13 @@ export class GardenApp {
                 writeJson(this.mirror.key + '/pending', last.updatedAt);
                 void this.mirror.save(last).catch(() => {});
             }
-            if (this.store.key !== next.key) this.soloTag = '';
+            if (this.store.key !== next.key) {
+                this.soloTag = '';
+                if (EXTRAS) {
+                    closePrivate(this);
+                    this.focusId = this.focusTask = null;
+                }
+            }
             this.store = next;
             this.mirror = mirror;
             // Compare like with like during sync so a corrected sprite never counts as a local edit.
@@ -372,6 +434,7 @@ export class GardenApp {
         this.arrange();
         this.settings = settingsFrom(garden.settings);
         this.updatedAt = garden.updatedAt;
+        if (EXTRAS) this.loadDecisions();
         if (this.closed) return;
         this.onGardenApplied?.();
         for (const watch of this.settingsWatchers) watch();
@@ -391,6 +454,7 @@ export class GardenApp {
 
     /** Add a plant at the right end of the row and save. */
     async addProject(project: ProjectData): Promise<void> {
+        if (this.focusId) this.setFocus();
         this.gardenData.push(this.assetManager.fitPlant({ ...project, order: this.gardenData.length }));
         this.arrange();
         this.view?.scheduleRender();

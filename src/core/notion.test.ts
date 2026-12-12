@@ -57,6 +57,20 @@ test('A Markdown backup retains Notion identity and refresh state', () => {
     assert.equal(copy.stem[0].isComplete, true);
 });
 
+test('refresh leaves a task put aside in its original project, even through backup', () => {
+    const file = example();
+    const { garden } = planNotionImport(emptyGarden(), file, assets);
+    const project = garden.projects[0];
+    project.setAside = [{ ...project.minerals.pop()!, layer: 'minerals', position: 0 }];
+    const copy = markdownToProject(projectToMarkdown(project), 'Herbs');
+    assert.ok(copy);
+    const refresh = planNotionImport({ ...garden, projects: [copy] }, file, assets);
+    assert.equal(refresh.protectedCount, 1);
+    assert.equal(refresh.added, 0);
+    assert.deepEqual(refresh.garden.projects[0].setAside, project.setAside);
+    assert.deepEqual(refresh.garden.projects[0].minerals, []);
+});
+
 test('Local edits and moves are protected even when a Notion update conflicts', () => {
     const file = example();
     const { garden } = planNotionImport(emptyGarden(), file, assets);

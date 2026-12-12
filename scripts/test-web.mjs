@@ -481,14 +481,22 @@ async function changelogScenario(newContext, errors) {
 
 async function snowScenario(browser, errors) {
     const layer = async (url, options = {}) => {
-        const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'UTC', ...options });
         const page = await ctx.newPage();
         watchErrors(page, 'snow', errors);
+        await page.clock.setFixedTime(new Date('2026-12-01T00:30:00Z'));
         await page.goto(url, { waitUntil: 'networkidle' });
         await page.waitForSelector('.garden-bg-layer');
         return { ctx, page, snow: page.locator('.garden-snow-layer') };
     };
     const falling = await layer(`${BASE}?snow`);
+    const scene = falling.page.locator('.garden-world.is-frosty');
+    assert.equal(await scene.locator('.garden-ant, .garden-firefly').count(), 0, 'insects sleep during frost');
+    assert.equal(await scene.locator('.garden-sky-light').evaluate(el => getComputedStyle(el).mixBlendMode), 'multiply');
+    assert.equal(await scene.locator('.garden-sky-light').evaluate(el => getComputedStyle(el).opacity), '0.27');
+    const depths = await scene.evaluate(world => ['.garden-snow-back-layer', '.garden-plants-layer', '.garden-snow-layer']
+        .map(selector => Number(getComputedStyle(world.querySelector(selector)).zIndex)));
+    assert(depths[0] < depths[1] && depths[1] < depths[2], 'snow falls both behind and in front of plants');
     const style = await falling.snow.evaluate(el => {
         const css = getComputedStyle(el);
         const ground = document.querySelector('.garden-ground-layer').getBoundingClientRect();
@@ -533,6 +541,13 @@ async function snowScenario(browser, errors) {
     const snowyGrass = (await grassOf(falling.page)).match(/url\("[^"]*"\)/g) ?? [];
     assert(snowyGrass.length === 2 && /^url\("data:image\/png/.test(snowyGrass[0]), `snow lies on the grass, over the blades: ${snowyGrass.length} layers`);
     await shot(falling.page, '22-snow.png');
+    await falling.page.emulateMedia({ reducedMotion: 'reduce' });
+    await falling.snow.waitFor({ state: 'detached' });
+    assert.equal(await scene.locator('.garden-snow-back-layer').count(), 0, 'both layers stop when motion is reduced');
+    await scene.locator('.garden-part.has-snow-cap').first().waitFor({ state: 'attached' });
+    await falling.page.emulateMedia({ reducedMotion: 'no-preference' });
+    await falling.snow.waitFor({ state: 'attached' });
+    assert.equal(await scene.locator('.garden-snow-back-layer').count(), 1, 'falling snow can resume without a reload');
     await falling.ctx.close();
     // iPhones and iPads run the garden light (data-lite); the snow falls there too.
     // Installed iOS can report a viewport one status bar shorter than the screen.
@@ -570,6 +585,7 @@ async function snowScenario(browser, errors) {
     ]) {
         const still = await layer(url, options);
         assert.equal(await still.snow.count(), 0, why);
+        assert.equal(await still.page.locator('.garden-snow-back-layer').count(), 0, why);
         await still.page.waitForSelector('.garden-plants-layer .garden-part');
         const capped = await still.page.locator('.garden-part.has-snow-cap').count();
         if (options.reducedMotion) assert(capped > 0, 'snow still lies on the plants without the falling');
@@ -3159,7 +3175,9 @@ async function accountScenario(browser, errors) {
     await mobileFireflies.fill('2');
     await mobileFireflies.press('Tab');
     await phone.keyboard.press('Escape');
-    await phone.waitForFunction(() => document.querySelectorAll('.garden-firefly').length === 2);
+    await phone.waitForFunction(() => window.garden.settings.mobileFireflies === 2);
+    await phone.waitForFunction(() => document.querySelectorAll('.garden-firefly').length ===
+        (document.querySelector('.garden-world.is-frosty') ? 0 : 2));
 
     await ictx.close();
 }

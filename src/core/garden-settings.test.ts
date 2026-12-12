@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hourOf, mineralOpacity, skyAt, skyGradient, starsFor, timeOf } from './garden-settings';
+import { hourOf, mineralOpacity, nightShade, skyAt, skyGradient, starsFor, timeOf } from './garden-settings';
 import { mergeGardens } from './merge';
 import { DEFAULT_SETTINGS, defaultSettings, itemsFrom, settingsFrom, type Garden, type GardenItem, type GardenSettings } from './model';
 
@@ -67,6 +67,18 @@ test('stars: all out on black, none from a quarter luminance up', () => {
     assert.equal(starsFor([0, 0, 0]), 0.35);
     assert.equal(starsFor([255, 255, 255]), 0);
     assert.ok(starsFor([20, 20, 40]) > 0 && starsFor([20, 20, 40]) < 0.35);
+});
+
+test('night light fades with the sky and leaves a bright static sky alone', () => {
+    const settings = defaultSettings();
+    const shade = (hour: number) => nightShade(skyAt(settings, hour).starOpacity);
+    assert.equal(shade(12), 0);
+    assert(shade(20.25) > 0 && shade(20.25) < 0.27);
+    assert.equal(shade(0), 0.27);
+    settings.skyMode = 'static';
+    assert.equal(shade(0), 0);
+    settings.skyNodes = [{ color: '#18271d', hour: 12 }];
+    assert.equal(shade(12), 0.27);
 });
 
 test('the day bar puts each node at its hour and closes on midnight', () => {

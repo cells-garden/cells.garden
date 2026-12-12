@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { seasonOf, snowCap, snowing, snowsOn } from './weather';
+import { seasonOf, snowCap, snowing, snowsOn, weatherAt } from './weather';
 
 const day = (year: number, month: number, date: number) => new Date(year, month - 1, date, 12);
 
@@ -31,6 +31,15 @@ test('everyone sees the same weather on a day, and ?snow shows it any day', () =
     assert.equal(snowing(day(2026, 12, 1), '?snow=0'), false);
     assert.equal(snowing(day(2026, 12, 1), ''), true);
     assert.equal(snowing(day(2026, 7, 1), ''), false);
+});
+
+test('frost lasts through clear winter days and follows forced snowfall outside winter', () => {
+    for (const month of [12, 1, 2]) {
+        assert.deepEqual(weatherAt(day(2026, month, 5), '?snow=0'), { frost: true, snow: false });
+    }
+    assert.deepEqual(weatherAt(day(2026, 12, 1), ''), { frost: true, snow: true });
+    assert.deepEqual(weatherAt(day(2026, 3, 1), ''), { frost: false, snow: false });
+    assert.deepEqual(weatherAt(day(2026, 7, 1), '?snow'), { frost: true, snow: true });
 });
 
 test('snow lies on the first drawn pixel of each column, two deep where it is flat', () => {

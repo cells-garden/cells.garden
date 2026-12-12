@@ -8,6 +8,11 @@ import { DEFAULT_SKY_NODES, type GardenSettings } from './model';
 /** How far the stars come out on a black sky, as they always have at night. */
 const NIGHT_STARS = 0.35;
 
+/** The landscape takes on the sky's light as the stars appear, up to 27% multiply by night. */
+export function nightShade(starOpacity: number): number {
+    return 0.27 * Math.min(1, starOpacity / 0.1);
+}
+
 type Rgb = [number, number, number];
 
 function rgbOf(hex: string): Rgb | null {

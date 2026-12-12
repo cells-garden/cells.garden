@@ -15,9 +15,9 @@ import type { CellTarget } from './notify-core';
 import { assigneeRoom, assigneeStack, type Person } from './people';
 import { ConfirmDeleteModal, CreateProjectModal, ShortcutsModal } from './modals';
 import { View } from './ui';
-import { mineralOpacity, skyAt } from './garden-settings';
+import { mineralOpacity, nightShade, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
-import { snowCap, snowing } from './weather';
+import { snowCap, weatherAt } from './weather';
 import { startSnowfall } from './snowfall';
 import { renderGardenItems } from './items';
 import { PanView } from './pan';
@@ -1388,6 +1388,10 @@ export class GardenView extends View {
     private inView = true;
     private visibilityObserver?: IntersectionObserver;
     private updateSky?: () => void;
+    private readonly motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    private motionChanged = () => {
+        if (EXTRAS || this.world?.classList.contains('is-snowing')) this.scheduleRender();
+    };
 
     // A hidden Obsidian leaf still shares the active window's animation clock.
     // Watch the content itself so moving it into pan view keeps it live.
@@ -1400,6 +1404,7 @@ export class GardenView extends View {
         });
         this.visibilityObserver.observe(this.contentEl);
         this.contentEl.ownerDocument.addEventListener('visibilitychange', this.updateActivity);
+        this.motionPreference.addEventListener('change', this.motionChanged);
     }
 
     private updateActivity = () => {
@@ -1409,13 +1414,16 @@ export class GardenView extends View {
         }
         if (this.sceneRunning || !this.world || this.contentEl.querySelector(':scope > .garden-render-stage')) return;
         this.sceneRunning = true;
-        this.startAnt();
+        if (!this.world.classList.contains('is-frosty')) {
+            this.startAnt();
+            this.startFireflies();
+        }
         this.startWorm();
-        this.startFireflies();
         this.startShootingStars();
         this.startPets();
         const snow = this.world.querySelector<HTMLCanvasElement>('.garden-snow-layer');
-        if (snow) this._stopSnowfall = startSnowfall(snow, PIXEL_SCALE);
+        const back = this.world.querySelector<HTMLCanvasElement>('.garden-snow-back-layer');
+        if (back && snow) this._stopSnowfall = startSnowfall(back, snow, PIXEL_SCALE);
         if (this.updateSky) {
             this.updateSky();
             this._skyUpdateInterval = window.setInterval(this.updateSky, 60000);
@@ -1920,6 +1928,7 @@ export class GardenView extends View {
         ++this._renderGeneration;
         this.visibilityObserver?.disconnect();
         this.contentEl.ownerDocument.removeEventListener('visibilitychange', this.updateActivity);
+        this.motionPreference.removeEventListener('change', this.motionChanged);
         this._resizeCleanup?.();
         // The garden goes back into its host before anything is saved or torn down.
         this.panView.exit();
@@ -3174,10 +3183,10 @@ export class GardenView extends View {
         world.style.setProperty('--sky', `${skyHeight}px`);
         world.style.setProperty('--ground', `${groundHeight}px`);
 
-        const { skyColor, starOpacity } = this.getDayNightState();
-
+        const { snow, frost } = weatherAt();
+        world.toggleClass('is-snowing', snow);
+        world.toggleClass('is-frosty', frost);
         const skyColorLayer = world.createDiv("garden-sky-color-layer");
-        skyColorLayer.style.backgroundColor = skyColor;
 
         // The stars canvas is one screen pixel per art pixel; CSS scales it up.
         const shootingStarLayer = world.createDiv("garden-shooting-star-layer");
@@ -3190,7 +3199,6 @@ export class GardenView extends View {
         this.satelliteLayer = world.createDiv("garden-satellite-layer");
 
         const starsLayer = world.createDiv("garden-stars-layer");
-        starsLayer.style.opacity = String(starOpacity);
         const starsImg = await loadImage(starsPatternUrl);
         starsLayer.style.backgroundImage = `url(${starsPatternUrl})`;
         starsLayer.style.backgroundSize = `${Math.round(starsImg.naturalWidth * PIXEL_SCALE)}px ${Math.round(starsImg.naturalHeight * PIXEL_SCALE)}px`;
@@ -3212,11 +3220,6 @@ export class GardenView extends View {
         bgLayer.style.backgroundImage = `url(${bgImageUrl})`;
         bgLayer.style.backgroundSize = `auto ${bgScaledH}px`;
 
-        // Lite mode (iPhones and iPads) keeps it: one looping image, and the snow is the season's to see.
-        if (snowing() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            world.createEl('canvas', { cls: 'garden-snow-layer' });
-        }
-
         const groundLayer = world.createDiv("garden-ground-layer");
         const tile = Math.round(STEM_ORIGIN_WIDTH * PIXEL_SCALE / 3);
         groundLayer.style.backgroundImage = `url(${groundUrl})`;
@@ -3230,7 +3233,7 @@ export class GardenView extends View {
         this.wormTrailCanvas = trailCanvas;
 
         const wormLayer = world.createDiv("garden-worm-layer");
-        const night = starOpacity > 0.1;
+        const reducedMotion = this.motionPreference.matches;
 
         // What stands in the garden: the items, and one layer in front of them
         // the pets. Both wait for Max's approval, so only a build with the
@@ -3244,8 +3247,6 @@ export class GardenView extends View {
                 spriteSize: (url) => this.getImageDimensions(url),
                 onDrag: (item) => { this._itemDrag = item; },
             });
-            itemsLayer.toggleClass('is-night', night);
-            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             const pets = renderGardenPets(world, this.app.settings, {
                 width: calculatedWidth,
                 horizon: skyHeight,
@@ -3261,7 +3262,7 @@ export class GardenView extends View {
         const grassLayer = world.createDiv("garden-grass-layer");
         grassLayer.style.backgroundImage = `url(${grassUrl})`;
         // On a snowy day snow lies on the blades and between them, the way it lies on the plants.
-        if (snowing()) {
+        if (snow) {
             learnSprite(grassUrl, grassImg);
             const grassSnow = snowCapOf(grassUrl);
             if (grassSnow) {
@@ -3272,34 +3273,58 @@ export class GardenView extends View {
         grassLayer.style.backgroundSize = `${Math.round(grassImg.naturalWidth * PIXEL_SCALE)}px ${Math.round(grassImg.naturalHeight * PIXEL_SCALE)}px`;
         grassLayer.setCssProps({ '--grass-height': `${Math.round(grassImg.naturalHeight * PIXEL_SCALE)}px` });
 
-        const plantsLayer = world.createDiv("garden-plants-layer");
+        // A single light over the scenery. Masking it to the landscape leaves the
+        // sky itself alone and keeps overlapping layers from darkening twice.
+        const light = world.createDiv('garden-sky-light');
+        // A tall garden can have a very deep sky. Only composite the rows with scenery.
+        light.style.maxHeight = `${Math.max(mountainsImg.naturalHeight, bgImg.naturalHeight, grassImg.naturalHeight) * PIXEL_SCALE}px`;
+        light.setCssProps({
+            '--mountains-image': mountainsLayer.style.backgroundImage,
+            '--trees-image': bgLayer.style.backgroundImage,
+            '--grass-image': `url(${grassUrl})`,
+        });
+        light.style.maskSize = [mountainsLayer, grassLayer, bgLayer].map(layer => layer.style.backgroundSize).join(', ');
 
-        const fireflyLayer = world.createDiv("garden-firefly-layer");
-        fireflyLayer.style.setProperty('--firefly-color', night ? '#7eb357' : '#5e7e50');
-        fireflyLayer.style.setProperty('--glow-opacity', String(starOpacity));
-        this.createFireflies(fireflyLayer, skyHeight);
+        if (snow && !reducedMotion) {
+            world.createEl('canvas', { cls: 'garden-snow-back-layer' });
+            world.createEl('canvas', { cls: 'garden-snow-layer' });
+        }
+
+        const plantsLayer = world.createDiv("garden-plants-layer");
+        // The insects sleep through frost. The worm stays underground for drawing.
+        const fireflyLayer = frost ? null : world.createDiv("garden-firefly-layer");
+        if (fireflyLayer) this.createFireflies(fireflyLayer, skyHeight);
+        else this.fireflyState = [];
+        if (!frost) {
+            const antEl = plantsLayer.createDiv("garden-ant");
+            antEl.style.backgroundImage = `url(${ant1Url})`;
+            antEl.style.bottom = `${groundHeight}px`;
+            void loadImage(ant1Url).then((img) => {
+                antEl.style.width = `${img.naturalWidth * PIXEL_SCALE}px`;
+                antEl.style.height = `${img.naturalHeight * PIXEL_SCALE}px`;
+            });
+        }
 
         // The sky drifts through the day; a minute's resolution is plenty. The
         // old world's clock goes with it, or every redraw would leave one
         // running on a world nobody sees.
-        this.updateSky = () => {
-            const state = this.getDayNightState();
-            skyColorLayer.style.backgroundColor = state.skyColor;
-            starsLayer.style.opacity = String(state.starOpacity);
-            fireflyLayer.style.setProperty('--glow-opacity', String(state.starOpacity));
-            fireflyLayer.style.setProperty('--firefly-color', state.starOpacity > 0.1 ? '#7eb357' : '#5e7e50');
+        const updateSky = () => {
+            const { skyColor, starOpacity } = this.getDayNightState();
+            skyColorLayer.style.backgroundColor = skyColor;
+            starsLayer.style.opacity = String(starOpacity);
+            light.style.backgroundColor = skyColor;
+            light.style.opacity = String(nightShade(starOpacity));
+            fireflyLayer?.style.setProperty('--glow-opacity', String(starOpacity));
+            fireflyLayer?.style.setProperty('--firefly-color', starOpacity > 0.1 ? '#7eb357' : '#5e7e50');
             // Lit items light up when the fireflies do.
-            itemsLayer?.toggleClass('is-night', state.starOpacity > 0.1);
+            itemsLayer?.toggleClass('is-night', starOpacity > 0.1);
         };
-
-        // --- The ant walks the horizon ---
-        const antEl = plantsLayer.createDiv("garden-ant");
-        antEl.style.backgroundImage = `url(${ant1Url})`;
-        antEl.style.bottom = `${groundHeight}px`;
-        void loadImage(ant1Url).then((img) => {
-            antEl.style.width = `${img.naturalWidth * PIXEL_SCALE}px`;
-            antEl.style.height = `${img.naturalHeight * PIXEL_SCALE}px`;
-        });
+        updateSky();
+        this.updateSky = () => {
+            const next = weatherAt();
+            if (next.snow !== snow || next.frost !== frost) this.scheduleRender();
+            else updateSky();
+        };
 
         this.createWormElements(wormLayer);
 
@@ -3549,7 +3574,7 @@ export class GardenView extends View {
 
         let maxWidth = 0;
         // On a snowy day snow lies on what grows above ground; a sleeping plant's silhouette stays bare.
-        const snowy = snowing() && !project.standby;
+        const snowy = !project.standby && !!parent.closest('.garden-world.is-snowing');
 
         /** Draw one cell's sprite at `top`, flipped on every other one of its kind. */
         const part = async (
@@ -3607,6 +3632,10 @@ export class GardenView extends View {
         // Below ground, a root and a mineral share each step. Standby keeps the roots only, unless the garden says otherwise.
         const depth = Math.max(project.roots.length, project.minerals.length);
         const showMinerals = !project.standby || !settings.standbyHidesMinerals;
+        // Just one glint per active plant. Keep its position and timing stable across edits.
+        const frost = !project.standby && parent.closest('.garden-world.is-frosty');
+        const glintSeed = simpleHash(project.id);
+        const glint = frost && project.minerals.length ? glintSeed % project.minerals.length : -1;
         for (let i = 0; i < depth; i++) {
             const y = (i + 1) * FIXED_STACK_STEP;
             if (project.roots[i]) await part('root', project.roots[i], () => y, i % 2 !== 0);
@@ -3614,6 +3643,10 @@ export class GardenView extends View {
                 const el = await part('mineral', project.minerals[i], () => y, i % 2 !== 0);
                 const opacity = mineralOpacity(settings, i, project.minerals.length);
                 if (opacity < 1) el.style.opacity = String(opacity);
+                if (i === glint) {
+                    el.addClass('has-frost-glint');
+                    el.style.setProperty('--glint-delay', `-${glintSeed % 12000}ms`);
+                }
             }
         }
 

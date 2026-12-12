@@ -29,6 +29,12 @@ export function snowing(date = new Date(), search = window.location.search): boo
     return snowsOn(date);
 }
 
+/** Clear days can still be frosty. Asking for snow outside winter brings the frost with it. */
+export function weatherAt(date = new Date(), search = window.location.search) {
+    const snow = snowing(date, search);
+    return { snow, frost: snow || seasonOf(date) === 'winter' };
+}
+
 /** The snow on top of a surface, and the shaded snow under it where it lies deep. */
 const SNOW = [255, 255, 255] as const;
 const SNOW_SHADE = [218, 222, 228] as const;

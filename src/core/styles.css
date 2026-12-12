@@ -143,6 +143,27 @@
     animation: var(--garden-cloud-animation, none);
 }
 
+/* The sky shines through the scenery's own alpha masks. This sits just above
+   the grass, beneath the flakes and the plants. */
+.garden-sky-light {
+    position: absolute;
+    inset: auto 0 var(--ground);
+    height: var(--sky);
+    z-index: 7;
+    pointer-events: none;
+    mix-blend-mode: multiply;
+    mask-image: var(--mountains-image), var(--grass-image), var(--trees-image);
+    mask-position: left bottom;
+    mask-repeat: repeat-x;
+    image-rendering: pixelated;
+    transition: background-color 30s ease, opacity 30s ease;
+}
+
+:root[data-scene="mountains"] .garden-sky-light {
+    mask-image: var(--mountains-image), var(--grass-image);
+}
+
+.garden-snow-back-layer,
 .garden-snow-layer {
     position: absolute;
     top: 0;
@@ -154,6 +175,11 @@
     width: 100%;
     image-rendering: pixelated;
     pointer-events: none;
+}
+
+/* Behind the plants, including silhouettes, but above the grass and its shade. */
+.garden-snow-back-layer {
+    z-index: 7;
 }
 
 /* The ground, from the horizon to the bottom of the world. */
@@ -292,6 +318,23 @@
     pointer-events: auto;
     cursor: pointer;
     transition: filter 0.2s ease;
+}
+
+/* A little reflected light under frozen ground. Keep depth, hover, highlights
+   and standby in charge of their usual appearance. */
+:where(.garden-world.is-frosty .garden-stem-container:not(.is-standby-plant)) .garden-mineral-part {
+    filter: brightness(1.2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .has-frost-glint:not(.is-hovered, .garden-part-highlighted, .garden-part-slow-pulse, .garden-part-bounce) {
+        animation: garden-frost-glint 12s ease-in-out var(--glint-delay) infinite;
+    }
+}
+
+@keyframes garden-frost-glint {
+    0%, 88%, 100% { filter: brightness(1.2); }
+    94% { filter: brightness(1.6); }
 }
 
 /* Under the mouse (garden.ts, hoverPart: the part a click there means, by its

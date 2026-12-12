@@ -1563,6 +1563,17 @@
     align-items: center;
 }
 
+.share-modal.profile-editor .setting-item:not(.settings-picture) { display: block; }
+.share-modal.profile-editor .settings-picture .setting-item-control { flex: 0 0 auto; }
+.share-modal.profile-editor .setting-item-name { margin-bottom: 4px; }
+.share-modal.profile-editor .setting-item-description:not(:empty) { margin-bottom: 8px; }
+.share-modal.profile-editor .setting-item-control .mod-cta { min-height: 44px; }
+.share-modal.profile-editor .setting-item-control :is(input[type="text"], textarea) {
+    width: 100%;
+    min-width: 0;
+    font-size: 16px;
+}
+
 /* The picture editor (avatar-editor.ts): a grid a finger can paint on a phone,
    the palette under it and the picture at its real sizes beside it. */
 .avatar-editor {

@@ -40,6 +40,8 @@ In Chrome, use **Alt+Shift+G** to open the toolbar. Select a plant, type a task,
 
 Share a whole garden or an individual plant. Assign a cell to someone who shares it; their tiny avatar stays beside the task, and the assignment appears in their notification inbox. Right-click a cell, or press and hold on touch, to find **Assign**.
 
+Open **My profile** in the account menu to change your picture, name, bio or website. On the web, choose **Edit profile** first. Only people who share a garden or plant with you can see your profile. Clear the bio or website and choose **Save profile** to remove it.
+
 Optional phone notifications can alert you when someone assigns you a cell. On iPhone and iPad, use iOS 16.4 or later, add the website to the Home Screen and open it from there. In the web app, open **Settings → Notifications → Turn on**. Tapping a notification takes you to the cell. Obsidian and the extension have the in-app inbox; phone alerts are enabled separately in the web app.
 
 ## Grow a garden in Notion

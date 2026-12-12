@@ -100,7 +100,7 @@ export class SettingsModal extends Modal {
 
                 const name = new Setting(contentEl).setName('Name').setDesc('What friends see.')
                     .controlEl.createEl('input', { type: 'text', value: profile.name, attr: { 'aria-label': 'Name' } });
-                if (this.account.onDetails && profile.details) {
+                if (!this.app && profile.details) {
                     this.profileFields(this.account, name, profile.details, say);
                 } else {
                     name.addEventListener('blur', () => {
@@ -148,8 +148,11 @@ export class SettingsModal extends Modal {
 
     private profileFields(account: SettingsAccount, name: HTMLInputElement, details: ProfileDetails, say: (text: string) => void) {
         this.modalEl.addClass('profile-editor');
-        const bio = new Setting(this.contentEl).setName('Bio').setDesc('Visible to people who share a garden or plant with you.')
-            .controlEl.createEl('textarea', { value: details.bio, attr: { 'aria-label': 'Bio', maxlength: String(BIO_LIMIT) } });
+        const bio = new Setting(this.contentEl).setName('Bio')
+            .setDesc(`Up to ${BIO_LIMIT} characters. People who share a garden or plant with you can see your bio and website.`)
+            .controlEl.createEl('textarea', { value: details.bio, attr: {
+                'aria-label': 'Bio', maxlength: String(BIO_LIMIT), placeholder: 'Write a little about yourself…', rows: '4',
+            } });
         const website = new Setting(this.contentEl).setName('Website')
             .controlEl.createEl('input', { type: 'text', value: details.website, attr: {
                 'aria-label': 'Website', inputmode: 'url', autocomplete: 'url', maxlength: String(WEBSITE_LIMIT),

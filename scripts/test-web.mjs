@@ -2348,7 +2348,7 @@ async function standInSupabase(ctx, withShared = false) {
     };
     const profiles = {
         [ME]: { id: ME, display_name: 'Iver', avatar_seed: 'iver-seed', avatar_drawing: null, bio: null, website: null },
-        [ANA]: { id: ANA, display_name: 'Ana', avatar_seed: 'ana-seed', avatar_drawing: null },
+        [ANA]: { id: ANA, display_name: 'Ana', avatar_seed: 'ana-seed', avatar_drawing: null, bio: 'I grow lemons.', website: null },
         [BO]: { id: BO, display_name: 'Bo', avatar_seed: 'bo-seed', avatar_drawing: 'd1:e' + '0000000' + '0055500' + '0555550' + '0505050' + '0555550' + '0055500' + '0000000' },
         [CY]: { id: CY, display_name: 'Cy', avatar_seed: 'cy-seed', avatar_drawing: null },
         [DEE]: { id: DEE, display_name: 'Dee', avatar_seed: 'dee-seed', avatar_drawing: null },
@@ -2634,8 +2634,31 @@ async function accountRouteScenario(browser, errors) {
     assert.equal(await page.textContent('.profile-bio'), 'Growing herbs on the balcony.');
     assert.equal(await page.getAttribute('.profile-website', 'href'), 'https://example.org/herbs');
     await shot(page, '24-profile.png');
+    await page.getByRole('button', { name: 'Edit profile' }).click();
+    const bio = page.getByLabel('Bio', { exact: true });
+    assert.equal(await bio.inputValue(), 'Growing herbs on the balcony.');
+    assert.equal(await bio.getAttribute('maxlength'), '500');
+    const story = 'I grow mint.\n<Spring> is my favourite season.';
+    await bio.fill(story);
+    await page.getByLabel('Website', { exact: true }).fill('javascript:void(0)');
+    await page.getByRole('button', { name: 'Save profile' }).click();
+    await page.locator('.profile-editor [role=status]').filter({ hasText: 'Enter a website' }).waitFor();
+    assert.equal(await bio.inputValue(), story, 'a validation error keeps the edited bio');
+    await page.getByLabel('Website', { exact: true }).fill('');
+    await page.getByRole('button', { name: 'Save profile' }).click();
+    await page.locator('.profile-editor').waitFor({ state: 'detached' });
+    assert.equal(await page.textContent('.profile-bio'), story);
+    assert.equal(await page.locator('.profile-website').count(), 0);
+    await page.getByRole('button', { name: 'Edit profile' }).click();
+    await bio.fill('');
+    await page.getByRole('button', { name: 'Save profile' }).click();
+    await page.locator('.profile-editor').waitFor({ state: 'detached' });
+    await page.reload({ waitUntil: 'load' });
+    await page.getByRole('button', { name: 'Edit profile' }).waitFor();
+    assert.equal(await page.locator('.profile-bio, .profile-website').count(), 0, 'clearing both fields survives a reload');
     await page.goto(`${BASE}user/${ANA}`, { waitUntil: 'load' });
     await page.getByRole('heading', { name: 'Ana', exact: true }).waitFor();
+    assert.equal(await page.textContent('.profile-bio'), 'I grow lemons.');
     assert.equal(await page.getByRole('button', { name: 'Edit profile' }).count(), 0, 'a peer cannot edit this profile');
     await page.goto(`${BASE}user/${GONE}`, { waitUntil: 'load' });
     await page.getByText('This profile is unavailable.', { exact: false }).waitFor();

@@ -166,6 +166,7 @@ try {
     const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
     const access_token = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: user.id, role: user.role, exp })}.mock`;
     let remote, exchanges = 0, pulls = 0, saves = 0;
+    const profile = { id: user.id, display_name: 'Reader', bio: null, website: null };
     let offline = false;
     await page.routeWebSocket(/^wss?:\/\//, () => {});
     await page.route('**/*', async route => {
@@ -181,6 +182,11 @@ try {
             return send({ access_token, refresh_token: 'mock', token_type: 'bearer', expires_in: 3600, expires_at: exp, user });
         }
         if (url.pathname === '/auth/v1/user') return send(user);
+        if (url.pathname === '/rest/v1/profiles') {
+            if (url.searchParams.get('id') !== 'eq.' + user.id) return send([]);
+            if (req.method() === 'PATCH') Object.assign(profile, req.postDataJSON());
+            return send([profile]);
+        }
         if (url.pathname === '/rest/v1/gardens') {
             if (req.method() === 'PATCH') {
                 saves++;
@@ -372,6 +378,14 @@ try {
     const base = await page.evaluate(id => JSON.parse(window.__pluginData.local['cells.garden/v1/base/user/' + id]), user.id);
     assert.equal(base.rev, remote.rev, 'a read-only first visit establishes an offline merge base');
     assert.equal(base.garden.projects[0].seed, 'Cloud garden');
+
+    await page.locator('.auth-pill').click();
+    await page.getByText('My profile', { exact: true }).click();
+    await page.getByLabel('Bio', { exact: true }).fill('Reading one book a week.');
+    await page.getByRole('button', { name: 'Save profile' }).click();
+    await page.locator('.profile-editor').waitFor({ state: 'detached' });
+    assert.equal(profile.bio, 'Reading one book a week.');
+    assert.equal(saves, 0, 'a profile update stays separate from garden data');
 
     offline = true;
     await command('sync');

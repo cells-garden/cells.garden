@@ -123,11 +123,6 @@ button {
     cursor: pointer;
 }
 .profile button:hover { background: var(--background-modifier-hover); }
-.profile-editor .setting-item:not(.settings-picture) { display: block; }
-.profile-editor .settings-picture .setting-item-control { flex: 0 0 auto; }
-.profile-editor .setting-item-name { margin-bottom: 4px; }
-.profile-editor .setting-item-description:not(:empty) { margin-bottom: 8px; }
-.profile-editor .setting-item-control .mod-cta { min-height: 44px; }
 .local-navigation { position: absolute; left: 80px; top: calc(16px + env(safe-area-inset-top)); display: flex; gap: 16px; z-index: 50; }
 
 #garden-intro {

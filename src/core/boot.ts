@@ -24,7 +24,7 @@ import { EXTRAS } from './extras';
 import { ITEM_TYPES, ItemsModal, shownItems } from './items';
 import { PetsModal, activePetCount } from './pets';
 import { applyScene } from './scene';
-import { SettingsModal } from './settings';
+import { SettingsModal, type SettingsAccount } from './settings';
 import { gardenPath, parseRoute, userPath } from './routes';
 import { tutorialGarden, tutorialPlant } from './tutorial';
 import {
@@ -524,8 +524,23 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 ...tagsMenu(app),
             ];
         }
+        const account: SettingsAccount | null = uid ? {
+            client: supabase,
+            userId: uid,
+            onAvatar: (avatar) => {
+                pill.setAvatar(avatar);
+                people?.updateMe({ avatar });
+            },
+            onName: (name) => people?.updateMe({ name }),
+        } : null;
         const common: MenuItem[] = [
-            ...(uid && routes ? [{ label: 'My profile', onClick: () => location.assign(userPath(uid)) }] : []),
+            ...(account ? [{
+                label: 'My profile',
+                onClick: () => {
+                    if (routes) location.assign(userPath(account.userId));
+                    else new SettingsModal(account).open();
+                },
+            }] : []),
             ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
             ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
                 : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
@@ -541,18 +556,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 onClick: () => new PetsModal(app).open(),
             },
             ...tagsMenu(app),
-            {
-                label: 'Settings',
-                onClick: () => new SettingsModal(uid ? {
-                    client: supabase,
-                    userId: uid,
-                    onAvatar: (avatar) => {
-                        pill.setAvatar(avatar);
-                        people?.updateMe({ avatar });
-                    },
-                    onName: (name) => people?.updateMe({ name }),
-                } : null, app).open(),
-            },
+            { label: 'Settings', onClick: () => new SettingsModal(account, app).open() },
             { label: 'Export or import', onClick: () => openGardenFiles(app) },
             helpItem(openAbout),
         ];

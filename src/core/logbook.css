@@ -10,6 +10,11 @@
 }
 
 .garden-logbook h2:focus { outline: none; }
+.garden-logbook .logbook-head { margin: 0 24px 12px 0; gap: 2px 12px; }
+.garden-logbook .logbook-head h2 { margin: 0; }
+.logbook-head small, .garden-logbook .logbook-hint { color: var(--text-muted); font-size: 12px; }
+.garden-logbook .logbook-hint { text-align: center; margin: 8px 0; }
+.garden-logbook [role=status]:empty { display: none; }
 .garden-logbook h2 img {
     width: 48px;
     margin: -4px 10px 0 0;
@@ -25,7 +30,40 @@
 
 .garden-logbook .logbook-row { flex-wrap: wrap; }
 .garden-logbook .logbook-actions { margin-top: 12px; }
-.garden-logbook .logbook-turns { justify-content: center; }
+.garden-logbook .logbook-turns { justify-content: center; gap: 2px; font-size: 12px; }
+.garden-logbook .logbook-turns button {
+    font-size: 22px;
+    line-height: 1;
+    border: 0;
+    background: transparent;
+    padding: 4px 10px;
+}
+.logbook-menu { position: relative; margin-right: auto; }
+.logbook-menu summary {
+    padding: 10px 0;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 13px;
+}
+.logbook-menu summary:hover, .logbook-menu[open] summary { color: var(--text-normal); }
+.logbook-menu-items {
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    z-index: 1;
+    display: grid;
+    padding: 5px;
+    width: min(250px, 96cqw);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+    background: var(--background-primary);
+}
+.logbook-menu-items button:not(.mod-warning) {
+    border: 0;
+    background: none;
+    text-align: left;
+}
+.logbook-menu-items button:not(.mod-warning):hover { background: var(--background-modifier-hover); }
 .garden-logbook button:disabled { opacity: .5; cursor: default; }
 .garden-logbook button { min-height: 36px; }
 .garden-logbook :is(input, select, textarea) {
@@ -228,7 +266,7 @@
 .logbook-left footer {
     display: flex;
     flex-wrap: wrap;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
     gap: 4px;
 }
@@ -288,7 +326,8 @@
     .show-flower .logbook-spread { transform: translateX(-50%); }
 }
 @container logbook (max-width: 385px) {
-    .logbook-left footer:has(input) span { display: none; }
+    .garden-logbook .logbook-actions button { padding-inline: 9px; }
+    .garden-logbook .logbook-actions .logbook-turns button { padding-inline: 7px; }
 }
 @container logbook (max-width: 320px) {
     .logbook-harvest { grid-template-columns: minmax(0, 1fr) 100px; gap: 4px; }

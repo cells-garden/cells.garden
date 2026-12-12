@@ -10,6 +10,7 @@ import { tagKey } from './tags';
 import { EXTRAS } from './extras';
 import { closePrivate, expectPrivateUser, privateKey, readPrivate, writePrivate } from './private-garden';
 import { decisionsFrom, visiblePlants, type Decision } from './review-state';
+import { linkFlowers, pressedFlowers, recordsFrom } from './logbook-data';
 import { upgradeLegacyTutorial } from './tutorial';
 
 export type SyncState = 'local' | 'syncing' | 'synced' | 'error';
@@ -118,12 +119,14 @@ export class GardenApp {
     // Review is personal, even on a shared board. A focused view lasts only in
     // this tab. The saved plant list, order and tag preferences stay intact.
     private decisions = new Map<string, Decision>();
+    private pressings = pressedFlowers([]);
     focusId: string | null = null;
     focusTask: string | null = null;
 
     preparePrivateUser(uid: string | null) {
         expectPrivateUser(this, uid);
         this.decisions.clear();
+        this.pressings.clear();
         this.setFocus();
     }
 
@@ -152,9 +155,31 @@ export class GardenApp {
         return true;
     }
 
-    private readonly refreshDecisions = (event: StorageEvent) => {
+    logbookEntries() {
+        const entries = recordsFrom(readPrivate(this, 'logbook', []), 'logbook');
+        return linkFlowers(this.assetManager, this.gardenData, entries);
+    }
+
+    pressedPage(projectId: string, flowerId: string) {
+        return this.pressings.get(projectId)?.get(flowerId);
+    }
+
+    /** Pressing changes only this gardener's canvas. Keep the shared results and card order intact. */
+    canvasFlowers(project: ProjectData) {
+        const pressed = this.pressings.get(project.id);
+        return pressed ? project.flowers.filter(f => !pressed.has(f.id)) : project.flowers;
+    }
+
+    refreshLogbook() {
+        this.pressings = pressedFlowers(this.logbookEntries());
+        this.view?.scheduleRender();
+    }
+
+    private readonly refreshPrivateView = (event: StorageEvent) => {
+        if (event.key === privateKey(this, 'logbook')) return this.refreshLogbook();
         if (event.key !== privateKey(this, 'review') && event.key !== null) return;
         this.loadDecisions();
+        if (event.key === null) this.pressings.clear();
         this.view?.scheduleRender();
     };
 
@@ -246,13 +271,13 @@ export class GardenApp {
 
         this.subscribeStore();
         window.addEventListener('pagehide', this.flush);
-        if (EXTRAS) window.addEventListener('storage', this.refreshDecisions);
+        if (EXTRAS) window.addEventListener('storage', this.refreshPrivateView);
     }
 
     async unmount() {
         this.closed = true;
         if (EXTRAS) {
-            window.removeEventListener('storage', this.refreshDecisions);
+            window.removeEventListener('storage', this.refreshPrivateView);
             closePrivate(this);
         }
         this.finishNoteEdit();
@@ -434,7 +459,10 @@ export class GardenApp {
         this.arrange();
         this.settings = settingsFrom(garden.settings);
         this.updatedAt = garden.updatedAt;
-        if (EXTRAS) this.loadDecisions();
+        if (EXTRAS) {
+            this.loadDecisions();
+            this.pressings = pressedFlowers(this.logbookEntries());
+        }
         if (this.closed) return;
         this.onGardenApplied?.();
         for (const watch of this.settingsWatchers) watch();

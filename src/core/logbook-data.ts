@@ -4,6 +4,8 @@ import type { LayerItem, ProjectData } from './model';
 /** Snapshot only the published sprites and captions. The original plant remains editable. */
 export interface Pressing {
     projectId: string;
+    /** Only a real bloom has a source cell. A keepsake chosen for an unfinished plant has none. */
+    flowerId?: string;
     title: string;
     type: string;
     sprites: string[];
@@ -56,8 +58,37 @@ export function pressing(art: Art, project: ProjectData, flower?: LayerItem, typ
     parts.push(path('flowers', 0, flower));
     return {
         projectId: project.id, title: project.seed, type,
+        ...(flower ? { flowerId: flower.id } : {}),
         sprites: parts.filter((s): s is string => !!s), result: flower?.content ?? '',
     };
+}
+
+/** Early spreads saved only the result and artwork. Link an old cutting only
+ * when exactly one flower on the original plant matches both. */
+export function linkFlowers(art: Art, projects: ProjectData[], entries: Spread[]): Spread[] {
+    return entries.map(entry => {
+        const { cutting } = entry;
+        if (cutting.flowerId !== undefined || !cutting.result) return entry;
+        const project = projects.find(p => p.id === cutting.projectId);
+        const bloom = cutting.sprites.at(-1);
+        if (!project || !bloom || project.plantType !== cutting.type) return entry;
+        const matches = project.flowers.filter(f => f.content === cutting.result
+            && pressing(art, project, f).sprites.at(-1) === bloom);
+        return matches.length === 1 ? { ...entry, cutting: { ...cutting, flowerId: matches[0].id } } : entry;
+    });
+}
+
+/** Only page references are needed while drawing. Keep private text off the plant. */
+export function pressedFlowers(entries: Spread[]) {
+    const index = new Map<string, Map<string, Pick<Spread, 'id' | 'date'>>>();
+    for (const { id, date, cutting: { projectId, flowerId } } of entries) {
+        if (typeof flowerId !== 'string' || !flowerId) continue;
+        const plant = index.get(projectId) ?? new Map<string, Pick<Spread, 'id' | 'date'>>();
+        index.set(projectId, plant);
+        const previous = plant.get(flowerId);
+        if (!previous || previous.date < date) plant.set(flowerId, { id, date });
+    }
+    return index;
 }
 
 /** Calendar dates stay in their original year, even when read in another time zone. */

@@ -12,6 +12,8 @@ import { createSupabase } from '../core/supabase';
 import { installTouchAdapter } from '../core/touch';
 import { tutorialGarden } from '../core/tutorial';
 import { BoardToggleButton } from '../core/transfer';
+import { EXTRAS } from '../core/extras';
+import { openTour } from './tour';
 import { forgetDevice } from '../core/web-push';
 
 function link(host: HTMLElement, text: string, href: string) {
@@ -54,6 +56,7 @@ export async function tutorialPage(host: HTMLElement) {
     const menu = host.createEl('button', { cls: 'auth-pill', text: 'Tutorial garden', attr: { type: 'button' } });
     menu.addEventListener('click', () => openMenu([
         { label: 'Practice here. Changes stay on this device.', heading: true },
+        ...(EXTRAS ? [{ label: 'Garden tour', onClick: () => openTour(app) }] : []),
         { label: 'My garden', onClick: () => location.assign('/') },
         { label: 'About cells.garden', onClick: () => location.assign('/about/') },
     ], menu));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { localDate, pressing, recordsFrom, replaceRecord, volumes, type Harvest, type Spread } from './logbook-data';
+import { linkFlowers, localDate, pressedFlowers, pressing, recordsFrom, replaceRecord, volumes, type Harvest, type Spread } from './logbook-data';
 import { tutorialPlant } from './tutorial';
 
 const art = {
@@ -15,6 +15,7 @@ test('a spread retains its original title, result and sprites after a project is
     p.flowers[0].assignees = ['another member'];
     p.flowers[0].note = 'Notes for collaborators';
     const cut = pressing(art, p, p.flowers[0]);
+    assert.equal(cut.flowerId, p.flowers[0].id);
     assert.deepEqual(cut.sprites, [...p.stem.slice(0, 5).reverse(), p.flowers[0]].map(s => s.imagePath));
     p.seed = 'Second edition';
     p.stem[0].imagePath = 'new';
@@ -33,12 +34,47 @@ test('pressing on an unfinished project offers a separate flower without changin
     assert.equal(cut.sprites.length, 6);
     assert.ok(cut.sprites.every(path => path.startsWith('plant_2/')));
     assert.equal(cut.result, '');
+    assert.equal(cut.flowerId, undefined);
     assert.deepEqual(p, before);
 });
 
 function spread(id: string, date: string, projectId = 'a'): Spread {
     return { id, date, cutting: pressing(art, tutorialPlant(projectId)), note: 'Sunday afternoon' };
 }
+
+test('only the selected bloom is pressed, until its last page is removed', () => {
+    const project = tutorialPlant('same-plant');
+    const flower = project.flowers[0];
+    const cutting = pressing(art, project, flower);
+    const first = { ...spread('first', '2025-01-02'), cutting };
+    const later = { ...spread('later', '2026-03-04'), cutting };
+    const entries = [later, first, spread('generic', '2026-03-04', project.id)];
+    const index = pressedFlowers(entries);
+    assert.equal(index.size, 1);
+    assert.equal(index.get(project.id)?.size, 1);
+    assert.equal(index.get(project.id)?.get(flower.id)?.id, 'later');
+    flower.content = 'Renamed result';
+    const remaining = replaceRecord(entries, later, true);
+    assert.equal(pressedFlowers(remaining).get(project.id)?.get(flower.id)?.id, 'first');
+    assert.equal(pressedFlowers(replaceRecord(remaining, first, true)).size, 0);
+});
+
+test('old pages need an unambiguous result and sprite on the same plant', () => {
+    const project = tutorialPlant('old');
+    const bloom = project.flowers[0];
+    const cutting = pressing(art, project, bloom);
+    delete cutting.flowerId;
+    const old = { ...spread('old-page', '2026-11-03'), cutting };
+    const linked = () => linkFlowers(art, [project], [old])[0].cutting.flowerId;
+    assert.equal(linked(), bloom.id);
+    assert.equal(cutting.flowerId, undefined);
+    project.flowers.push({ ...bloom, id: 'another' });
+    assert.equal(linked(), undefined);
+    project.flowers.pop();
+    bloom.imagePath = 'plant_1/flowers/different.png';
+    assert.equal(linked(), undefined);
+    assert.equal(linkFlowers(art, [], [old])[0], old);
+});
 
 test('volumes use local dates and sort newest first without reordering or mixing project records', () => {
     assert.equal(localDate(new Date(2027, 0, 1, 0, 3)), '2027-01-01');

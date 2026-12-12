@@ -84,13 +84,13 @@ class PipJournal extends PrivateModal {
         const head = this.contentEl.createDiv('pip-heading');
         this.image = head.createEl('img', { attr: { alt: '' } });
         const heading = head.createDiv();
-        heading.createSpan({ text: 'Saved on this device only' });
         heading.createEl('h2', { text: 'Private journal' });
+        heading.createSpan({ text: 'On this device only' });
         const projects = app.visibleProjects.slice();
         if (this.start && !projects.some(p => p.id === this.start?.id)) projects.unshift(this.start);
         if (!projects.length) {
             this.play('listen');
-            this.contentEl.createEl('p', { text: 'Plant a seed or open a project from your archive to start writing.' });
+            this.contentEl.createEl('p', { text: 'Plant a seed or open an archived project to write.' });
             return;
         }
         const select = this.contentEl.createEl('select', { attr: { 'aria-label': 'Journal project' } });
@@ -109,7 +109,7 @@ class PipJournal extends PrivateModal {
 
     private save(key: string, value: unknown): boolean {
         const saved = this.containerEl.isConnected && writePrivate(this.garden, key, value);
-        this.status.setText(saved ? '' : 'Could not save on this device. Check your available storage and try again.');
+        this.status.setText(saved ? '' : 'Could not save. Check device storage and try again.');
         if (!saved) this.status.scrollIntoView({ block: 'nearest' });
         return saved;
     }
@@ -119,13 +119,23 @@ class PipJournal extends PrivateModal {
         const recall = body.createDiv('pip-recall');
         const composer = body.createDiv();
         this.status = body.createDiv({ cls: 'pip-status', attr: { role: 'status' } });
-        const links = body.createDiv('setting-item-control pip-links');
+        const saved = body.createDiv('setting-item-control pip-saved');
+        saved.hidden = true;
+        const footer = body.createDiv('pip-footer');
+        const extras = footer.createDiv('pip-extras');
+        const past = extras.createEl('details');
+        const count = past.createEl('summary');
+        const history = past.createDiv('pip-history');
+        const more = extras.createEl('details');
+        more.createEl('summary', { text: 'More', attr: { 'aria-label': 'More' } });
+        const links = more.createDiv('setting-item-control');
         const review = action(links, 'Review', () => { this.close(); openReview(app, project); });
         review.hidden = app.isArchived(project) || !!app.focusId;
-        const logbook = action(links, 'Logbook', () => { this.close(); openLogbook(app, project); });
-        const history = body.createDiv('pip-history');
+        action(links, 'Logbook', () => { this.close(); openLogbook(app, project); });
         const refresh = () => {
             const journal = entries(app, project);
+            past.hidden = !journal.length;
+            count.setText('Entries (' + journal.length + ')');
             recall.empty();
             const kept = journal.find(note => note.close);
             const words = kept?.close || project.roots.find(root => root.content.trim())?.content || project.description;
@@ -139,22 +149,26 @@ class PipJournal extends PrivateModal {
         refresh();
 
         const draft = composer.createDiv('pip-draft');
-        const prompt = draft.createEl('p', { text: 'What do you want to remember?' });
+        const modes = draft.createDiv({ cls: 'setting-item-control pip-modes', attr: { role: 'group', 'aria-label': 'Writing mode' } });
+        const prompt = draft.createEl('p', { text: 'What do you want to remember?', attr: { role: 'status' } });
         prompt.hidden = true;
         const area = draft.createDiv('setting-item-control').createEl('textarea', {
             attr: { 'aria-label': 'Private note', placeholder: 'Write a note…', rows: '4', autocomplete: 'off' },
         });
-        const actions = draft.createDiv('setting-item-control');
+        const actions = footer.createDiv('setting-item-control pip-actions');
         const listen = (question: boolean) => {
             this.play('listen');
             prompt.hidden = !question;
+            recall.hidden = question;
             ask.setAttribute('aria-pressed', String(question));
             quiet.setAttribute('aria-pressed', String(!question));
             area.focus();
         };
-        const ask = action(actions, 'Ask Pip', () => listen(true));
-        const quiet = action(actions, 'Just listen', () => listen(false));
-        action(actions, 'Keep working', () => {
+        const quiet = action(modes, 'Just listen', () => listen(false));
+        const ask = action(modes, 'Ask Pip', () => listen(true));
+        quiet.setAttribute('aria-pressed', 'true');
+        ask.setAttribute('aria-pressed', 'false');
+        const leave = action(actions, 'Keep working', () => {
             writePrivate(app, 'pip-day', new Date().toDateString());
             this.close();
             visits.get(app)?.flyHome();
@@ -163,22 +177,27 @@ class PipJournal extends PrivateModal {
         preview.hidden = true;
         const edit = () => {
             draft.hidden = false;
+            actions.hidden = false;
             preview.hidden = true;
-            links.hidden = false;
+            recall.hidden = !prompt.hidden;
             preview.empty();
         };
         const lock = () => {
             const writing = !!area.value.trim();
-            select.disabled = review.disabled = logbook.disabled = writing;
-            previewButton.disabled = !writing;
+            select.disabled = extras.hidden = leave.hidden = writing;
+            previewButton.hidden = !writing;
+            if (writing) {
+                more.open = past.open = false;
+                this.status.empty();
+            }
         };
-        const previewButton = action(links, 'Preview', () => {
+        const previewButton = action(actions, 'Preview', () => {
             const text = area.value.trim();
             if (!text) return;
             draft.hidden = true;
-            links.hidden = true;
+            actions.hidden = true;
+            recall.hidden = true;
             preview.hidden = false;
-            preview.createEl('h3', { text: 'New entry' });
             preview.createEl('blockquote', { text });
             const keep = check(preview, 'Keep close', false);
             const picker = preview.createDiv();
@@ -195,24 +214,42 @@ class PipJournal extends PrivateModal {
                 lock();
                 edit();
                 refresh();
-                this.status.setText('Entry saved.');
-                select.focus({ preventScroll: true });
+                composer.hidden = true;
+                actions.hidden = true;
+                recall.hidden = false;
+                saved.hidden = false;
+                this.status.setText('Saved.');
+                const another = action(saved, 'Write again', () => {
+                    links.prepend(review);
+                    review.removeClass('mod-cta');
+                    saved.empty();
+                    saved.hidden = true;
+                    composer.hidden = false;
+                    actions.hidden = false;
+                    recall.hidden = !prompt.hidden;
+                    this.status.empty();
+                    area.focus();
+                });
+                if (!review.hidden) {
+                    review.addClass('mod-cta');
+                    saved.append(review);
+                }
+                (review.hidden ? another : review).focus({ preventScroll: true });
             }, true);
             keep.focus();
         }, true);
         area.oninput = lock;
         lock();
-        const hints = check(body, 'Let Pip leave a pebble at most once a day', readPrivate(app, 'pip-hints', true));
+        const hints = check(more, 'Pebble hints · once a day', readPrivate(app, 'pip-hints', true));
         hints.onchange = () => {
             if (!this.save('pip-hints', hints.checked)) hints.checked = !hints.checked;
         };
-        if (!app.settings.petCrow) body.createEl('p', { text: 'Pip can visit when you turn her on in the pets menu.' });
+        if (!app.settings.petCrow) more.createEl('p', { text: 'Turn on the crow in the pets menu for visits.' });
     }
 
     private showHistory(host: HTMLElement, project: ProjectData, journal: JournalEntry[], refresh: () => void) {
         host.empty();
         if (!journal.length) return;
-        host.createEl('h3', { text: 'Your entries' });
         const update = (next: JournalEntry[]) => {
             if (this.save(journalKey(project), next)) refresh();
         };

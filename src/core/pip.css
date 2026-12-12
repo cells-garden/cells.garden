@@ -20,24 +20,26 @@
     opacity: 0;
 }
 .pip-journal {
+    width: min(100%, 430px);
     overflow-wrap: anywhere;
 }
+.pip-journal [hidden] { display: none; }
 .pip-heading {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin: -4px 20px 16px 0;
+    gap: 10px;
+    margin: -4px 20px 14px 0;
 }
 .pip-heading img {
-    width: 104px;
+    width: 88px;
     margin: -20px -8px 0 -12px;
     height: auto;
     flex-shrink: 0;
     image-rendering: pixelated;
 }
 .pip-journal .pip-heading h2 {
-    font-size: 22px;
-    margin: 4px 0 0;
+    font-size: 19px;
+    margin: 0;
 }
 .pip-heading span,
 .pip-history time,
@@ -58,14 +60,10 @@
     border-radius: 6px;
     font: inherit;
 }
-.pip-journal h3 {
-    font-size: 15px;
-    margin: 16px 0 8px;
-}
 .pip-recall:not(:empty) {
-    margin-top: 16px;
+    margin-top: 14px;
     padding-left: 12px;
-    border-left: 2px solid var(--interactive-accent);
+    border-left: 2px solid var(--background-modifier-border);
 }
 .pip-journal blockquote {
     margin: 4px 0;
@@ -73,9 +71,8 @@
     line-height: 1.5;
 }
 .pip-draft,
-.pip-preview,
-.pip-journal .pip-links {
-    margin-top: 16px;
+.pip-preview {
+    margin-top: 12px;
 }
 .pip-journal .setting-item-control {
     justify-content: flex-start;
@@ -90,37 +87,72 @@
     padding-inline: 12px;
     min-height: 38px;
 }
-.pip-journal button:disabled {
-    opacity: .6;
-    cursor: default;
-}
 .pip-journal .setting-item-control .mod-cta {
     margin-left: auto;
 }
-.pip-journal .setting-item-control button[aria-pressed="true"] {
-    border-color: var(--interactive-accent);
+.pip-journal .pip-footer,
+.pip-journal .pip-extras {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 16px;
+    min-width: 0;
 }
-.pip-journal .pip-links[hidden] {
-    display: none;
+.pip-journal .pip-footer {
+    margin-top: 8px;
 }
-.pip-journal .pip-links {
-    border-block-start: 1px solid var(--background-modifier-border);
-    padding-top: 12px;
+.pip-journal .pip-extras {
+    flex: 1 1 auto;
+}
+.pip-journal .pip-extras[hidden],
+.pip-journal .setting-item-control[hidden] { display: none; }
+.pip-journal details {
+    min-width: 0;
+}
+.pip-journal details[open] {
+    width: 100%;
+}
+.pip-journal summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 38px;
+}
+.pip-journal .pip-actions {
+    flex: 0 0 auto;
+    margin: 0 0 0 auto;
+    justify-content: flex-end;
+}
+.pip-journal .pip-modes {
+    gap: 16px;
+    margin-bottom: 4px;
+}
+.pip-draft p {
+    margin: 8px 0;
+    color: var(--text-normal);
 }
 .pip-history article {
     border-block-end: 1px solid var(--background-modifier-border);
     padding: 8px 0;
 }
-.pip-journal .pip-links button:not(.mod-cta),
-.pip-history .setting-item-control button:not(.mod-cta) {
+.pip-journal .setting-item-control button:not(.mod-cta) {
     background: none;
     border: none;
     color: var(--text-muted);
-    padding: 4px 8px;
+    padding: 0;
+    border-radius: 0;
 }
-.pip-journal .pip-links button:first-child,
-.pip-history .setting-item-control button:first-child {
-    margin-left: -8px;
+.pip-journal .setting-item-control button:not(.mod-cta):hover,
+.pip-journal summary:hover,
+.pip-journal .pip-modes button[aria-pressed="true"] {
+    color: var(--text-normal);
+}
+.pip-journal .pip-modes button[aria-pressed="true"] {
+    box-shadow: inset 0 -2px var(--interactive-accent);
+}
+.pip-journal :is(button, summary):focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 2px;
 }
 .pip-check {
     display: flex;
@@ -146,6 +178,7 @@
     .pip-journal .setting-item-control button { padding-inline: 9px; }
 }
 @media (pointer: coarse) {
+    .pip-journal summary { line-height: 44px; }
     .pip-journal .setting-item-control button,
     .pip-journal select,
     .pip-check {

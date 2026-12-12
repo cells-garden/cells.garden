@@ -11,6 +11,8 @@ import { parseRoute } from '../core/routes';
 import { localNavigation, missingPage, profilePage, tutorialPage } from './pages';
 import { hadGardenBefore, showChangelog } from './changelog';
 import { openAppearance, startAppearance } from './appearance';
+import { EXTRAS } from '../core/extras';
+import { openTour } from './tour';
 
 const host = document.getElementById('app');
 if (!host) throw new Error('cells.garden: #app element missing');
@@ -86,11 +88,25 @@ if (!extensionOAuthHandoff) {
     else {
         startAppearance();
         const returning = hadGardenBefore();
-        void bootGarden(host, { routes: true, openAppearance }).then((app) => {
+        // Decide before boot consumes notification, invitation and sign-in links.
+        const url = new URL(location.href);
+        const tour = EXTRAS && route.kind === 'home' && !url.hash &&
+            (!returning || url.searchParams.has('tour')) &&
+            Array.from(url.searchParams.keys()).every(key => key === 'tour' || key === 'snow');
+        if (tour && url.searchParams.has('tour')) {
+            url.searchParams.delete('tour');
+            history.replaceState(history.state, '', url);
+        }
+        void bootGarden(host, { routes: true, openAppearance, openTour: EXTRAS ? openTour : undefined }).then((app) => {
             window.garden = app;
             if (!app.accounts) localNavigation(host, openAppearance);
-            // After the garden has drawn, so the popup is the only thing moving.
-            window.setTimeout(() => showChangelog(returning), 900);
+            if (tour && app.view) {
+                openTour(app);
+                // Remember this first build even if the gardener skips and reloads immediately.
+                if (!returning) showChangelog(false);
+            } else {
+                window.setTimeout(() => showChangelog(returning), 900);
+            }
         });
     }
 

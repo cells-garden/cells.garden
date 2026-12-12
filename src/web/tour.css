@@ -1,0 +1,229 @@
+/* Use the garden's native scenery and ground at the practice plant's scale. */
+dialog.garden-tour {
+    --tour-ease: cubic-bezier(.22, 1, .32, 1);
+    --tour-paper: #b6dcd0;
+    --tour-ink: #10251f;
+    margin: 0;
+    border: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    color: #fafbf9;
+    font: 16px/1.5 var(--font-ui);
+    background: url('../assets/ground_tile.png') center / 48px;
+    image-rendering: pixelated;
+    overflow: hidden auto;
+    padding-top: max(10dvh, env(safe-area-inset-top, 0px));
+    overscroll-behavior: contain;
+    text-align: center;
+}
+.garden-tour::backdrop { background: transparent; }
+body:has(.garden-tour) .garden-pet-crow { visibility: hidden; }
+.tour-panel {
+    width: min(100%, 418px);
+    margin: auto;
+    position: relative;
+    isolation: isolate;
+}
+.tour-panel img { image-rendering: pixelated; pointer-events: none; }
+.tour-nav {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    margin: clamp(16px, 4dvh, 40px) auto 0;
+    max-width: 290px;
+}
+.garden-tour button {
+    appearance: none;
+    border: none;
+    cursor: pointer;
+    min-height: 44px;
+    padding: 8px 14px;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    border-radius: 12px;
+}
+.garden-tour button:focus-visible { outline: 2px solid var(--tour-paper); outline-offset: 4px; }
+.tour-nav button {
+    font-size: 14px;
+    font-weight: 500;
+    justify-self: start;
+    text-shadow: 0 1px 5px #0e171c;
+}
+.tour-nav button:last-child { justify-self: end; }
+.tour-nav button:disabled { visibility: hidden; }
+.tour-nav button:hover { background: #08141224; }
+.tour-progress { display: flex; gap: 5px; }
+.tour-progress span {
+    width: 16px;
+    height: 3px;
+    border-radius: 2px;
+    background: #ffffff52;
+    transition: background .36s ease;
+}
+.tour-progress .is-filled { background: #fff; }
+.tour-stage {
+    position: relative;
+    width: min(100%, 324px, 44dvh);
+    aspect-ratio: 126 / 67;
+    margin: auto;
+    pointer-events: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+}
+[data-step="0"] .tour-stage .tour-seed,
+[data-step="3"] .tour-stage .logbook-specimen {
+    pointer-events: auto;
+    cursor: pointer;
+}
+/* The snowy edge is also the baseline of the planting and pressing transitions. */
+.tour-stage::before {
+    --unit: clamp(.55px, .235dvh, 4px);
+    --trees: url('../assets/bg_image.png');
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: calc(50% - 50vw - 80px);
+    width: calc(100vw + 160px);
+    height: 100dvh;
+    background-color: #87ceeb;
+    background-image: url('../assets/grass.png'), var(--trees), url('../assets/mountains.png');
+    background-size: auto calc(10 * var(--unit)), auto calc(108 * var(--unit)), auto calc(159 * var(--unit));
+    background-repeat: repeat-x;
+    background-position: center bottom;
+    transition: transform 1.2s var(--tour-ease);
+}
+:root[data-scene="mountains"] .tour-stage::before { --trees: none; }
+[data-step="0"] .tour-stage::before { transform: translateX(48px); }
+[data-step="1"] .tour-stage::before { transform: translateX(18px); }
+[data-step="3"] .tour-stage::before { transform: translateX(-14px); }
+[data-step="4"] .tour-stage::before { transform: translateX(-42px); }
+.tour-pip, .tour-seed, .tour-stage .logbook-specimen, .tour-book, .tour-target {
+    position: absolute;
+    transition: transform .75s var(--tour-ease), opacity .42s ease;
+}
+.tour-pip {
+    width: 65%;
+    left: -1%;
+    bottom: 1.8%;
+    transform-origin: center bottom;
+}
+.tour-seed {
+    width: 70%;
+    bottom: 4%;
+    left: 28%;
+    animation: tour-float 2.8s ease-in-out infinite;
+}
+.tour-panel:not([data-step="0"]) .tour-pip { transform: translateX(-24%) scale(.6); }
+.tour-panel:not([data-step="0"]) .tour-seed { transform: translate(-18%, 15%) scale(.62); }
+.tour-panel:is([data-step="2"], [data-step="3"], [data-step="4"]) .tour-seed {
+    transform: translate(-18%, 50%) scale(.4);
+    opacity: 0;
+}
+.tour-target {
+    top: 38%;
+    left: 28%;
+    width: 44%;
+    padding: 10px 0;
+    font-size: 15px;
+    font-weight: 600;
+    border-radius: 12px;
+    background: #14251eb8;
+    border: 1px dashed #fff9;
+    opacity: 0;
+    transform: translateY(18px);
+}
+[data-step="1"] .tour-target { opacity: 1; transform: none; }
+.tour-target.is-over { background: var(--tour-paper); color: var(--tour-ink); }
+.tour-stage .logbook-specimen {
+    inset: 0;
+    transform-origin: 50% 100%;
+}
+.tour-stage .logbook-specimen img {
+    --part-scale: 4;
+    opacity: 0;
+    scale: .35;
+    transition: opacity .25s ease, scale .52s cubic-bezier(.2, 1.45, .35, 1);
+}
+@container specimen (max-height: 154px) {
+    .tour-stage .logbook-specimen img { --part-scale: 3; }
+}
+@container specimen (max-height: 116px) {
+    .tour-stage .logbook-specimen img { --part-scale: 2; }
+}
+:is([data-step="2"], [data-step="3"], [data-step="4"]) .tour-stage .logbook-specimen img:not(:last-child),
+:is([data-step="3"], [data-step="4"]) .tour-stage .logbook-specimen img:last-child {
+    opacity: 1;
+    scale: 1;
+}
+[data-step="2"] .tour-stage .logbook-specimen img { transition-delay: calc(var(--part-index) * 75ms); }
+.tour-book {
+    inset: 0;
+    container-type: inline-size;
+    background: url('../assets/reflections/pages.png') center / contain no-repeat;
+    image-rendering: pixelated;
+    opacity: 0;
+    transform: perspective(580px) translateY(28%) rotateX(56deg) scale(.8);
+    transform-origin: center bottom;
+}
+.tour-note {
+    margin: 2.1% 55% 0 10%;
+    font: 4.1cqw/6.16cqw 'Pixelify Sans Variable', var(--font-ui);
+    color: #081412;
+    text-align: left;
+}
+.tour-note strong { display: block; font-size: 4.7cqw; margin-bottom: 6.16cqw; }
+[data-step="4"] .tour-book { opacity: 1; transform: none; }
+[data-step="4"] .tour-stage .logbook-specimen { transform: translate(24%, -16%) scale(.76); }
+.tour-panel[data-step="4"] .tour-pip { opacity: 0; transform: translateX(-42%) scale(.6); }
+.tour-copy {
+    padding-top: clamp(24px, 4dvh, 44px);
+    min-height: clamp(178px, 22dvh, 202px);
+    text-wrap: balance;
+    pointer-events: none;
+}
+.tour-counter { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.tour-copy h1 { font: 600 clamp(23px, 6.3vw, 32px)/1.2 'Pixelify Sans Variable', var(--font-ui); margin: 0; }
+.tour-copy p { margin: 12px auto 24px; color: #d3dddb; max-width: 35ch; }
+.garden-tour .tour-next {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 184px;
+    min-height: 52px;
+    background: var(--tour-paper);
+    color: var(--tour-ink);
+    font-weight: 600;
+    touch-action: none;
+    user-select: none;
+    position: relative;
+    translate: var(--tour-drag, 0 0);
+    transition: translate .42s var(--tour-ease), background .2s, scale .25s var(--tour-ease);
+}
+.tour-next img { display: none; height: 24px; margin-inline: -58px -10px; }
+[data-step="1"] .tour-next img { display: block; }
+.garden-tour .tour-next:hover { background: #cbe8dc; }
+.garden-tour .tour-next:active { scale: .97; }
+.garden-tour .tour-next.is-dragging { transition: none; cursor: grabbing; }
+@keyframes tour-float { 50% { translate: 0 -7px; } }
+@keyframes tour-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+    dialog.garden-tour { animation: tour-fade .48s both; }
+    .tour-pip { animation: pip-land .55s var(--tour-ease); }
+}
+@media (max-height: 560px) {
+    dialog.garden-tour { padding-top: max(14px, env(safe-area-inset-top, 0px)); }
+    .tour-nav { margin: 6px auto 0; }
+    .tour-stage { width: min(100%, 34dvh); }
+    .tour-copy { min-height: 0; padding-top: 16px; }
+    .tour-copy h1 { font-size: 22px; }
+    .tour-copy p { margin: 5px auto 12px; font-size: 14px; min-height: 3em; max-width: 48ch; }
+    .garden-tour .tour-next { min-height: 44px; }
+    .tour-target { top: 10%; padding: 4px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .garden-tour *, .tour-stage::before { transition: none !important; animation: none !important; }
+}

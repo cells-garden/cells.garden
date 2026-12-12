@@ -2595,7 +2595,9 @@ export class GardenView extends View {
      */
     private findPart(viewport: HTMLElement, itemId: string, projectId: string): HTMLElement | null {
         const parts = Array.from(viewport.querySelectorAll<HTMLElement>(PART)).filter(el => el.dataset.itemId === itemId);
-        return parts.find(el => this.partIds(el)?.projectId === projectId) ?? parts[0] ?? null;
+        const own = parts.find(el => this.partIds(el)?.projectId === projectId);
+        if (!own && this.app.pressedPage(projectId, itemId)) return null;
+        return own ?? parts[0] ?? null;
     }
 
     /** What a part's cell holds: its item and zone, or for the seed its plant's name. */
@@ -3592,7 +3594,7 @@ export class GardenView extends View {
     // Pre-calculate above-ground height and underground depth for a project
     private calculateProjectExtents(project: ProjectData): { aboveHeight: number; undergroundDepth: number } {
         const defaultStep = (STEM_ORIGIN_HEIGHT - STEM_OVERLAP_ORIGIN) * PIXEL_SCALE;
-        const aboveCount = project.stem.length + project.flowers.length;
+        const aboveCount = project.stem.length + this.app.canvasFlowers(project).length;
         const undergroundCount = 1 + project.roots.length + project.minerals.length; // +1 for seed
         return {
             aboveHeight: aboveCount * defaultStep,
@@ -3705,6 +3707,11 @@ export class GardenView extends View {
         if (this.boardHidden()) {
             const viewport = this.viewport;
             const part = viewport ? this.findPart(viewport, itemId, projectId) : null;
+            if (!part && this.app.pressedPage(projectId, itemId)) {
+                // A notification still leads to the result card after its bloom went into the book.
+                this.containerEl.ownerDocument.querySelector<HTMLElement>('.garden-board-toggle')?.click();
+                return false;
+            }
             if (!part || !viewport) return false;
             const frame = viewport.getBoundingClientRect();
             const box = worldRect(part);
@@ -3818,7 +3825,7 @@ export class GardenView extends View {
         // Above ground, nearest the horizon first: stems, then flowers on top.
         const above = [
             ...[...cells.stem].reverse().map(s => ({ type: 'stem' as const, item: s })),
-            ...[...cells.flowers].reverse().map(f => ({ type: 'flower' as const, item: f })),
+            ...[...this.app.canvasFlowers(cells)].reverse().map(f => ({ type: 'flower' as const, item: f })),
         ];
         for (const [i, block] of above.entries()) {
             await part(block.type, block.item, (height) => -(i * FIXED_STACK_STEP + height), i % 2 !== 0);

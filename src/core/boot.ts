@@ -127,6 +127,7 @@ export interface BootOptions extends AuthOptions {
     routes?: boolean;
     /** Web appearance is device-local. Embedded gardens inherit their host's theme. */
     openAppearance?: () => void;
+    openTour?: (app: GardenApp) => void;
     /** A desktop host can close its view independently of the rest of the window. */
     embedded?: {
         signal: AbortSignal;
@@ -149,6 +150,11 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     // Always start local so the garden shows instantly, signed in or not.
     const anonymous = new LocalStore(LOCAL_KEY, tutorialGarden);
     const app = new GardenApp(anonymous);
+    const practice = { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') };
+    const tour = EXTRAS && options.openTour ? [{
+        label: 'Garden tour', onClick: () => options.openTour?.(app),
+        actionsLabel: 'More ways to learn', actions: [practice],
+    }] : [];
 
     try {
         await app.mount(host);
@@ -174,6 +180,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             const menu = host.createEl('button', { type: 'button', text: 'Garden', cls: 'garden-files-button' });
             menu.onclick = () => openMenu([
                 ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
+                ...tour,
                 { label: 'Pets', onClick: () => new PetsModal(app).open() },
                 { label: 'Export or import', onClick: () => openGardenFiles(app) },
             ], menu);
@@ -533,7 +540,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         const appearance = options.openAppearance ? [{ label: 'Appearance', onClick: options.openAppearance }] : [];
         if (!uid && routes) {
             return [
-                { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') },
+                ...(tour.length ? tour : [practice]),
                 ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
                 ...(EXTRAS ? [{ label: 'Pets', onClick: () => new PetsModal(app).open() }] : []),
                 ...itemsMenu,
@@ -562,6 +569,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             }] : []),
             ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
             ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
+            ...tour,
             ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
                 : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
             ...itemsMenu,

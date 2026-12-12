@@ -26,13 +26,19 @@ function art(kind: 'tool' | 'glass' | 'ring', frame: number) {
 
 function tool(row: HTMLElement, frame: number, title: string, detail: string, run: () => void) {
     const el = button(row, '', run);
-    el.setAttribute('aria-label', title);
+    el.title = detail;
+    el.setAttribute('aria-description', detail);
     const icon = el.createEl('img', { attr: { src: art('tool', frame), alt: '' } });
     el.createEl('strong', { text: title });
-    el.createSpan({ text: detail });
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     for (const event of ['pointerenter', 'focus']) el.addEventListener(event, () => { icon.src = art('tool', frame + 1); });
     for (const event of ['pointerleave', 'blur']) el.addEventListener(event, () => { icon.src = art('tool', frame); });
+}
+
+function disclosure(parent: HTMLElement, title: string) {
+    const details = parent.createEl('details', { cls: 'tools-more' });
+    details.createEl('summary', { text: title });
+    return details;
 }
 
 function reviews(app: GardenApp, project: ProjectData) {
@@ -87,8 +93,9 @@ function choiceLabel({ layer, item }: Choice) {
     return layer[0].toUpperCase() + layer.slice(1) + ' · ' + clip(item.content, 60);
 }
 
-function chooseCell(parent: HTMLElement, title: string, choices: Choice[], preferred?: LayerItem) {
-    const picker = field(parent, title).createEl('select', { attr: { 'aria-label': title } });
+function chooseCell(parent: HTMLElement, title: string, choices: Choice[], preferred?: LayerItem, compact = false) {
+    const control = compact ? parent.createDiv('tools-field') : field(parent, title);
+    const picker = control.createEl('select', { attr: { 'aria-label': title } });
     for (const choice of choices) {
         const option = picker.createEl('option', { text: choiceLabel(choice) });
         if (choice.item === preferred) option.selected = true;
@@ -148,7 +155,7 @@ class ProjectTools extends PrivateModal {
         if (!this.garden.account && !project?.sharedPlantId) return () => true;
         const label = el.createEl('label', { cls: 'tools-audience' });
         const consent = label.createEl('input', { type: 'checkbox' });
-        label.createSpan({ text: 'I understand that anyone with access to this garden or project can see the change.' });
+        label.createSpan({ text: 'Anyone with access to this garden or project can see this change.' });
         return () => {
             if (consent.checked) return true;
             consent.focus();
@@ -178,9 +185,7 @@ class ProjectTools extends PrivateModal {
         const years = ringYears(this.garden, project);
         const cells = choicesOf(project);
         const selectedCell = cells.find(c => c.item === item) ?? cells.find(c => c.item.id === item?.id);
-        const picker = cells.length ? chooseCell(el, 'Task or note', cells, selectedCell?.item) : null;
-        const row = (title: string, detail: string, label: string, run: () => void) =>
-            new Setting(el).setName(title).setDesc(detail).addButton(b => b.setButtonText(label).onClick(run));
+        const picker = cells.length ? chooseCell(el, 'Task or note', cells, selectedCell?.item, true) : null;
         const tools = el.createDiv('tools-choices');
         tool(tools, 1, 'Water', last ? 'Reviewed ' + new Date(last).toLocaleDateString('en-GB') : 'Record a review', () => this.water(project));
         if (!this.garden.isArchived(project)) {
@@ -191,27 +196,29 @@ class ProjectTools extends PrivateModal {
             if (picker) tool(tools, 7, 'Prune', 'Split a project',
                 () => this.seed({ project, ...cells[picker.selectedIndex] }, true));
         }
+        const more = disclosure(el, 'More options');
         if (picker) {
-            row('Start a related project', 'Keep the original cell here.', 'Save seeds',
-                () => this.seed({ project, ...cells[picker.selectedIndex] }));
-            row('Share a copy', 'Preview the text before sending.', 'Send one idea', () => this.send(project, cells[picker.selectedIndex].item));
+            button(more, 'Save seeds', () => this.seed({ project, ...cells[picker.selectedIndex] }));
+            button(more, 'Send one idea', () => this.send(project, cells[picker.selectedIndex].item));
         }
-        const annual = row('Yearly project', years.length ? years.join(' · ') : 'Return with your notes intact.',
-            'Add a ring', () => this.year(project));
+        const annual = button(more, 'Add a ring', () => this.year(project));
         if (years.length) {
-            const ring = annual.settingEl.createEl('img', { cls: 'tools-ring', attr: { src: art('ring', Math.min(3, years.length)), alt: '' } });
-            annual.settingEl.prepend(ring);
+            annual.setAttribute('aria-label', 'Add a ring');
+            annual.setAttribute('aria-description', years.join(', '));
+            annual.createSpan({ text: years.join(' · ') });
+            annual.createEl('img', { cls: 'tools-ring', attr: { src: art('ring', Math.min(3, years.length)), alt: '' } });
         }
         const source = this.current(sourceId(this.garden, project) ?? '');
+        const children = this.garden.gardenData.filter(child => sourceId(this.garden, child) === project.id);
+        if (!source && !children.length) return;
+        const links = disclosure(el, 'Linked projects');
         const visit = (target: ProjectData) => { this.close(); openProjectHistory(this.garden, target); };
-        if (source) row('Original project', source.seed, 'Open source', () => visit(source));
-        for (const child of this.garden.gardenData) {
-            if (sourceId(this.garden, child) === project.id) row('Grew from this project', child.seed, 'Open', () => visit(child));
-        }
+        if (source) button(links, 'Source · ' + source.seed, () => visit(source));
+        for (const child of children) button(links, child.seed, () => visit(child));
     }
 
     private water(project: ProjectData) {
-        const el = this.page('Water', 'Record a review of ' + project.seed + '. Reviews stay private on this device.', art('tool', 3));
+        const el = this.page('Water', 'Private on this device.', art('tool', 3));
         const note = field(el, 'What changed?').createEl('textarea');
         const actions = this.actions(project);
         button(actions, 'Record review', () => {
@@ -219,8 +226,10 @@ class ProjectTools extends PrivateModal {
             if (!this.current(project.id)) return this.stale();
             if (this.store('water/' + project.id, [record, ...reviews(this.garden, project)])) this.home(project);
         }, 'mod-cta');
-        for (const record of reviews(this.garden, project)) {
-            const entry = el.createDiv('tools-entry');
+        let history: HTMLElement = el;
+        for (const [i, record] of reviews(this.garden, project).entries()) {
+            if (i === 1) history = disclosure(el, 'Earlier reviews');
+            const entry = history.createDiv('tools-entry');
             entry.createEl('time', { text: new Date(record.at).toLocaleString('en-GB'), attr: { datetime: record.at } });
             if (record.note) entry.createEl('p', { text: record.note });
         }
@@ -230,7 +239,7 @@ class ProjectTools extends PrivateModal {
         const year = new Date().getFullYear();
         const years = ringYears(this.garden, project);
         const reopen = this.garden.isArchived(project) || this.garden.isResting(project);
-        this.page('Yearly project', 'Mark ' + year + ' for ' + project.seed + '. Each year gets one ring on this device. Your notes stay in place.',
+        this.page(project.seed, 'One ring per year on this device.',
             art('ring', Math.min(3, yearsOf([...years, year]).length)));
         const actions = this.actions(project);
         if (years.includes(year) && !reopen) return this.status('This year already has a ring.');
@@ -245,7 +254,7 @@ class ProjectTools extends PrivateModal {
     }
 
     private weed(project: ProjectData, selected?: Choice) {
-        const el = this.page('Weed', 'Set a cell aside to restore it later. Merging keeps the first cell and puts the second one aside.', art('tool', 6));
+        const el = this.page('Weed', 'You can restore cells you put aside.', art('tool', 6));
         const choices = snapshot(choicesOf(project));
         const initial = choices.find(c => c.layer === selected?.layer && c.item.id === selected.item.id);
         const first = choices.length ? chooseCell(el, 'Selected cell', choices, initial?.item) : null;
@@ -260,7 +269,7 @@ class ProjectTools extends PrivateModal {
                 second.empty();
                 for (const choice of others) second.createEl('option', { text: choiceLabel(choice) });
             }
-            preview.setText(ideaText(keep.item));
+            preview.setText(keep.item.note ?? '');
         };
         first?.addEventListener('change', update);
         update();
@@ -279,9 +288,11 @@ class ProjectTools extends PrivateModal {
             if (second) button(actions, 'Preview merge', () =>
                 this.merge(project, choices[first.selectedIndex], others[second.selectedIndex]));
         }
-        if (project.setAside?.length) el.createEl('h3', { text: 'Set aside' });
-        for (const entry of project.setAside ?? []) {
-            new Setting(el).setName(entry.content).setDesc(entry.layer).addButton(b => b.setButtonText('Restore').onClick(() => {
+        if (!project.setAside?.length) return;
+        const aside = disclosure(el, 'Set aside (' + project.setAside.length + ')');
+        aside.open = project.setAside.length === 1 || !first;
+        for (const entry of project.setAside) {
+            new Setting(aside).setName(entry.content).setDesc(entry.layer).addButton(b => b.setButtonText('Restore').onClick(() => {
                 if (!allowed()) return;
                 const live = this.current(project.id);
                 if (!live || !restoreCell(live, entry.id)) return this.stale();
@@ -317,7 +328,7 @@ class ProjectTools extends PrivateModal {
     }
 
     private send(project: ProjectData, item: LayerItem) {
-        const el = this.page('Send one idea', 'Only this text will travel. The recipient can paste it into Seeds and drafts.', art('glass', 3));
+        const el = this.page('Send one idea', 'Share only the text below.', art('glass', 3));
         const text = field(el, 'Text to share').createEl('textarea');
         text.value = ideaText(item);
         const row = this.actions(project);
@@ -343,12 +354,11 @@ class ProjectTools extends PrivateModal {
 
     seed(from?: { project: ProjectData; item: LayerItem; layer?: LayerName }, prune = false, draft?: Draft) {
         const title = prune ? 'Prune' : from ? 'Save seeds' : draft ? 'Private draft' : 'Seeds and drafts';
-        const el = this.page(title, prune ? 'Plant a new project and put the original cell aside. You can restore it later.'
-            : 'Write or paste an idea. A draft stays private on this device until you add it to the garden.',
-            prune ? art('tool', 9) : art('glass', 1));
         const source = from?.project.id ?? draft?.source;
-        if (source) el.createEl('p', { text: 'The link to the original project stays on this device.' });
-        if (draft) el.createEl('p', { text: 'Planting a copy keeps your private draft.' });
+        const hint = prune ? 'The original goes to Set aside. Its link stays on this device.'
+            : draft ? 'Plant a copy and keep this draft private.'
+            : source ? 'Drafts and source links stay private on this device.' : 'Drafts stay private on this device.';
+        const el = this.page(title, hint, prune ? art('tool', 9) : art('glass', 1));
         const original = from ? snapshot(from.item) : null;
         const text = field(el, 'Idea').createEl('textarea');
         text.placeholder = 'Title on the first line, then a note…';
@@ -369,7 +379,7 @@ class ProjectTools extends PrivateModal {
             const next: Draft = { id: draft?.id ?? crypto.randomUUID(), text: text.value, name: name.value, goal: goal.value, source };
             if (this.store('idea-drafts', [next, ...otherDrafts()])) {
                 this.seed();
-                this.status('Saved to private drafts on this device.', true);
+                this.status('Draft saved.', true);
             }
         });
         const plant = button(row, 'Plant seed', () => {
@@ -414,9 +424,11 @@ class ProjectTools extends PrivateModal {
         }
         if (!from && !draft) {
             const drafts = this.drafts();
-            if (drafts.length) el.createEl('h3', { text: 'Private drafts' });
+            if (!drafts.length) return;
+            const list = disclosure(el, 'Private drafts (' + drafts.length + ')');
+            list.open = drafts.length === 1;
             for (const saved of drafts) {
-                new Setting(el).setName(clip(saved.name || saved.text, 65))
+                new Setting(list).setName(clip(saved.name || saved.text, 65))
                     .addButton(b => b.setButtonText('Edit').onClick(() => this.seed(undefined, false, saved)))
                     .addButton(b => b.setButtonText('Delete').onClick(() => {
                         this.page('Delete draft?', clip(saved.text, 120));

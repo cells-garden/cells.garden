@@ -21,7 +21,7 @@ import { QuickActions, singleKeys, type QuickAction } from './shortcuts';
 import { privateReady } from './private-garden';
 import { openPip } from './pip';
 import { openLogbook, pressFlower } from './logbook';
-import { openIdea, openProjectTools } from './project-tools';
+import { openIdea } from './project-tools';
 import { mineralOpacity, nightShade, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
 import { ideaMenu, openArchive, openProjectHistory, projectMenu } from './reflections';
@@ -2695,6 +2695,13 @@ export class GardenView extends View {
         return itemId && projectId ? { itemId, projectId } : null;
     }
 
+    removePressedPlant(id: string) {
+        if (this._peek?.projectId === id) this.hidePeek();
+        for (const part of Array.from(this.contentEl.querySelectorAll<HTMLElement>('.garden-plant-wrapper, .project-column'))) {
+            if (part.dataset.projectId === id) part.remove();
+        }
+    }
+
     /**
      * A part of the garden in `viewport`, found by its cell's id: on its plant,
      * or on another one when a sync has moved the cell there.
@@ -4261,6 +4268,58 @@ export class GardenView extends View {
             ?? this.shownPlants()[0];
     }
 
+    async flyPip(projectId: string | undefined, signal: AbortSignal, seed?: string) {
+        if (!projectId) {
+            if (this.app.focusId) this.app.setFocus();
+            if (this.app.soloTag) this.app.setSoloTag('');
+        }
+        const deadline = performance.now() + 1800;
+        while (this.renderPending() && !signal.aborted && performance.now() < deadline) {
+            await new Promise(resolve => window.setTimeout(resolve, 40));
+        }
+        if (signal.aborted || this.closed) return false;
+        const shown = this.shownPlants();
+        const slot = projectId ? shown.findIndex(p => p.id === projectId)
+            : shown.findIndex(p => this.app.sectionOf(p) === 'right');
+        if (projectId && slot < 0) return false;
+        const world = this.world, viewport = this.viewport;
+        const perform = world && this._pets.get(world)?.perform;
+        if (!world || !viewport || !perform || this.motionPreference.matches) return true;
+        const target = plantCentre(slot < 0 ? shown.length : slot);
+        this.cancelSettle();
+        this.hidePeek();
+        const start = performance.now();
+        const zoom = this.zoom, left = this.currentTranslateX, top = this.currentTranslateY;
+        const fit = Math.max(this.minZoomFor(world, viewport), Math.min(.95, viewport.offsetHeight / 420));
+        const follow = (x: number) => {
+            const t = 1 - (1 - Math.min(1, (performance.now() - start) / 520)) ** 3;
+            this.zoom = zoom + (fit - zoom) * t;
+            const bounds = this.cameraBounds(world, viewport);
+            const aim = viewport.offsetWidth / 2 - (x + 8 * PIXEL_SCALE) * fit;
+            const ground = viewport.offsetHeight * .64 - this._dynamicGroundLineY * fit;
+            this.currentTranslateX = Math.max(bounds.x.min, Math.min(bounds.x.max, left + (aim - left) * t));
+            this.currentTranslateY = Math.max(bounds.y.min, Math.min(bounds.y.max, top + (ground - top) * t));
+            this.applyWorldTransform(world, viewport);
+        };
+        const arrived = await perform(target, follow, signal, seed && this.app.assetManager.getImageUrlSync(seed) || undefined);
+        if (arrived && projectId) this.kanbanCell(projectId, projectId)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+        return arrived;
+    }
+
+    async showPipProject(projectId: string) {
+        const store = this.app.store;
+        const deadline = performance.now() + 1800;
+        while (this.renderPending() && performance.now() < deadline) {
+            await new Promise(resolve => window.setTimeout(resolve, 40));
+        }
+        if (this.closed || this.app.store !== store) return;
+        const cell = this.kanbanCell(projectId, projectId);
+        cell?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: this.motionPreference.matches ? 'instant' : 'smooth' });
+        if (this.motionPreference.matches) this.focusProject(this.app.gardenData.findIndex(p => p.id === projectId));
+        else if (cell) this.focusKanbanCell(projectId, projectId);
+        this.scheduleViewStateSave();
+    }
+
     private jumpTo(projectId: string, itemId?: string) {
         const project = this.shownPlants().find(p => p.id === projectId);
         if (!project) return;
@@ -4300,7 +4359,6 @@ export class GardenView extends View {
                     run(project, item || undefined);
                 } });
             };
-            projectAction('Project tools', 'T', (p, item) => openProjectTools(app, p, item));
             projectAction('Jump to plant', 'J', p => this.jumpTo(p.id));
             if (!app.isResting(current)) {
                 projectAction(app.focusId ? 'Leave focus' : 'Focus', 'Shift F', (p, item) => {

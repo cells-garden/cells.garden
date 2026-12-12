@@ -9,6 +9,7 @@ import './shim';
 import { PIXEL_SCALE } from './model';
 import type { PetLife, PetScene, PetSpot } from './pets';
 import type { SpeechCapture } from './pip-speech';
+import { privateComposer } from './private-garden';
 
 /**
  * Crow atlas: 160 x 160 PNG, 8 x 8 cells, each frame 20 x 20 native pixels.
@@ -85,6 +86,7 @@ type Range = { min: number; max: number };
 
 interface CrowLife extends PetLife {
     visit(target: number, drop?: () => void): void;
+    perform: NonNullable<PetLife['perform']>;
 }
 
 /** The crow's behaviour module: see PetType in pets.ts. */
@@ -95,7 +97,7 @@ export function mountCrow(
     const crow = layer.createEl('button', {
         cls: 'garden-pet garden-pet-crow',
         attr: {
-            type: 'button', 'aria-label': 'Pip the crow. Double-tap to type. Hold to speak. Slide away to cancel.',
+            type: 'button', 'aria-label': 'Pip the crow. Double-tap to type. Hold to speak, release to send. Tap with another finger to cancel.',
             'aria-keyshortcuts': 'Enter Space',
         },
     });
@@ -169,6 +171,8 @@ export function mountCrow(
     let holdTimer: number | null = null;
     let press: Press | null = null;
     let lastTap: Tap | null = null;
+    let follow: ((x: number) => void) | undefined;
+    let interrupt: (() => void) | undefined;
 
     /** (x, y) is where the feet touch; the frame hangs above them, mirrored when it faces left. */
     const place = (nextX: number, nextY: number) => {
@@ -177,6 +181,7 @@ export function mountCrow(
         const left = Math.round(x - CROW_SIZE / 2);
         const top = Math.round(y - CROW_FEET * PIXEL_SCALE);
         crow.style.transform = 'translate3d(' + left + 'px,' + top + 'px,0)' + (facing < 0 ? ' scaleX(-1)' : '');
+        follow?.(x);
     };
 
     const face = (towards: number) => {
@@ -288,7 +293,7 @@ export function mountCrow(
      * on the way down, and land at `target` on the ground.
      */
     const fly = (target: number, landed = rest) => {
-        if (Math.abs(target - x) < MIN_FLIGHT) return hop();
+        if (!follow && Math.abs(target - x) < MIN_FLIGHT) return hop();
         nextTimer = clear(nextTimer);
         mode = 'flying';
         const way = target > x ? 1 : -1;
@@ -296,20 +301,21 @@ export function mountCrow(
         const ground = scene.horizon;
 
         // Up: crouched for the first half of the takeoff frames, then springing.
-        const x0 = x;
+        const x0 = x, y0 = y;
+        const reach = Math.min(LIFT_REACH, Math.abs(target - x) * .4);
         play('takeoff', true);
-        travel(lengthOf('takeoff'), (t) => {
+        travel(follow ? 400 : lengthOf('takeoff'), (t) => {
             const up = Math.pow(Math.max(0, (t - 0.45) / 0.55), 2);
-            return [x0 + way * LIFT_REACH * up, ground - LIFT * up];
+            return [x0 + way * reach * up, y0 + (ground - LIFT - y0) * up];
         }, () => {
             // Across: higher the further it goes.
             const from = x;
-            const to = target - way * LIFT_REACH;
+            const to = target - way * reach;
             const distance = Math.abs(to - from);
             const height = clamp(distance * 0.3, 40, 200);
             let gliding = false;
             play('flight');
-            travel(clamp(distance / FLIGHT_SPEED, 700, 4000), (t) => {
+            travel(follow ? clamp(distance / .62, 440, 1800) : clamp(distance / FLIGHT_SPEED, 700, 4000), (t) => {
                 if (!gliding && t > 0.55) {
                     gliding = true;
                     play('glide');
@@ -319,7 +325,7 @@ export function mountCrow(
                 // Down: the feet meet the ground with the sixth landing frame.
                 const x1 = x;
                 play('landing', true);
-                travel(lengthOf('landing'), (t) => {
+                travel(follow ? 450 : lengthOf('landing'), (t) => {
                     const down = 1 - Math.pow(1 - Math.min(1, t / 0.62), 2);
                     return [x1 + (target - x1) * down, ground - LIFT * (1 - down)];
                 }, landed);
@@ -331,6 +337,7 @@ export function mountCrow(
     const next = () => {
         nextTimer = null;
         if (!live) return;
+        if (press || privateComposer.has(scene.app)) return rest();
         if (!seen()) return fly(spotIn(inView(), 0));
         const roll = Math.random();
         if (roll < 0.36) walk();
@@ -351,8 +358,6 @@ export function mountCrow(
         endPress();
         speech?.cancel();
     };
-    const movedAway = (e: PointerEvent, start: Press) =>
-        Math.hypot(e.clientX - start.x, e.clientY - start.y) > (start.held ? 48 : 12);
 
     // The crow handles its own presses: the camera must not pan and the
     // garden's menus must not open under it.
@@ -405,21 +410,17 @@ export function mountCrow(
         }, HOLD_MS);
     });
 
-    crow.addEventListener('pointermove', (e) => {
-        if (press?.id === e.pointerId && movedAway(e, press)) cancelPress();
-    });
-
     crow.addEventListener('pointerup', (e) => {
         e.stopPropagation();
         if (!press || press.id !== e.pointerId) return;
-        if (!live || !e.isPrimary || e.button !== 0 || movedAway(e, press)) return cancelPress();
+        if (!live || !e.isPrimary || e.button !== 0) return cancelPress();
         const started = press;
         endPress();
         // The composer now owns any final recognition result, even if the
         // garden redraws and disposes this crow during the next frame.
         if (started.held) return started.speech?.release();
         const at = performance.now();
-        if (at - started.at >= HOLD_MS) return cancelPress();
+        if (at - started.at >= HOLD_MS || Math.hypot(e.clientX - started.x, e.clientY - started.y) > 12) return cancelPress();
         if (lastTap && lastTap.type === started.type && at - lastTap.at <= DOUBLE_MS &&
             Math.hypot(started.x - lastTap.x, started.y - lastTap.y) <= 28) {
             lastTap = null;
@@ -443,6 +444,33 @@ export function mountCrow(
     showFrame();
 
     return {
+        async perform(at, track, signal, seed) {
+            if (signal.aborted || interrupt) return false;
+            if (scene.reducedMotion || !live) return true;
+            const to = at - 8 * PIXEL_SCALE;
+            const carried = seed && crow.createEl('img', { cls: 'pip-seed', attr: { src: seed, alt: '', draggable: 'false' } });
+            follow = track;
+            return new Promise<boolean>(resolve => {
+                const finish = (ok: boolean) => {
+                    signal.removeEventListener('abort', cancel);
+                    interrupt = follow = undefined;
+                    if (carried) carried.remove();
+                    stopMoving();
+                    if (live) rest();
+                    resolve(ok);
+                };
+                const cancel = () => finish(false);
+                interrupt = cancel;
+                signal.addEventListener('abort', cancel, { once: true });
+                fly(to, () => {
+                    face(1);
+                    mode = 'pecking';
+                    play('peck', true);
+                    if (carried) carried.addClass('is-dropping');
+                    nextTimer = window.setTimeout(() => finish(true), 660);
+                });
+            });
+        },
         visit(target, drop) {
             if (!live) return;
             if (scene.reducedMotion) return drop?.();
@@ -481,6 +509,7 @@ export function mountCrow(
         },
         stop() {
             live = false;
+            interrupt?.();
             stopFrames();
             stopMoving();
             nextTimer = clear(nextTimer);

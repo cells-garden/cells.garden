@@ -1,4 +1,3 @@
-// Run the dev-only workflows in a new, unsigned browser context. Never touch an account.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
@@ -19,69 +18,94 @@ try {
             if (process.env.SCREENSHOTS) await page.screenshot({ path: join(process.env.SCREENSHOTS, width + '-' + name + '.png') });
         };
         await page.clock.setFixedTime(new Date(2026, 11, 12, 12));
-        await page.goto(new URL('/?snow', base).href);
-        await page.waitForFunction(() => window.garden?.view);
-        const tour = page.getByRole('dialog', { name: 'Garden tour' });
-        await tour.waitFor();
-        const snapshot = () => page.evaluate(() => JSON.stringify(window.garden.toGarden().projects));
-        const sample = await snapshot();
-        const tourAction = name => tour.getByRole('button', { name, exact: true }).click();
-        const tourShot = async name => {
-            if (!process.env.SCREENSHOTS) return;
-            await tour.evaluate(async el => {
-                await Promise.allSettled(el.getAnimations({ subtree: true })
-                    .filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished));
-            });
-            await shot(name);
+        const id = '10000000-0000-4000-8000-000000000007';
+        const email = 'gardener@example.com';
+        const session = {
+            access_token: 'mock.token.stub', token_type: 'bearer', expires_in: 864000, refresh_token: 'test',
+            user: { id, email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} },
         };
-        await tourShot('welcome');
+        const origin = new URL(base).origin;
+        await page.routeWebSocket(url => url.host !== new URL(base).host, () => {});
+        await page.route(url => url.origin !== origin, route => {
+            const req = route.request();
+            const url = new URL(req.url());
+            if (url.pathname === '/auth/v1/token') {
+                if (req.postDataJSON().password === 'wrong') return route.fulfill({ status: 400, json: { message: 'Invalid login credentials' } });
+                return route.fulfill({ json: session });
+            }
+            if (url.pathname === '/rest/v1/gardens') return route.fulfill({ json: [{
+                id: '10000000-0000-4000-8000-000000000008', user_id: id, name: 'Test garden', rev: 1,
+                data: { version: 1, settings: {}, projects: [], updatedAt: new Date().toISOString() },
+            }] });
+            return route.fulfill({ json: [] });
+        });
+        await page.goto(new URL('/?snow', base).href);
+        const tour = page.getByRole('dialog', { name: 'Garden tour' });
+        const tourAction = name => tour.getByRole('button', { name, exact: true }).click();
+        const title = () => tour.locator('h1').textContent();
+        await tour.getByRole('button', { name: 'Continue with Google' }).waitFor();
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('Escape');
+        assert.equal(await tour.locator('.tour-next, .tour-plant').count(), 0);
+        await shot('sign-in');
+        await page.reload();
+        await tour.getByLabel('Email', { exact: true }).fill(email);
+        await tour.getByLabel('Password').fill('wrong');
+        await tourAction('Sign in');
+        await tour.getByText(/Wrong password/).waitFor();
+        assert.equal(await tour.locator('.tour-next').count(), 0);
+        await tour.getByLabel('Password').fill('test');
+        await tourAction('Sign in');
+        await tourAction('Try example');
+        await page.waitForFunction(() => window.garden.store.key.includes('/user/'));
+        assert.equal(await title(), 'Seed');
         await tour.locator('.tour-next').dispatchEvent('keydown', { key: 'ArrowRight', isComposing: true });
         await tour.locator('.tour-next').dispatchEvent('keydown', { key: 'ArrowRight', repeat: true });
-        assert.equal(await tour.locator('.tour-panel').getAttribute('data-step'), '0');
+        assert.equal(await title(), 'Seed');
+        await shot('seed');
         if (width < 500) {
-            const seed = await tour.locator('.tour-seed').boundingBox();
-            await page.touchscreen.tap(seed.x + seed.width / 2, seed.y + seed.height / 2);
-            await tour.getByRole('button', { name: 'Finish task' }).waitFor();
             const client = await page.context().newCDPSession(page);
-            const swipe = async (target, dx, dy = 0) => {
-                const box = await target.boundingBox();
+            const swipe = async (dx, dy = 0) => {
+                const box = await tour.locator('.tour-copy').boundingBox();
                 const x = box.x + box.width / 2, y = box.y + box.height / 2;
                 const touch = (type, touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
                 await touch('touchStart', [{ x, y }]);
                 await touch('touchMove', [{ x: x + dx, y: y + dy }]);
                 await touch('touchEnd', []);
             };
-            const copy = tour.locator('.tour-copy');
-            const step = () => tour.locator('.tour-panel').getAttribute('data-step');
-            await swipe(copy, -55, 96);
-            assert.equal(await step(), '1', 'a vertical scroll does not advance the tour');
-            await swipe(tour.locator('.tour-next'), -94);
-            assert.equal(await step(), '1', 'dragging the mineral away from Stem is not a swipe');
-            await swipe(copy, -94);
-            assert.equal(await step(), '2');
-            await swipe(copy, 94);
-            assert.equal(await step(), '1');
+            await swipe(-55, 96);
+            assert.equal(await title(), 'Seed');
+            await swipe(-94);
+            assert.equal(await title(), 'Roots');
+            await swipe(94);
+            assert.equal(await title(), 'Seed');
             await client.detach();
-        } else await tourAction('Try example');
-        await tourShot('task');
-        if (width > 500) {
-            const task = await tour.getByRole('button', { name: 'Finish task' }).boundingBox();
-            const target = await tour.locator('.tour-target').boundingBox();
-            await page.mouse.move(task.x + task.width / 2, task.y + task.height / 2);
-            await page.mouse.down();
-            await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 14 });
-            await page.mouse.up();
-        } else await tourAction('Finish task');
-        await tourAction('Add flower');
-        await tourShot('bloom');
-        if (width > 500) await tour.locator('.logbook-specimen').click({ button: 'right' });
-        else await tourAction('Press flower');
-        await tourShot('tour-book');
+        }
+        for (const [i, name] of ['Seed', 'Roots', 'Minerals', 'Stem', 'Flowers'].entries()) {
+            if (i) await tourAction('Next');
+            assert.equal(await title(), name);
+            assert.equal(await tour.locator('.is-grown').count(), i + 1);
+            assert.equal(await tour.locator('[aria-current=true]').getAttribute('aria-label'), name);
+            assert(await tour.locator('.tour-sample').textContent());
+        }
+        await shot('flowers');
         await tourAction('Back');
+        assert.equal(await title(), 'Stem');
         await page.keyboard.press('ArrowRight');
-        await tourAction('Enter garden');
+        await tourAction('Open garden');
         await tour.waitFor({ state: 'detached' });
-        assert.equal(await snapshot(), sample);
+        assert.equal(await page.evaluate(() => window.garden.gardenData.length), 0);
+        await page.goto(new URL('/?tour&snow', base).href);
+        await tourAction('Try example');
+        await tourAction('Skip tour');
+        await tour.waitFor({ state: 'detached' });
+        await page.evaluate(() => {
+            for (const key of Object.keys(localStorage)) if (key.startsWith('cells.garden/auth/')) localStorage.removeItem(key);
+        });
+        await page.goto(new URL('/garden/local?snow', base).href);
+        await page.waitForFunction(() => window.garden?.view && !window.garden.account);
+        const snapshot = () => page.evaluate(() => JSON.stringify(window.garden.toGarden().projects));
+        const sample = await snapshot();
         assert.equal(await page.locator('.garden-item').count(), 4);
         for (const side of [0, 1]) {
             await page.locator('.add-column-btn-inner').nth(side).click();
@@ -120,7 +144,7 @@ try {
                 assert.equal(await page.locator('.garden-context-menu .garden-menu-label:text-is("Garden tour"):visible').count(), 0);
                 await page.locator('.garden-context-menu .garden-menu-label:text-is("Help")').click();
             }
-            if (['Private notes', 'Project archive', 'Seeds and drafts'].includes(name)) {
+            if (['Project archive', 'Seeds and drafts'].includes(name)) {
                 await page.getByRole('button', { name: 'More logbook options', exact: true }).click();
             }
             await page.locator('.garden-context-menu .garden-menu-label').getByText(name, { exact: true }).click();
@@ -133,7 +157,7 @@ try {
         await visible(2);
         await menu('Garden tour');
         await tour.waitFor();
-        await tourAction('Skip');
+        await tourAction('Close');
         await tour.waitFor({ state: 'detached' });
         await page.locator('.pip-shelter[data-day="30"]').waitFor();
         await page.getByRole('button', { name: /^Pip the crow\./ }).waitFor();
@@ -153,7 +177,7 @@ try {
         await menu('Logbook');
         const cover = top.locator('.garden-logbook.is-empty');
         await cover.waitFor();
-        assert.equal((await cover.locator('.modal-content').innerText()).trim(), '⋯');
+        assert.equal((await cover.locator('.modal-content').innerText()).trim(), '');
         assert.equal(await cover.locator('button:visible').count(), 1, 'cover is the single primary action');
         assert.ok(await cover.evaluate(el => Math.abs(el.clientWidth - innerWidth) < 1 && Math.abs(el.clientHeight - innerHeight) < 1));
         await shot('cover');
@@ -178,28 +202,8 @@ try {
         assert.doesNotMatch(await gardenMenu.innerText(), /Pets|Pip|Private notes|Appearance/);
         await shot('garden-menu');
         await gardenMenu.getByRole('button', { name: 'More logbook options' }).click();
-        await gardenMenu.locator('.garden-menu-label:text-is("Private notes")').click();
-        const draft = top.getByLabel('Private note', { exact: true });
-        await draft.waitFor();
-        const hints = top.getByLabel('Daily pebble hints');
-        await hints.uncheck();
-        await page.locator('.garden-pet-crow').waitFor();
-        await hints.check();
-        const privateText = 'Just for me.\nShe drew red boots on every bird.';
-        await draft.fill(privateText);
-        await draft.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing: true });
-        await draft.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, repeat: true });
-        assert.equal(await draft.inputValue(), privateText);
-        await top.getByRole('checkbox', { name: 'Keep close', exact: true }).check();
-        await top.getByLabel('Line to keep close').selectOption({ index: 1 });
-        if (width < 500) await click('Save');
-        else await draft.press('Meta+Enter');
-        assert.equal(await draft.inputValue(), '');
-        await draft.fill('An unpinned note.');
-        await draft.press('Control+Enter');
-        await top.getByText('An unpinned note.', { exact: true }).waitFor();
-        await shot('journal');
-        await click('Close');
+        assert.doesNotMatch(await gardenMenu.innerText(), /Private notes/);
+        await leave();
         await page.keyboard.press('p');
         const prompt = page.locator('.pip-composer');
         await prompt.waitFor();
@@ -232,9 +236,7 @@ try {
         await visible(2);
         const history = async () => {
             await page.getByRole('button', { name: 'Project menu for Picture book', exact: true }).click();
-            await page.getByRole('button', { name: 'More project options', exact: true }).click();
             await page.locator('.garden-context-menu .garden-menu-label:text-is("Project history")').click();
-            await top.getByText('She drew red boots on every bird.', { exact: true }).waitFor();
             await top.getByText('More options', { exact: true }).click();
         };
         await history();
@@ -243,7 +245,6 @@ try {
         await page.locator('.review-state').waitFor();
         await menu('Project archive');
         await top.locator('.review-list button').first().click();
-        await top.getByText('She drew red boots on every bird.', { exact: true }).waitFor();
         await click('Resume project');
         await leave();
         await history();
@@ -255,15 +256,28 @@ try {
         await page.reload();
         await page.waitForFunction(() => window.garden?.view);
         await visible(1);
-        await menu('Private notes');
-        await draft.waitFor();
-        assert.equal(await top.getByLabel('Journal project').count(), 0, 'single project uses a plain title');
-        await click('Close');
         await page.getByRole('button', { name: '#family · Picture book (archived)' }).click();
-        await top.getByText('She drew red boots on every bird.', { exact: true }).waitFor();
         await click('Press flower');
         await top.getByLabel('Memory').fill('Afternoons together.');
         await click('Press flower');
+        await click('Keep flower');
+        await leave();
+        await click('Restore project');
+        await leave();
+        await visible(2);
+        await page.evaluate(() => {
+            const app = window.garden;
+            const cutting = {
+                title: 'Picture book', projectId: 'plant-0', result: '', type: 'plant_1',
+                sprites: ['plant_1/stem/stem1.png', 'plant_1/flowers/flower1.png'],
+            };
+            const book = [
+                { id: 'one', date: '2026-11-01', note: 'Afternoons together.', cutting },
+                { id: 'two', date: '2025-11-02', note: 'Our first sketch.', cutting },
+            ];
+            localStorage.setItem(app.store.key + '/private/logbook', JSON.stringify(book));
+        });
+        await menu('Logbook');
         await top.getByText('Afternoons together.', { exact: true }).waitFor();
         const reader = top.locator('.garden-logbook');
         const bookMenu = reader.locator('.logbook-menu-items');
@@ -288,26 +302,11 @@ try {
         };
         await readerOnly();
         await shot('spread');
-        await leave();
-        await click('Restore project');
-        await leave();
-        await visible(2);
-        await menu('Logbook');
-        await top.getByText('Afternoons together.', { exact: true }).waitFor();
-        await readerOnly();
         await openBookMenu();
-        assert.equal(await bookMenu.getByRole('button', { name: '2026', exact: true }).count(), 0);
         const bookProject = bookMenu.getByRole('button', { name: 'Picture book', exact: true });
         await bookProject.click();
         if (!await bookMenu.isVisible()) await openBookMenu();
         assert.equal(await bookProject.getAttribute('aria-pressed'), 'true');
-        await bookMenu.getByRole('button', { name: 'Press flower', exact: true }).click();
-        await top.getByLabel('Memory').fill('Our first sketch.');
-        await top.getByLabel('Entry date').fill('2025-11-02');
-        await click('Press flower');
-        await top.getByText('Our first sketch.', { exact: true }).waitFor();
-        await readerOnly();
-        await openBookMenu();
         assert.equal(await bookMenu.getByRole('button', { name: /^202[56]$/ }).count(), 2);
         await shot('book-menu');
         await click('2026');
@@ -352,7 +351,7 @@ try {
         assert.equal(await top.locator('.logbook-cover').count(), 0);
         await leave();
         await menu('Garden tour');
-        await tourAction('Try example');
+        await tour.locator('.tour-auth').waitFor();
         assert.equal(await tour.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
         await leave();
         await tour.waitFor({ state: 'detached' });
@@ -360,16 +359,8 @@ try {
         await page.locator('.garden-pet-crow').waitFor();
         await visible(2);
         await page.getByRole('button', { name: 'Project menu for Picture book', exact: true }).click();
-        await shot('tools-menu');
-        await page.locator('.garden-context-menu .garden-menu-label:text-is("Project tools")').click();
-        await click('Water');
-        await top.getByLabel('What changed?').fill('We are using pencils.');
-        await click('Record review');
-        await page.locator('.garden-project-tools summary').filter({ hasText: 'More options' }).click();
-        await click('Add a ring');
-        await click('Add ring for 2026');
-        await click('Water');
-        await top.getByText('We are using pencils.', { exact: true }).waitFor();
+        await page.locator('.garden-context-menu').waitFor();
+        assert.doesNotMatch(await page.locator('.garden-context-menu').innerText(), /Project tools|Private notes/);
         await leave();
         assert.equal(await projects(), original);
         assert.doesNotMatch(await page.evaluate(() => JSON.stringify(window.garden.toGarden())), /red boots|Next time|Afternoons|first sketch|pencils/);
@@ -393,6 +384,10 @@ try {
         await click('Add to basket');
         await flower('bell').waitFor();
         await click('Press flower');
+        await top.getByLabel('Memory').fill('    ');
+        assert.equal(await top.getByRole('button', { name: 'Press flower' }).isEnabled(), false);
+        await page.keyboard.press('Control+Enter');
+        await flower('bell').waitFor();
         await top.getByLabel('Memory').fill('The last bell in the snow.');
         await page.evaluate(() => {
             const write = Storage.prototype.setItem;
@@ -405,20 +400,29 @@ try {
             };
         });
         await click('Press flower');
+        await click('Keep flower');
+        await flower('bell').waitFor();
+        await click('Press flower');
+        await click('Press permanently');
         await top.getByRole('alert').waitFor();
         await flower('bell').waitFor();
         await click('Press flower');
+        assert.equal(await top.getByRole('button', { name: 'Press permanently' }).evaluate(button => {
+            button.click();
+            return document.querySelector('.garden-plant-wrapper[data-project-id="plant-1"], .project-column[data-project-id="plant-1"]') === null;
+        }), true);
         await top.getByText('The last bell in the snow.', { exact: true }).waitFor();
         await flower('bell').waitFor({ state: 'detached' });
-        await flower('snowdrop').waitFor();
+        assert.equal(await flower('snowdrop').count(), 0);
         await leave();
         await shot('pressed');
-        assert.equal(await projects(), original);
+        await result('bell').waitFor({ state: 'detached' });
         await page.reload();
-        await visible(2);
-        await flower('snowdrop').waitFor();
+        await visible(1);
+        assert.equal(await flower('snowdrop').count(), 0);
         assert.equal(await flower('bell').count(), 0);
-        await resultMenu('bell', 'View pressed flower');
+        assert.equal(await result('bell').count(), 0);
+        await menu('Logbook');
         await top.getByText('The last bell in the snow.', { exact: true }).waitFor();
         await readerOnly();
         await openBookMenu();
@@ -449,16 +453,12 @@ try {
         await openBookMenu();
         await click('Delete entry');
         await click('Confirm deletion');
-        await flower('bell').waitFor();
+        assert.equal(await flower('bell').count(), 0);
         await leave();
-        await resultMenu('snowdrop', 'Press flower');
-        await top.getByLabel('Memory').fill('First flower.');
-        await click('Press flower');
-        await flower('snowdrop').waitFor({ state: 'detached' });
-        await flower('bell').waitFor();
-        await leave();
-        assert.equal(await projects(), original);
-        await menu('Private notes');
+        await page.reload();
+        await visible(1);
+        assert.equal(JSON.parse(await projects()).length, 1);
+        await menu('Logbook');
         await page.evaluate(() => window.garden.preparePrivateUser('test'));
         await page.locator('.modal-container').waitFor({ state: 'detached' });
         await page.locator('.auth-pill, .garden-files-button').first().click();
@@ -471,11 +471,10 @@ try {
             await app.useStore({ key, load: async () => app.toGarden(), save: async () => {} }, { reconcile: false });
         });
         await page.locator('.modal-container').waitFor({ state: 'detached' });
-        await flower('snowdrop').waitFor();
-        await menu('Private notes');
-        await draft.waitFor();
-        assert.doesNotMatch(await top.innerText(), /red boots/);
-        await click('Close');
+        await visible(1);
+        await menu('Logbook');
+        assert.equal(await top.locator('.logbook-notes, .logbook-menu').count(), 0);
+        await leave();
         assert.deepEqual(errors, []);
         await page.close();
         console.log(width + 'px passed the tour, replay, reduced motion, sign-in before planting, Focus, rest, archive, yearly books, pressing, failed saves, reload, restore and garden isolation.');

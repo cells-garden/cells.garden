@@ -48,9 +48,13 @@ export function writeJson(key: string, value: unknown) {
 
 /** A stored or fetched garden with every field filled in. */
 export function gardenFrom(data: Partial<Garden>, updatedAt: string): Garden {
+    const pressed = Object.fromEntries(Object.entries(data.pressedProjects ?? {}).filter(([id, at]) =>
+        id && typeof at === 'string' && Number.isFinite(Date.parse(at))));
+    const projects = Array.isArray(data.projects) ? data.projects : [];
     return {
         version: 1,
-        projects: Array.isArray(data.projects) ? data.projects : [],
+        projects: projects.filter(p => !Object.hasOwn(pressed, p?.id)),
+        ...(Object.keys(pressed).length ? { pressedProjects: pressed } : {}),
         settings: settingsFrom(data.settings),
         updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : updatedAt,
     };

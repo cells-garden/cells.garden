@@ -20,6 +20,8 @@ interface Dated {
 
 export interface Spread extends Dated {
     note: string;
+    project?: ProjectData;
+    pressedAt?: string;
 }
 
 export interface Harvest extends Dated {

@@ -3,8 +3,9 @@ import { isComposing } from './ui';
 import { clip } from './assign';
 import { PLANT_TYPES, plantTypeName } from './assets';
 import { EXTRAS } from './extras';
+import { sameData } from './merge';
+import { snapshot } from './store';
 import { BookView } from './logbook-view';
-import { privateNotes } from './logbook-notes';
 import { localDate, pressing, recordsFrom, replaceRecord, volumes, type Harvest, type Pressing, type Spread } from './logbook-data';
 import { FIXED_STACK_STEP, PIXEL_SCALE, type LayerItem, type ProjectData } from './model';
 import { PrivateModal, privateReady, readPrivate, writePrivate } from './private-garden';
@@ -15,7 +16,6 @@ import bookUrl from '../assets/reflections/book.png';
 import ribbonUrl from '../assets/reflections/ribbon.png';
 import './logbook.css';
 
-/** Use the same native cutting in the logbook and the practice tour. */
 export function drawCutting(page: HTMLElement, garden: GardenApp, cutting: Pressing) {
     const plant = page.createDiv('logbook-specimen');
     for (const [i, path] of cutting.sprites.entries()) {
@@ -38,14 +38,6 @@ export function openLogbook(app: GardenApp, project?: ProjectData) {
     book.browse(project?.id);
 }
 
-export function openNotes(app: GardenApp, project?: ProjectData) {
-    if (!EXTRAS || !privateReady(app)) return;
-    const book = new Logbook(app);
-    book.open();
-    book.browse(project?.id);
-    book.showNotes?.();
-}
-
 /** A rotation owns only the reader that it opened. Never discard an editor. */
 export function openCollection(app: GardenApp): (() => void) | undefined {
     if (!EXTRAS || !privateReady(app) || !app.logbookEntries().length) return;
@@ -53,8 +45,7 @@ export function openCollection(app: GardenApp): (() => void) | undefined {
     book.open();
     book.browse();
     return () => {
-        if (book.modalEl.hasClass('is-reading') && book.containerEl.isConnected &&
-            !book.modalEl.querySelector('.logbook-notes[open], .logbook-notes.has-draft')) book.close();
+        if (book.modalEl.hasClass('is-reading') && book.containerEl.isConnected) book.close();
     };
 }
 
@@ -119,10 +110,8 @@ function menu(parent: HTMLElement) {
     return details.createDiv('logbook-menu-items');
 }
 
-/** Neither private notes nor feedback is written into a plant, including shared plants. */
 class Logbook extends PrivateModal {
     private view?: BookView;
-    showNotes?: () => void;
     private lastTurn = -Infinity;
 
     private scrollPages(stage: HTMLElement, turn: (step: 1 | -1) => void) {
@@ -147,14 +136,12 @@ class Logbook extends PrivateModal {
     close() {
         this.view?.dispose();
         this.view = undefined;
-        this.showNotes = undefined;
         super.close();
     }
 
     private clear(title: string) {
         this.view?.dispose();
         this.view = undefined;
-        this.showNotes = undefined;
         this.modalEl.removeClass('is-reading', 'is-empty', 'is-writing');
         this.modalEl.onkeydown = null;
         const el = this.contentEl;
@@ -178,11 +165,6 @@ class Logbook extends PrivateModal {
         const el = this.clear('Logbook');
         this.modalEl.addClass('is-empty');
         const cover = button(el, '', () => {
-            const open = el.querySelector<HTMLDetailsElement>('.logbook-menu[open]');
-            if (open) {
-                open.open = false;
-                return;
-            }
             const projects = this.garden.gardenData;
             if (!projects.length) {
                 this.close();
@@ -206,15 +188,6 @@ class Logbook extends PrivateModal {
         }, 'logbook-cover');
         cover.setAttribute('aria-label', this.garden.gardenData.length ? 'Press flower' : 'New project');
         cover.createEl('img', { attr: { src: bookUrl, alt: '', draggable: 'false' } });
-        const more = menu(el);
-        this.showNotes = privateNotes(more, this.garden, projectId);
-        this.modalEl.onkeydown = event => {
-            if (!this.acceptsKey(event) || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat ||
-                event.key.toLowerCase() !== 'm' || more.contains(event.target as Node) || event.target instanceof HTMLSelectElement) return;
-            event.preventDefault();
-            more.parentElement?.querySelector('summary')?.click();
-            more.parentElement?.querySelector('summary')?.focus();
-        };
         cover.focus({ preventScroll: true });
     }
 
@@ -313,7 +286,6 @@ class Logbook extends PrivateModal {
         this.modalEl.focus({ preventScroll: true });
         const nav = createDiv('setting-item-control logbook-row logbook-actions');
         const more = menu(nav);
-        this.showNotes = privateNotes(more, this.garden, page.cutting.projectId);
         if (options.size > 1 || projectId) {
             shelf(more, 'Project', [['', 'All projects'], ...options], projectId ?? '', id => this.browse(id || undefined));
         }
@@ -445,9 +417,11 @@ class Logbook extends PrivateModal {
         bar.setAttribute('aria-label', 'Private on this device');
         this.modalEl.focus({ preventScroll: true });
         const cutting = choices[index];
+        const original = this.garden.gardenData.find(p => p.id === projectId);
+        const before = original && snapshot(original);
         const { left, right, showFlower, stage } = this.spread(cutting);
         const note = left.createEl('textarea', {
-            value: entry?.note ?? '', attr: { 'aria-label': 'Memory', required: '' },
+            value: entry?.note ?? '', attr: { 'aria-label': 'Memory', placeholder: 'Write a memory to press this flower…', required: '' },
         });
         const footer = left.createEl('footer');
         const date = dateField(footer, 'Entry date', entry?.date ?? localDate());
@@ -474,14 +448,47 @@ class Logbook extends PrivateModal {
         const save = button(bar, '✓', () => {
             if (!note.value.trim() || !date.reportValidity()) return;
             const spread: Spread = {
+                ...entry,
                 id: entry?.id ?? crypto.getRandomValues(new Uint32Array(4)).join('-'),
                 cutting: choices[index], date: date.value, note: note.value.trim(),
             };
-            const next = replaceRecord(this.entries(), spread);
-            if (this.save('logbook', next)) this.browse(projectId, spread.date.slice(0, 4), spread.id);
+            const commit = () => this.save('logbook', replaceRecord(this.entries(), spread));
+            const read = () => this.browse(projectId, spread.date.slice(0, 4), spread.id);
+            const { flowerId, result } = spread.cutting;
+            if (entry) {
+                if (commit()) read();
+                return;
+            }
+            const confirm = new PrivateModal(this.garden);
+            const content = confirm.contentEl;
+            content.createEl('h2', { text: 'Press “' + spread.cutting.title + '” permanently?' });
+            content.createEl('p', { text: 'The entire plant and all its tasks will disappear from this garden for everyone. The logbook copy stays on this device. This cannot be undone.' });
+            const actions = content.createDiv('setting-item-control');
+            const keep = button(actions, 'Keep flower', () => confirm.close());
+            button(actions, 'Press permanently', () => {
+                if (!confirm.containerEl.isConnected) return;
+                confirm.close();
+                const live = this.garden.gardenData.find(p => p.id === projectId);
+                const flower = live?.flowers.find(f => f.id === flowerId);
+                if (!live || !sameData(live, before) || (flowerId && (!flower || flower.content !== result || this.garden.pressedPage(live.id, flowerId)))) {
+                    el.createEl('p', { text: 'The project changed. Reopen it to continue.', attr: { role: 'alert' } });
+                    return;
+                }
+                spread.project = before;
+                spread.pressedAt = new Date().toISOString();
+                if (!commit()) return;
+                void this.garden.pressProject(live, spread.pressedAt).then(saved => {
+                    if (!saved && this.containerEl.isConnected) this.contentEl.createEl('p', {
+                        text: 'Archived on this device. Check garden sync.', attr: { role: 'alert' },
+                    });
+                });
+                read();
+            }, 'mod-warning');
+            confirm.open();
+            keep.focus();
         });
         save.setAttribute('aria-label', entry ? 'Done' : 'Press flower');
-        if (!entry && cutting.flowerId) save.title = 'Moves the flower from the canvas into your logbook';
+        if (!entry) save.title = 'Permanently archive the whole plant in your logbook';
         save.disabled = !note.value.trim();
         note.addEventListener('input', () => { save.disabled = !note.value.trim(); });
         this.modalEl.onkeydown = event => {
@@ -537,7 +544,7 @@ class Logbook extends PrivateModal {
         if (record) removeButton(more, 'Remove from basket', () => {
             if (this.save('harvest', replaceRecord(this.harvest(), record, true))) this.basket(project, id);
         });
-        const press = page ? null : button(actions, 'Press flower', () => this.write([cutting], project.id));
+        const press = page || !flower ? null : button(actions, 'Press flower', () => this.write([cutting], project.id));
         button(actions, record ? 'Save changes' : 'Add to basket', () => {
             if (!date.reportValidity()) return;
             const harvest: Harvest = { id, date: date.value, cutting, people: people.value.trim(), feedback: feedback.value.trim() };

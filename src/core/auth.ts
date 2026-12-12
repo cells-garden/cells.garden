@@ -55,9 +55,6 @@ function onEnter(input: HTMLInputElement, run: () => void) {
 }
 
 class SignInModal extends Modal {
-    /** Shared by every step, so switching between them never retypes it. */
-    private email = '';
-
     constructor(private readonly client: SupabaseClient, private readonly options: AuthOptions, private readonly onClosed: () => void) {
         super();
     }
@@ -69,26 +66,38 @@ class SignInModal extends Modal {
     }
 
     onOpen() {
-        this.showPasswordStep();
+        new SignInForm(this.contentEl, this.client, this.options, () => this.close()).showPasswordStep();
     }
+}
+
+export class SignInForm {
+    private email = '';
+
+    constructor(
+        private readonly contentEl: HTMLElement,
+        private readonly client: SupabaseClient,
+        private readonly options: AuthOptions,
+        private readonly close: () => void,
+    ) {}
 
     /** The Email field of both ways in; Enter runs `submit`. */
-    private emailField(submit: () => void) {
+    private emailField(submit: () => void, focus = true) {
         new Setting(this.contentEl)
             .setName('Email')
             .addText((text) => {
                 text.setPlaceholder('you@example.com');
                 text.setValue(this.email);
                 text.inputEl.type = 'email';
+                text.inputEl.setAttribute('aria-label', 'Email');
                 text.inputEl.autocomplete = 'email';
                 text.onChange((v) => { this.email = v; });
                 onEnter(text.inputEl, submit);
-                window.setTimeout(() => text.inputEl.focus(), 50);
+                if (focus) window.setTimeout(() => text.inputEl.focus(), 50);
             });
     }
 
     /** The default way in: email and password, no message sent either way. */
-    private showPasswordStep() {
+    showPasswordStep(focus = true) {
         const { contentEl } = this;
         contentEl.empty();
         const note = this.options.note;
@@ -98,7 +107,7 @@ class SignInModal extends Modal {
             if (note) contentEl.createEl('p', { cls: 'auth-note', text: note });
         }
 
-        const status = contentEl.createDiv('auth-status');
+        const status = contentEl.createDiv({ cls: 'auth-status', attr: { role: 'status' } });
         const google = contentEl.createEl('button', { type: 'button', cls: 'auth-google' });
         setIcon(google.createSpan('auth-google-mark'), ICONS.google);
         google.createSpan({ text: 'Continue with Google' });
@@ -129,12 +138,13 @@ class SignInModal extends Modal {
                 : `Could not sign in: ${error.message}`);
         };
 
-        this.emailField(() => void submit());
+        this.emailField(() => void submit(), focus);
         new Setting(contentEl)
             .setName('Password')
             .addText((text) => {
                 text.setPlaceholder('••••••••');
                 text.inputEl.type = 'password';
+                text.inputEl.setAttribute('aria-label', 'Password');
                 text.inputEl.autocomplete = 'current-password';
                 text.onChange((v) => { password = v; });
                 onEnter(text.inputEl, () => void submit());
@@ -176,7 +186,7 @@ class SignInModal extends Modal {
         contentEl.createEl('h2', { text: 'Sign in by email' });
         contentEl.createEl('p', { text: 'We send a sign-in link. No password needed.' });
 
-        const status = contentEl.createDiv('auth-status');
+        const status = contentEl.createDiv({ cls: 'auth-status', attr: { role: 'status' } });
 
         const submit = async () => {
             const value = validEmail(this.email, status);
@@ -211,7 +221,7 @@ class SignInModal extends Modal {
             : `Open the link we sent to ${email} on this device. If the email includes a numeric code, you can also enter it here.` });
 
         let code = '';
-        const status = contentEl.createDiv('auth-status');
+        const status = contentEl.createDiv({ cls: 'auth-status', attr: { role: 'status' } });
 
         let checking = false;
         const verify = async () => {
@@ -239,6 +249,7 @@ class SignInModal extends Modal {
             .setName('Code')
             .addText((text) => {
                 text.setPlaceholder(desktop ? 'Desktop code' : 'Email code');
+                text.inputEl.setAttribute('aria-label', 'Code');
                 if (!desktop) text.inputEl.inputMode = 'numeric';
                 text.inputEl.autocomplete = 'one-time-code';
                 text.onChange((v) => { code = v; });

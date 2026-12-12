@@ -204,10 +204,9 @@ export function pipPlan(app: GardenApp, project: ProjectData, actions: PipAction
             case 'rest':
             case 'resume': {
                 const rest = kind === 'rest';
-                const note = rest && text ? text : undefined;
-                const label = (rest ? 'Rest ' : 'Resume ') + projectTitle + (note ? ' · Private note “' + note + '”' : '');
+                const label = (rest ? 'Rest ' : 'Resume ') + projectTitle;
                 offer(label, live => {
-                    if (!app.decide(live, rest ? 'rest' : 'active', note)) throw new Error('Could not save on this device.');
+                    if (!app.decide(live, rest ? 'rest' : 'active')) throw new Error('Could not save on this device.');
                     return rest ? 'Project resting.' : 'Project resumed.';
                 }, live => app.isResting(live) !== rest);
                 break;

@@ -1,110 +1,153 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { GardenApp } from '../core/app';
-import { drawCutting } from '../core/logbook';
-import { pressing } from '../core/logbook-data';
-import { tutorialPlant } from '../core/tutorial';
+import { SignInForm } from '../core/auth';
+import { local } from '../core/local';
+import { FIXED_STACK_STEP, PIXEL_SCALE } from '../core/model';
 import { landPip, reflectionKey } from '../core/reflections';
-import ribbon from '../assets/reflections/ribbon.png';
+import { practiceGarden, tutorialPlant } from '../core/tutorial';
+import { zoneIcon } from '../core/zone-icons';
 import './tour.css';
 
-const chapters = [
-    ['Picture book', 'Each plant is a project.', 'Try example'],
-    ['Sketch the cover', 'Drag the task to Stem or tap below.', 'Finish task'],
-    ['Watch it grow', 'Each finished task grows the stem.', 'Add flower'],
-    ['Your first flower', 'Hold a flower to keep it in your logbook.', 'Press flower'],
-    ['A page to keep', 'Double-tap Pip to type. Hold to speak, release to send. Slide away to cancel.', 'Enter garden'],
-];
+export const tourPending = 'cells.garden/tour-pending';
 
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const parts = [
+    ['seed', 'Seed', 'The seed is the name of your project.'],
+    ['roots', 'Roots', 'Roots hold the reasons this project matters to you.'],
+    ['minerals', 'Minerals', 'Minerals are tasks and ideas you want to work on.'],
+    ['stem', 'Stem', 'Each task you finish and move to the stem makes your plant taller.'],
+    ['flowers', 'Flowers', 'Flowers mark the moments you want to celebrate, big or small.'],
+] as const;
 
-/** A practice plant made from bundled sprites. No garden, journal or logbook writes. */
-export function openTour(app: GardenApp) {
+export function openTour(app: GardenApp, client: SupabaseClient | null, firstVisit = false) {
     if (document.querySelector('.modal-container')) return;
     const dialog = createEl('dialog', { cls: 'modal-container garden-tour', attr: { 'aria-label': 'Garden tour' } });
-    dialog.setAttribute('aria-description', 'Swipe or use the left and right arrow keys to change steps.');
     const panel = dialog.createDiv('tour-panel');
     const stage = panel.createDiv({ cls: 'tour-stage', attr: { 'aria-hidden': 'true' } });
-    const example = tutorialPlant('tour');
-    const cutting = pressing(app.assetManager, example, example.flowers[0]);
+    stage.createSpan({ cls: 'tour-brand', text: 'cells.garden' });
     const stopLanding = landPip(stage.createEl('img', { cls: 'tour-pip', attr: { alt: '' } }));
-    const seed = app.assetManager.getImageUrlSync(example.seedImagePath ?? '');
-    if (seed) stage.createEl('img', { cls: 'tour-seed', attr: { src: seed, alt: '', draggable: 'false' } });
-    const target = stage.createSpan({ cls: 'tour-target', text: 'Stem' });
-    const book = stage.createDiv('tour-book');
-    book.createEl('img', { cls: 'logbook-ribbon', attr: { src: ribbon, alt: '' } });
-    const note = book.createDiv('tour-note');
-    note.createEl('strong', { text: 'Picture book' });
-    note.createSpan({ text: 'Our first sketch.' });
-    drawCutting(stage, app, cutting);
-    const copy = panel.createDiv({ cls: 'tour-copy', attr: { 'aria-live': 'polite', 'aria-atomic': 'true' } });
-    const counter = copy.createSpan('tour-counter');
-    const title = copy.createEl('h1');
-    const body = copy.createEl('p');
-    const next = panel.createEl('button', { type: 'button', cls: 'tour-next' });
-    const mineral = app.assetManager.getImageUrlSync(example.minerals[0].imagePath ?? '');
-    if (mineral) next.createEl('img', { attr: { src: mineral, alt: '', draggable: 'false' } });
-    const label = next.createSpan();
-    const nav = panel.createDiv('tour-nav');
-    const back = nav.createEl('button', { type: 'button', text: 'Back' });
-    back.setAttribute('aria-keyshortcuts', 'ArrowLeft');
-    next.setAttribute('aria-keyshortcuts', 'ArrowRight');
-    back.title = 'Back (←)';
-    const progress = nav.createDiv('tour-progress');
-    const steps = chapters.map(() => progress.createSpan());
-    const skip = nav.createEl('button', { type: 'button', text: 'Skip' });
-    let step = 0;
-    let closing = false;
-    const close = async () => {
-        if (closing) return;
-        closing = true;
+    const content = panel.createDiv('tour-content');
+    let signedIn: boolean | undefined;
+    let unsubscribe: (() => void) | undefined;
+    const close = () => {
+        unsubscribe?.();
         stopLanding();
-        if (!reduced()) await dialog.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' }).finished;
         dialog.close();
         dialog.remove();
     };
-    function show(index: number) {
-        if (closing || index < 0) return;
-        if (index >= chapters.length) { void close(); return; }
-        const forward = index >= step;
-        step = index;
-        panel.dataset.step = String(index);
-        steps.forEach((s, i) => s.toggleClass('is-filled', i <= index));
-        back.disabled = index === 0;
-        skip.hidden = index === chapters.length - 1;
-        const [heading, description, action] = chapters[index];
-        counter.setText('Step ' + (index + 1) + ' of ' + chapters.length);
-        title.setText(heading);
-        body.setText(description);
-        label.setText(action);
-        next.title = action + ' (→)';
-        if (!reduced()) {
-            copy.animate([
-                { opacity: 0, transform: 'translateY(' + (forward ? 12 : -12) + 'px)' },
-                { opacity: 1, transform: 'translateY(0)' },
-            ], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
+    dialog.oncancel = e => {
+        e.preventDefault();
+        if (!firstVisit || signedIn || !client) close();
+    };
+    const show = (authenticated: boolean) => {
+        if (!dialog.isConnected || signedIn === authenticated) return;
+        signedIn = authenticated;
+        content.empty();
+        stage.querySelector('.tour-plant')?.remove();
+        dialog.onkeydown = dialog.ontouchstart = dialog.ontouchend = dialog.ontouchcancel = null;
+        panel.toggleClass('is-login', !!client && !signedIn);
+        if (client && !signedIn) {
+            if (firstVisit) local.set(tourPending, '1');
+            const form = content.createDiv('modal-content tour-auth');
+            const signIn = new SignInForm(form, client, {
+                note: 'Sign in to your garden',
+                redirectTo: location.origin + '/?tour',
+            }, () => {
+                if (form.isConnected) signIn.showPasswordStep();
+            });
+            signIn.showPasswordStep(false);
+            form.querySelector<HTMLButtonElement>('.auth-google')?.focus({ preventScroll: true });
+            if (!firstVisit) content.createEl('button', { cls: 'tour-close', type: 'button', text: 'Close' }).onclick = close;
+            return;
         }
+        local.remove(tourPending);
+        plantGuide(app, dialog, stage, content, signedIn, close);
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+    if (!client) return show(false);
+    const { data } = client.auth.onAuthStateChange((_event, session) => show(!!session?.user.id));
+    unsubscribe = () => data.subscription.unsubscribe();
+}
+
+function plantGuide(app: GardenApp, dialog: HTMLDialogElement, stage: HTMLElement, content: HTMLElement,
+    signedIn: boolean, close: () => void) {
+    const example = practiceGarden().projects[0];
+    const art = tutorialPlant('tour');
+    const plant = stage.createDiv('tour-plant');
+    const layers = parts.map(([part]) => {
+        const layer = plant.createDiv('tour-layer');
+        const above = part === 'stem' || part === 'flowers';
+        const start = part === 'seed' || part === 'stem' ? 0 : part === 'flowers' ? 3 : 1;
+        const items = part === 'seed' ? [art.seedImagePath] : art[part].slice(0, 3).map(cell => cell.imagePath);
+        for (const [i, path] of items.entries()) {
+            const src = path && app.assetManager.getImageUrlSync(path);
+            if (!src) continue;
+            const sprite = layer.createEl('img', { attr: { src, alt: '' } });
+            sprite.setCssProps({
+                [above ? 'bottom' : 'top']: 'calc(var(--pixel) * ' + (start + i) * FIXED_STACK_STEP / PIXEL_SCALE + ')',
+                '--side': i % 2 ? '-1' : '1',
+                '--delay': i * 65 + 'ms',
+            });
+        }
+        return layer;
+    });
+    const copy = content.createDiv({ cls: 'tour-copy', attr: { 'aria-live': 'polite', 'aria-atomic': 'true' } });
+    const counter = copy.createSpan('tour-counter');
+    const title = copy.createEl('h1');
+    const body = copy.createEl('p');
+    const sample = copy.createDiv('tour-sample');
+    const controls = content.createDiv('tour-controls');
+    const back = controls.createEl('button', { type: 'button', text: 'Back', attr: { 'aria-keyshortcuts': 'ArrowLeft' } });
+    const next = controls.createEl('button', { type: 'button', cls: 'tour-next', attr: { 'aria-keyshortcuts': 'ArrowRight' } });
+    const skip = controls.createEl('button', { type: 'button', text: 'Skip tour' });
+    const nav = content.createDiv({ cls: 'tour-nav', attr: { 'aria-label': 'Plant parts', role: 'group' } });
+    const steps = parts.map(([, name], i) => {
+        const button = nav.createEl('button', { type: 'button', attr: { 'aria-label': name, title: name } });
+        button.onclick = () => show(i);
+        return button;
+    });
+    const first = signedIn ? -1 : 0;
+    let step = first;
+    function show(index: number) {
+        if (index < first) return;
+        if (index >= parts.length) return close();
+        step = index;
+        layers.forEach((layer, i) => layer.toggleClass('is-grown', i <= index || index < 0));
+        steps.forEach((button, i) => button.setAttribute('aria-current', String(i === index)));
+        nav.hidden = index < 0;
+        back.disabled = index === first;
+        skip.hidden = index === parts.length - 1;
+        sample.empty();
+        sample.hidden = index < 0 || !signedIn;
+        counter.setText(index < 0 ? '' : (index + 1) + ' of ' + parts.length);
+        if (index < 0) {
+            title.setText('One plant, one project');
+            body.setText('This plant is a picture book in the making. Explore its five parts.');
+        } else {
+            const [part, heading, description] = parts[index];
+            title.setText(heading);
+            body.setText(description);
+            if (signedIn) {
+                if (part !== 'seed') zoneIcon(sample, part);
+                sample.createSpan({ text: part === 'seed' ? example.seed : example[part][0].content });
+            }
+        }
+        next.setText(index < 0 ? 'Try example' : index === parts.length - 1 ? 'Open garden' : 'Next');
         next.focus({ preventScroll: true });
     }
     back.onclick = () => show(step - 1);
+    next.onclick = () => show(step + 1);
     skip.onclick = close;
-    // Let a tap or long press on the illustration mirror the action below.
-    stage.onclick = stage.oncontextmenu = e => {
-        e.preventDefault();
-        if (step === 0 || step === 3) show(step + 1);
-    };
-    dialog.oncancel = e => { e.preventDefault(); void close(); };
     dialog.onkeydown = e => {
-        if (drag || e.ctrlKey || e.metaKey || e.shiftKey || !reflectionKey(e, dialog)) return;
+        if (e.ctrlKey || e.metaKey || e.shiftKey || !reflectionKey(e, dialog)) return;
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
         show(step + (e.key === 'ArrowLeft' ? -1 : 1));
     };
-    // Swipes start on the background or instructions. Leave native edge
-    // gestures, vertical scrolling, buttons and the practice plant alone.
     let swipe: { x: number; y: number; step: number; start: number } | undefined;
     dialog.ontouchstart = event => {
         swipe = undefined;
-        if (drag || event.touches.length !== 1 || !(event.target instanceof Element)
-            || event.target.closest('button, .tour-seed, .logbook-specimen')) return;
+        if (event.touches.length !== 1 || !(event.target instanceof Element) || event.target.closest('button')) return;
         const { clientX: x, clientY: y } = event.touches[0];
         if (x > 24 && x < window.innerWidth - 24) swipe = { x, y, step, start: event.timeStamp };
     };
@@ -112,51 +155,10 @@ export function openTour(app: GardenApp) {
     dialog.ontouchend = event => {
         const start = swipe;
         swipe = undefined;
-        if (!start || drag || start.step !== step || event.touches.length || event.timeStamp - start.start > 750) return;
+        if (!start || start.step !== step || event.touches.length || event.timeStamp - start.start > 750) return;
         const end = event.changedTouches[0];
         const dx = end.clientX - start.x, dy = end.clientY - start.y;
         if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.6) show(step + (dx < 0 ? 1 : -1));
     };
-    // A real drag is optional. Taps, Enter and Space take exactly the same path.
-    let drag: { id: number; x: number; y: number; moved: boolean } | undefined;
-    let suppressClick = false;
-    next.onpointerdown = e => {
-        suppressClick = false;
-        if (step !== 1 || !e.isPrimary || e.button !== 0) return;
-        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-        next.setPointerCapture(e.pointerId);
-    };
-    next.onpointermove = e => {
-        if (!drag || drag.id !== e.pointerId) return;
-        const x = e.clientX - drag.x, y = e.clientY - drag.y;
-        if (!drag.moved && Math.hypot(x, y) < 8) return;
-        drag.moved = true;
-        next.addClass('is-dragging');
-        next.setCssProps({ '--tour-drag': x + 'px ' + y + 'px' });
-        target.toggleClass('is-over', overlaps(next, target));
-    };
-    const release = (e: PointerEvent) => {
-        if (!drag || drag.id !== e.pointerId) return;
-        const finish = drag.moved && e.type === 'pointerup' && overlaps(next, target);
-        suppressClick = drag.moved;
-        drag = undefined;
-        target.removeClass('is-over');
-        next.removeClass('is-dragging');
-        next.setCssProps({ '--tour-drag': '' });
-        if (finish && step === 1) show(2);
-    };
-    next.onpointerup = next.onpointercancel = next.onlostpointercapture = release;
-    next.onclick = e => {
-        if (!suppressClick || !e.detail) show(step + 1);
-        suppressClick = false;
-    };
-    document.body.append(dialog);
-    show(0);
-    dialog.showModal();
-    next.focus({ preventScroll: true });
-}
-
-function overlaps(a: HTMLElement, b: HTMLElement) {
-    const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
-    return x.bottom >= y.top && x.top <= y.bottom && x.right >= y.left && x.left <= y.right;
+    show(first);
 }

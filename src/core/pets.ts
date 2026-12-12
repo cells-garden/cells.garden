@@ -8,8 +8,8 @@
  */
 import './shim';
 import type { GardenApp } from './app';
-import { mountPip } from './pip-pebble';
-import { CROW_PREVIEW_URL } from './crow';
+import { openPip } from './pip';
+import { CROW_PREVIEW_URL, mountCrow } from './crow';
 import { EXTRAS } from './extras';
 import { offeredItems } from './items';
 import { pictureTile } from './tiles';
@@ -18,7 +18,6 @@ import { Modal } from './ui';
 /** What a pet knows of the garden around it, in world px. */
 export interface PetScene {
     app: GardenApp;
-    /** Where Pip returns after a journal visit, in world px. */
     shelterX: number;
     /** The world's width. A pet keeps inside it. */
     width: number;
@@ -45,6 +44,7 @@ export interface PetSpot {
 export interface PetLife {
     start(): void;
     stop(): PetSpot;
+    perform?: (at: number, follow: (x: number) => void, signal: AbortSignal, seed?: string) => Promise<boolean>;
 }
 
 /** A kind of pet, its preview and the behaviour that brings it to life. */
@@ -55,6 +55,19 @@ interface PetType {
     preview: string;
     /** Build the pet in `layer`, where `spot` says it last stood (null the first time). */
     mount(layer: HTMLElement, scene: PetScene, spot: PetSpot | null): PetLife;
+}
+
+function mountPip(layer: HTMLElement, scene: PetScene, spot: PetSpot | null) {
+    const { app } = scene;
+    const store = app.store;
+    const focused = !!app.focusId;
+    return mountCrow(layer, focused ? { ...scene, reducedMotion: true } : scene,
+        focused ? { x: scene.shelterX, facing: 1 } : spot, (x, voice) => {
+            if (app.store !== store) return;
+            const nearest = scene.plants.reduce((best, at, i) =>
+                Math.abs(at - x) < Math.abs(scene.plants[best] - x) ? i : best, 0);
+            return openPip(app, app.visibleProjects[nearest], voice, layer.querySelector('.garden-pet-crow') ?? undefined);
+        });
 }
 
 const PETS: PetType[] = [
@@ -80,6 +93,7 @@ export class PetsModal extends Modal {
 export interface GardenPets {
     start(): void;
     stop(): void;
+    perform?: PetLife['perform'];
 }
 
 /** Keep each animal's position across redraws. Old visibility flags are ignored. */
@@ -92,6 +106,7 @@ export function renderGardenPets(
     const layer = world.createDiv('garden-pets-layer');
     const lives = PETS.map(pet => ({ key: pet.kind, life: pet.mount(layer, scene, spots.get(pet.kind) ?? null) }));
     return {
+        perform: lives.find(pet => pet.key === 'crow')?.life.perform,
         start: () => {
             for (const { life } of lives) life.start();
         },

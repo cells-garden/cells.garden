@@ -154,6 +154,7 @@ export const DEFAULT_SKY_NODES: readonly SkyNode[] = [
 export interface Garden {
     version: 1;
     projects: ProjectData[];
+    pressedProjects?: Record<string, string>;
     settings: GardenSettings;
     /** ISO timestamp of the last save; last-write-wins when syncing. */
     updatedAt: string;

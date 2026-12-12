@@ -22,7 +22,7 @@ interface Recognition {
     abort(): void;
 }
 
-const unavailable = 'Voice input is unavailable here. You can type instead.';
+const unavailable = '';
 const denied = 'Allow microphone access, then hold Pip again or type.';
 const silence = 'No speech detected. Hold Pip again or type.';
 

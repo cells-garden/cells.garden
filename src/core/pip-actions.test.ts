@@ -191,12 +191,12 @@ test('rest and resume stay private, and views only open after confirmation', asy
     const [rest, focus, press] = plan([
         action('rest', 0, 'Begin with the cover'), action('focus'), action('press_flower'),
     ], false);
-    assert.match(rest.label, /Private note.*Begin with the cover/);
+    assert.equal(rest.label, 'Rest Picture book');
     assert.equal(state.resting, false);
     assert.equal(rest.opensView, false);
     await rest.apply();
     assert.equal(state.resting, true);
-    assert.equal(state.note, 'Begin with the cover');
+    assert.equal(state.note, '');
     await plan([action('resume')])[0].apply();
     assert.equal(state.resting, false);
     assert.deepEqual(state.screens, []);

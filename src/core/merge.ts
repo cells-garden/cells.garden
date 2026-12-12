@@ -166,20 +166,22 @@ export { same as sameData };
 
 export function mergeGardens(base: Garden | null, local: Garden, remote: Garden, now: () => string = () => new Date().toISOString()): Garden {
     const prefer: Prefer = base ? 'remote' : 'local';
+    const pressed = { ...base?.pressedProjects, ...local.pressedProjects, ...remote.pressedProjects };
     const projects = mergeList(
         base ? byOrder(base.projects) : null,
         byOrder(local.projects),
         byOrder(remote.projects),
         prefer,
         mergeProject,
-    ).map((p, i) => (p.order === i ? p : { ...p, order: i }));
+    ).filter(p => !Object.hasOwn(pressed, p.id)).map((p, i) => (p.order === i ? p : { ...p, order: i }));
     const settings = mergeSettings(base?.settings, local.settings, remote.settings, prefer);
 
     const unchanged = same(projects, byOrder(remote.projects).map((p, i) => (p.order === i ? p : { ...p, order: i })))
-        && same(settings, remote.settings);
+        && same(pressed, remote.pressedProjects ?? {}) && same(settings, remote.settings);
     return {
         version: 1,
         projects,
+        ...(Object.keys(pressed).length ? { pressedProjects: pressed } : {}),
         settings,
         updatedAt: unchanged ? remote.updatedAt : now(),
     };

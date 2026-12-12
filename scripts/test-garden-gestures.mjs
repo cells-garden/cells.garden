@@ -77,6 +77,18 @@ async function checkPip(page, { start, move, end, cancel, sky, frame }, prefixed
         await end();
     }
     await open();
+    const belowPip = async () => {
+        await frame();
+        await frame();
+        const crow = await pip.boundingBox();
+        const input = await field.boundingBox();
+        assert.ok(input.y >= crow.y + crow.height, 'Input sits below Pip');
+        assert.ok(input.y + input.height <= await page.evaluate(() => window.visualViewport.height), 'Input stays above the keyboard');
+    };
+    await belowPip();
+    await page.evaluate(() => Object.defineProperty(window.visualViewport, 'height', { value: 310, configurable: true }));
+    await belowPip();
+    await page.evaluate(() => { delete window.visualViewport.height; });
     await field.fill('list flowers');
     await send.tap();
     await flowers.waitFor();
@@ -126,20 +138,25 @@ async function checkPip(page, { start, move, end, cancel, sky, frame }, prefixed
     assert.equal(await field.inputValue(), '');
     await escape();
 
-    const origin = await hold();
+    const origin = await point();
+    await start([origin]);
+    await move([{ ...origin, y: origin.y + 28 }]);
+    await status.filter({ hasText: /Listening/i }).waitFor();
     await page.evaluate(() => window.speech.active.result('list tasks', true));
     await move([{ ...origin, y: origin.y - 78 }]);
+    await move([{ ...origin, x: side, y: origin.y + 52 }]);
+    assert.deepEqual(await calls(), ['start', 'stop', 'start']);
+    assert.equal(await tasks.count(), 0);
     await end();
     await page.evaluate(() => window.speech.active.onend?.());
-    await frame();
-    assert.deepEqual(await calls(), ['start', 'stop', 'start', 'abort']);
-    assert.equal(await tasks.count(), 0, 'sliding away cancels even a final result');
-    await closed();
+    await tasks.waitFor();
+    assert.deepEqual(await calls(), ['start', 'stop', 'start', 'stop']);
+    await escape();
 
     await hold();
     await cancel();
     await page.evaluate(() => window.speech.active.onend?.());
-    assert.deepEqual(await calls(), ['start', 'stop', 'start', 'abort', 'start', 'abort']);
+    assert.deepEqual(await calls(), ['start', 'stop', 'start', 'stop', 'start', 'abort']);
     await closed();
     if (prefixed) {
         await page.evaluate(() => {
@@ -149,7 +166,8 @@ async function checkPip(page, { start, move, end, cancel, sky, frame }, prefixed
             });
         });
         await start([await point()]);
-        await status.filter({ hasText: /voice input/i }).waitFor();
+        await field.waitFor();
+        assert.equal(await status.innerText(), '');
         await end();
     } else {
         await hold();

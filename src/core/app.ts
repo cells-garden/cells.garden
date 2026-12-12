@@ -125,6 +125,7 @@ export class GardenApp {
     // this tab. The saved plant list, order and tag preferences stay intact.
     private decisions = new Map<string, Decision>();
     private pressings = pressedFlowers([]);
+    private pressedProjects: Record<string, string> = {};
     focusId: string | null = null;
     focusTask: string | null = null;
 
@@ -170,7 +171,6 @@ export class GardenApp {
         return this.pressings.get(projectId)?.get(flowerId);
     }
 
-    /** Pressing changes only this gardener's canvas. Keep the shared results and card order intact. */
     canvasFlowers(project: ProjectData) {
         const pressed = this.pressings.get(project.id);
         return pressed ? project.flowers.filter(f => !pressed.has(f.id)) : project.flowers;
@@ -179,6 +179,18 @@ export class GardenApp {
     refreshLogbook() {
         this.pressings = pressedFlowers(this.logbookEntries());
         this.view?.scheduleRender();
+    }
+
+    async pressProject(project: ProjectData, at: string) {
+        const index = this.gardenData.indexOf(project);
+        if (index < 0) return false;
+        this.pressedProjects = { ...this.pressedProjects, [project.id]: at };
+        this.gardenData.splice(index, 1);
+        this.view?.removePressedPlant(project.id);
+        if (this.focusId === project.id) this.setFocus();
+        this.onGardenApplied?.();
+        this.view?.scheduleRender();
+        return this.saveGardenData();
     }
 
     private readonly refreshPrivateView = (event: StorageEvent) => {
@@ -457,8 +469,9 @@ export class GardenApp {
         // A cell another client moved to a plant of another type wears that type's
         // sprite here (cell-sprites.ts); so does one a merge left on a plant that
         // changed its type meanwhile.
+        this.pressedProjects = garden.pressedProjects ?? {};
         this.gardenData = garden.projects
-            .filter(p => p && p.stem && p.flowers && p.roots && p.minerals)
+            .filter(p => p && p.stem && p.flowers && p.roots && p.minerals && !Object.hasOwn(this.pressedProjects, p.id))
             .map(p => this.assetManager.fitPlant(p));
         // SORT BY ORDER: Ensure columns appear in the arrangement the user chose!
         this.gardenData.sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -506,6 +519,7 @@ export class GardenApp {
         return {
             version: 1,
             projects: this.gardenData,
+            ...(Object.keys(this.pressedProjects).length ? { pressedProjects: this.pressedProjects } : {}),
             settings: this.settings,
             updatedAt: this.updatedAt,
         };

@@ -1,11 +1,10 @@
 import type { GardenApp } from './app';
-import { keptLine } from './pip';
 import { EXTRAS } from './extras';
-import { openHarvest, openLogbook, openNotes, pressFlower } from './logbook';
+import { openHarvest, openLogbook, pressFlower } from './logbook';
 import type { MenuItem } from './menu';
 import type { LayerItem, LayerName, ProjectData } from './model';
 import { PrivateModal, privateReady } from './private-garden';
-import { lastWatered, openIdea, openProjectTools, ringYears, saveSeed, sourceId } from './project-tools';
+import { lastWatered, openIdea, ringYears, saveSeed, sourceId } from './project-tools';
 import { hasTag, tagsOf } from './tags';
 import { isComposing } from './ui';
 import './reflections.css';
@@ -54,7 +53,6 @@ export function reflectionMenu(app: GardenApp): MenuItem[] {
             label: 'Logbook', onClick: () => openLogbook(app),
             actionsLabel: 'More logbook options',
             actions: [
-                { label: 'Private notes', onClick: () => openNotes(app) },
                 { label: 'Project archive', onClick: () => openArchive(app) },
                 { label: 'Seeds and drafts', onClick: () => openIdea(app) },
             ],
@@ -64,16 +62,11 @@ export function reflectionMenu(app: GardenApp): MenuItem[] {
 
 export function projectMenu(app: GardenApp, project: ProjectData): MenuItem[] {
     if (!EXTRAS || !privateReady(app)) return [];
-    return [{
-        label: 'Project tools', onClick: () => openProjectTools(app, project),
-        actionsLabel: 'More project options',
-        actions: [
-            { label: 'Private notes', onClick: () => openNotes(app, project) },
-            { label: 'Press flower', onClick: () => pressFlower(app, project) },
-            { label: 'Project history', sub: app.isResting(project) ? 'Resting' : undefined,
-                onClick: () => openProjectHistory(app, project) },
-        ],
-    }];
+    return [
+        { label: 'Project history', sub: app.isResting(project) ? 'Resting' : undefined,
+            onClick: () => openProjectHistory(app, project) },
+        { label: 'Press flower', onClick: () => pressFlower(app, project) },
+    ];
 }
 
 export function ideaMenu(app: GardenApp, project: ProjectData, item: LayerItem, layer: LayerName): MenuItem[] {
@@ -84,11 +77,7 @@ export function ideaMenu(app: GardenApp, project: ProjectData, item: LayerItem, 
                 onClick: () => pressFlower(app, project, item) },
             { label: 'Harvest basket', onClick: () => openHarvest(app, project, item) },
         ] : []),
-        {
-            label: 'Project tools', onClick: () => openProjectTools(app, project, item),
-            actionsLabel: 'More project options',
-            actions: [{ label: 'Save seeds', onClick: () => saveSeed(app, project, item) }],
-        },
+        { label: 'Save seeds', onClick: () => saveSeed(app, project, item) },
     ];
 }
 
@@ -156,12 +145,8 @@ class ProjectHistory extends PrivateModal {
     }
 
     private recall(el: HTMLElement, p: ProjectData) {
-        const kept = keptLine(this.app, p);
         const reason = p.roots.map(r => r.content).filter(Boolean).join('\n') || p.description;
-        if (kept) section(el, 'Kept close', kept);
         if (reason) section(el, 'Why I started', reason);
-        const note = this.app.decision(p)?.note;
-        if (note) section(el, 'When I return', note);
     }
 
     archive() {
@@ -206,10 +191,8 @@ class ProjectHistory extends PrivateModal {
                 if (this.saved(app.decide(p, 'compost', app.decision(p)?.note))) this.history(id);
             });
         }
-        action(tools, 'Private notes', () => openNotes(app, p));
         action(tools, 'Logbook', () => openLogbook(app, p));
         action(tools, 'Harvest basket', () => openHarvest(app, p));
-        action(tools, 'Project tools', () => { this.close(); openProjectTools(app, p); });
         action(tools, 'Project archive', () => this.archive());
         const water = lastWatered(app, p);
         if (water) section(more, 'Last watered', dateOf(water));

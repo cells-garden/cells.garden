@@ -1,53 +1,62 @@
 import './pip.css';
 import './shim';
 import { pipChat } from './pip-chat';
-import { journalFrom } from './pip-journal';
 import { beginSpeech, type SpeechCapture } from './pip-speech';
 import type { GardenApp } from './app';
 import { EXTRAS } from './extras';
 import type { ProjectData } from './model';
-import { privateComposer, privateReady, readPrivate } from './private-garden';
-
-export function keptLine(app: GardenApp, project: ProjectData): string {
-    return journalFrom(readPrivate(app, 'journal/' + project.id, [])).find(note => note.close)?.close ?? '';
-}
+import { privateComposer, privateReady } from './private-garden';
 
 /** A garden prompt belongs to one store. It never mounts a modal or reads a note. */
 export function openPip(app: GardenApp, project?: ProjectData, voice = false, anchor?: Element): SpeechCapture | undefined {
     if (!EXTRAS || !privateReady(app)) return;
     privateComposer.get(app)?.();
-    const bird = anchor ?? document.querySelector('.garden-pet-crow');
-    const rect = bird?.getBoundingClientRect();
+    let bird = anchor instanceof HTMLElement ? anchor : document.querySelector<HTMLElement>('.garden-pet-crow');
     const host = document.body.createDiv({ cls: 'pip-composer', attr: { role: 'group', 'aria-label': 'Ask Pip' } });
     const abort = new AbortController();
     const { signal } = abort;
     const viewport = window.visualViewport;
-    // Use the point where Pip was tapped. The field stays still if she hops away.
+    let lift = 0;
+    let frame = 0;
+    let lastPosition = '';
     const place = () => {
+        frame = window.requestAnimationFrame(place);
+        if (!bird?.isConnected) {
+            bird = document.querySelector<HTMLElement>('.garden-pet-crow');
+            lift = 0;
+        }
+        const rect = bird?.getBoundingClientRect();
         const width = viewport?.width ?? window.innerWidth;
         const height = viewport?.height ?? window.innerHeight;
         const x = (viewport?.offsetLeft ?? 0);
         const y = (viewport?.offsetTop ?? 0);
-        const visible = rect && rect.right > x && rect.left < x + width && rect.top < y + height && rect.bottom > y;
+        const visible = rect && rect.height && rect.right > x && rect.left < x + width && rect.bottom > y && !host.hasClass('is-flying');
         const center = visible ? rect.left + rect.width / 2 : x + width / 2;
-        const bottom = visible ? rect.top - 8 : y + height * .48;
+        const bottom = visible ? rect.bottom + lift * rect.height + 6 : y + height * .42;
+        const room = Math.max(48, height - (visible ? rect.height : 0) - 30);
+        const top = Math.max(y + 12, Math.min(bottom, y + height - 12 - Math.min(host.offsetHeight, room)));
+        const next = visible ? Math.max(0, (bottom - top) / rect.height) : 0;
+        if (bird && Math.abs(next - lift) > .001) {
+            lift = next;
+            bird.style.translate = lift ? '0 ' + -lift * 100 + '%' : '';
+        }
+        const left = Math.round(Math.max(x + 12, Math.min(center - host.offsetWidth / 2, x + width - host.offsetWidth - 12)));
+        const position = [left, Math.round(top), room].join(',');
+        if (lastPosition === position) return;
+        lastPosition = position;
         host.setCssProps({
-            '--pip-x': Math.round(Math.max(x + 12, Math.min(center - host.offsetWidth / 2, x + width - host.offsetWidth - 12))) + 'px',
-            '--pip-y': Math.round(Math.min(y + height - 12, Math.max(bottom, y + host.offsetHeight + 12))) + 'px',
-            '--pip-room': Math.max(48, height - 32) + 'px',
+            '--pip-x': left + 'px',
+            '--pip-y': Math.round(top) + 'px',
+            '--pip-room': room + 'px',
         });
     };
-    const observer = new ResizeObserver(place);
-    observer.observe(host);
-    viewport?.addEventListener('resize', place, { signal });
-    viewport?.addEventListener('scroll', place, { signal });
-    window.addEventListener('resize', place, { signal });
 
     let speech: SpeechCapture | undefined;
     const close = () => {
         if (signal.aborted) return;
         abort.abort();
-        observer.disconnect();
+        window.cancelAnimationFrame(frame);
+        bird?.style.removeProperty('translate');
         speech?.cancel();
         chat.dispose();
         host.remove();
@@ -68,7 +77,7 @@ export function openPip(app: GardenApp, project?: ProjectData, voice = false, an
         }
     }, { signal, capture: true });
     window.addEventListener('pagehide', close, { signal });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) close(); }, { signal });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && !chat.pickingFiles()) close(); }, { signal });
     place();
     if (!voice) {
         chat.focus();

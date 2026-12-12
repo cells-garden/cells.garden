@@ -14,7 +14,6 @@ import { installTouchAdapter } from '../core/touch';
 import { tutorialGarden } from '../core/tutorial';
 import { BoardToggleButton } from '../core/transfer';
 import { EXTRAS } from '../core/extras';
-import { openTour } from './tour';
 import { forgetDevice } from '../core/web-push';
 
 function link(host: HTMLElement, text: string, href: string) {
@@ -58,7 +57,7 @@ export async function tutorialPage(host: HTMLElement) {
     menu.addEventListener('click', () => openMenu([
         { label: 'Practice here. Changes stay on this device.', heading: true },
         { label: 'My garden', onClick: () => location.assign('/') },
-        EXTRAS ? helpItem(() => location.assign('/about/'), [['Garden tour', () => openTour(app)]])
+        EXTRAS ? helpItem(() => location.assign('/about/'), [['Garden tour', () => location.assign('/?tour')]])
             : { label: 'About cells.garden', onClick: () => location.assign('/about/') },
     ], menu));
 }

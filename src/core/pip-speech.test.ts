@@ -133,8 +133,8 @@ for (const mode of ['unsupported', 'blocked'] as const) {
     test(mode + ' speech offers typing immediately', t => {
         const { capture, errors, transcripts } = setup(t, mode);
         assert.equal(errors.length, 1);
-        assert.match(errors[0], mode === 'blocked' ? /microphone access/ : /Voice input/);
-        assert.match(errors[0], /type/);
+        if (mode === 'blocked') assert.match(errors[0], /microphone access/);
+        else assert.equal(errors[0], '');
         capture.release();
         assert.deepEqual(transcripts, []);
     });

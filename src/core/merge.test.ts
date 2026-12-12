@@ -231,3 +231,19 @@ test('a shared plant carries its description to everyone who has it', () => {
     assert.equal(merged.description, 'For the allotment');
     assert.deepEqual(merged.stem.map(s => s.content), ['theirs']);
 });
+
+test('pressing a plant survives stale edits, offline unions and realtime updates in either order', () => {
+    const initial = garden([plant('book', 0), plant('rose', 1)]);
+    const stale = copy(initial);
+    stale.projects[0].minerals.push(item('late'));
+    stale.projects[1].roots.push(item('keep'));
+    const pressed = garden([plant('rose', 0)], { pressedProjects: { book: NOW } });
+    for (const base of [initial, null]) {
+        for (const [a, b] of [[stale, pressed], [pressed, stale]]) {
+            const result = mergeGardens(base, a, b, now);
+            assert.deepEqual(seeds(result), ['rose']);
+            assert.deepEqual(result.pressedProjects, { book: NOW });
+            assert.equal(result.projects[0].roots[0].id, 'keep');
+        }
+    }
+});

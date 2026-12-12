@@ -1,21 +1,19 @@
-/* The existing mineral is offset to the right in its 35 x 7 art tile.
-   Centre its visible pixels in a larger hit area at the crow's feet. */
-.garden-pet.pip-pebble {
-    width: 64px;
-    height: 64px;
-    transform: translate(-50%, -100%);
-    overflow: hidden;
-}
-.pip-pebble img {
+.pip-seed {
     position: absolute;
+    left: 90%;
+    top: 45%;
     width: 140px;
     max-width: none;
-    left: -66px;
-    bottom: 14px;
-    pointer-events: none;
+    translate: -50% -50%;
+    scale: .75;
     image-rendering: pixelated;
+    pointer-events: none;
 }
-.pip-pebble.is-fading {
-    transition: opacity 1.2s ease-out;
-    opacity: 0;
+.pip-seed.is-dropping {
+    animation: pip-plant .6s both;
+}
+@keyframes pip-plant {
+    40% { translate: -50% 20%; }
+    70% { translate: -50% 65%; scale: 1; }
+    100% { translate: -50% 180%; scale: 1; }
 }

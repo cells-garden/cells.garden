@@ -4,14 +4,26 @@ export type ProjectIdea = { title: string; task: string };
 const numberWords = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
 export function boardRequest(text: string) {
-    const prompt = text.trim().replace(/^(?:hey pip[, ]+|pip[, ]+)?(?:(?:can|could|would) you )?(?:please )?/i, '')
+    const prompt = text.trim().replace(/^(?:(?:hey )?pip[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?/i, '')
         .replace(/[.!?]+$/, '').replace(/ (?:for me|please)$/i, '');
     if (/^copy (?:(?:the|this|my|current|this current) )?(?:(?:board|garden|page)(?:['’]?s)? (?:url|link|address)|(?:url|link|address)(?: (?:of|to|for) (?:this|the|my) (?:board|garden|page))?)(?: to (?:my |the )?clipboard)?$/i.test(prompt)) {
         return { kind: 'copy' } as const;
     }
-    if (/^(?:list|show) (?:my )?(?:projects|plants)$/i.test(prompt)) return { kind: 'list' } as const;
-    const named = /^(?:create|add|plant|make) (?:(?:a|one) )?(?:new )?(?:project|seed|plant)(?: called | named |:\s*)(.+)$/i.exec(prompt);
-    if (named) return { kind: 'named', title: named[1].trim() } as const;
+    if (/^(?:(?:list|show)(?: me)? (?:all )?(?:my )?(?:projects|plants)|what (?:projects|plants) do i have)$/i.test(prompt)) return { kind: 'list' } as const;
+    if (/^(?:garden (?:summary|status)|how is my garden(?: doing)?|summarize my garden)$/i.test(prompt)) return { kind: 'summary' } as const;
+    if (/^(?:help|what can you do|what can i ask you)$/i.test(prompt)) return { kind: 'help' } as const;
+    const go = /^(?:fly to|go to|take me to|open|switch to|show me project) (?:the )?(?:project )?(.+)$/i.exec(prompt);
+    if (go) return { kind: 'visit', title: go[1].trim() } as const;
+    const plant = /^(?:(?:create|add|plant|make|start) (?:me )?(?:(?:a|one) )?(?:new )?|new )(?:project|seed|plant)\b(.*)$/i.exec(prompt);
+    if (plant) {
+        const rest = plant[1].trim();
+        if (!rest) return { kind: 'new' } as const;
+        const named = /^(?:called |named |titled |for |:\s*|(?=["“]))(.+?)(?:[, ]+with (?:a |the )?(?:first )?task(?: called | to |:\s*| )(.+))?$/i.exec(rest);
+        if (named) {
+            const title = named[1].trim().replace(/^["“](.+)["”]$/, '$1');
+            return { kind: 'named', title, ...(named[2] ? { task: named[2].trim() } : {}) } as const;
+        }
+    }
     const match = /^(?:create|add|plant|make|start) (?:me )?(a|\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:new )?(?:projects?|seeds?|plants?)\b/i.exec(prompt);
     if (!match) return;
     const word = match[1].toLowerCase();

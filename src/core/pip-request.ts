@@ -2,10 +2,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PipAction, pipContext } from './pip-actions';
 
 import type { ProjectIdea } from './pip-board';
+import type { PipFile } from './pip-files';
 
 export type PipTurn = { role: 'user' | 'model'; text: string };
 export type AskPip = (
-    input: { messages: PipTurn[]; projectCount?: number; project?: ReturnType<typeof pipContext> },
+    input: { messages: PipTurn[]; attachments?: PipFile[]; projectCount?: number; project?: ReturnType<typeof pipContext> },
     signal: AbortSignal,
 ) => Promise<{ reply: string; actions: PipAction[]; projects?: ProjectIdea[] }>;
 
@@ -14,7 +15,8 @@ const messages: Record<number, string> = {
     401: 'Sign in again to talk to Pip.',
     402: 'Pip is out of credits.',
     403: 'Pip is only online in the dev garden.',
-    413: 'Try a shorter message.',
+    413: 'Shorten your message or attach smaller files.',
+    415: 'Pip could not read the file. Try a different format.',
     422: 'Try asking a different way.',
     429: 'Try again in a minute.',
     503: 'Pip is offline.',

@@ -5,14 +5,16 @@ import '../core/ui.css';
 import '../core/styles.css';
 
 import { registerSW } from 'virtual:pwa-register';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { bootGarden } from '../core/boot';
+import { local } from '../core/local';
 import { isIos } from '../core/notify-core';
 import { parseRoute } from '../core/routes';
 import { localNavigation, missingPage, profilePage, tutorialPage } from './pages';
 import { hadGardenBefore, showChangelog } from './changelog';
 import { openAppearance, startAppearance } from './appearance';
 import { EXTRAS } from '../core/extras';
-import { openTour } from './tour';
+import { openTour, tourPending } from './tour';
 
 const host = document.getElementById('app');
 if (!host) throw new Error('cells.garden: #app element missing');
@@ -109,18 +111,26 @@ if (route) {
         const returning = hadGardenBefore();
         // Decide before boot consumes notification, invitation and sign-in links.
         const url = new URL(location.href);
-        const tour = EXTRAS && route.kind === 'home' && !url.hash &&
-            (!returning || url.searchParams.has('tour')) &&
-            Array.from(url.searchParams.keys()).every(key => key === 'tour' || key === 'snow');
+        const pending = EXTRAS && local.get(tourPending) === '1';
+        const home = route.kind === 'home';
+        const tour = EXTRAS && (home || (pending && route.kind === 'garden' && route.id === 'local')) && !url.hash &&
+            (!returning || pending || url.searchParams.has('tour')) &&
+            Array.from(url.searchParams.keys()).every(key => key === 'tour' || key === 'snow' ||
+                (key === 'code' && (pending || url.searchParams.has('tour'))));
         if (tour && url.searchParams.has('tour')) {
             url.searchParams.delete('tour');
             history.replaceState(history.state, '', url);
         }
-        void bootGarden(host, { routes: true, openAppearance, openTour: EXTRAS ? openTour : undefined }).then((app) => {
+        let client: SupabaseClient | null = null;
+        void bootGarden(host, {
+            routes: true, openAppearance,
+            onClient: value => { client = value; },
+            openTour: EXTRAS ? app => openTour(app, client) : undefined,
+        }).then((app) => {
             window.garden = app;
             if (!app.accounts) localNavigation(host, openAppearance);
             if (tour && app.view) {
-                openTour(app);
+                openTour(app, client, !returning || pending);
                 // Remember this first build even if the gardener skips and reloads immediately.
                 if (!returning) showChangelog(false);
             } else {

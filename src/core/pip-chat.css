@@ -3,7 +3,6 @@
     z-index: 19000;
     top: var(--pip-y);
     left: var(--pip-x);
-    transform: translateY(-100%);
     display: flex;
     flex-direction: column;
     width: min(276px, calc(100vw - 24px));
@@ -22,10 +21,36 @@
 .pip-composer .pip-results > :empty,
 .pip-composer.is-speaking .pip-chat-input { display: none; }
 .pip-chat-input {
+    order: -1;
     display: flex;
     align-items: flex-end;
     flex-shrink: 0;
 }
+.pip-files {
+    display: grid;
+    gap: 4px;
+    overflow: auto;
+    max-height: 128px;
+}
+.pip-files:not(:empty) { padding: 0 8px 8px; }
+.pip-files button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: space-between;
+    min-height: 36px;
+    min-width: 0;
+    padding: 4px 10px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+    background: var(--background-primary-alt);
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+}
+.pip-files button span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pip-files button span:last-child { font-size: 18px; }
+.pip-chat-input button:not([hidden]) ~ textarea { padding-left: 0; }
 .pip-chat-input textarea {
     min-width: 0;
     min-height: 44px;
@@ -95,3 +120,16 @@
 .pip-options label { display: flex; align-items: center; gap: 6px; min-height: 38px; }
 .pip-composer.is-speaking { width: max-content; max-width: calc(100vw - 24px); }
 .pip-composer.is-speaking .pip-status { color: var(--text-normal); }
+.pip-composer.is-flying {
+    top: max(12px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+}
+.pip-composer.is-flying .pip-results > :not(.pip-status),
+.pip-composer.is-flying :is(textarea, button[aria-label="Attach files"]) { display: none; }
+.pip-composer.is-flying .pip-results { max-height: 68px; }

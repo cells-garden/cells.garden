@@ -314,6 +314,33 @@ test('reject malformed JSON, private fields, invalid roles and unbounded history
     assert.ok(calls.every(call => call.destination === authEndpoint));
 });
 
+test('attachments accompany only the current question and are never used as URLs', async () => {
+    const { service, calls } = fixture();
+    const attachments = [
+        { name: 'brief.pdf', data: Buffer.from('%PDF-1.7\n' + 'x'.repeat(70000)).toString('base64') },
+        { name: 'cover.png', data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') },
+        { name: 'notes.md', data: Buffer.from('Decide a title.').toString('base64') },
+    ];
+    assert.equal((await service(request({ ...question, attachments }))).status, 200);
+    const payload = JSON.parse(calls.at(-1).body);
+    assert.equal(payload.store, false);
+    assert.deepEqual(payload.input.at(-1).content, [
+        { type: 'input_file', filename: 'brief.pdf', file_data: 'data:application/pdf;base64,' + attachments[0].data },
+        { type: 'input_image', image_url: 'data:image/png;base64,' + attachments[1].data },
+        { type: 'input_file', filename: 'notes.md', file_data: 'data:text/markdown;base64,' + attachments[2].data },
+        { type: 'input_text', text: question.messages[0].text },
+    ]);
+    assert.ok(!calls[0].body);
+    const text = attachments[2];
+    for (const invalid of [[], null, Array(4).fill(text), [{ ...text, name: 'file.exe' }],
+        [{ ...text, url: 'https://example.test' }], [{ ...text, name: '../file.txt' }],
+        [{ ...text, data: 'https://example.test' }], [{ ...text, name: 'bad.pdf' }],
+        [{ ...text, name: 'bad.png' }], [{ ...text, data: 'AAAA' }]]) {
+        await checkFailure(await service(request({ ...question, attachments: invalid })), [415]);
+    }
+    assert.equal(calls.length, 2);
+});
+
 test('reject other methods, oversized declared lengths and oversized bodies before authentication', async () => {
     const { service, calls } = fixture();
     await checkFailure(await service(new Request(config.origin + '/api/pip')), [405]);

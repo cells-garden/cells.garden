@@ -136,7 +136,7 @@ function keyboard(): Group[] {
             ['Pen, eraser', 'D E'], ['Exit or deselect', 'Esc'],
         ]],
         ['Project', [
-            ['Jump to plant', 'J'], ['Project tools', 'T'], ['Choose tool', '← →'], ['Save draft or water', mod + ' Enter'],
+            ['Jump to plant', 'J'], ['Save draft', mod + ' Enter'],
             ['Toggle focus', 'Shift F'],
             ['Pip', 'P'], ['Logbook', 'L'], ['Press flower', 'Shift P'],
         ]],
@@ -163,7 +163,7 @@ function keyboard(): Group[] {
 const touch: Group[] = [
     ['Garden', [
         ['Move the view', 'Drag'], ['Zoom around a point', 'Pinch'], ['Fit garden', 'Two-finger tap'],
-        ['Ask Pip', 'Double-tap Pip'], ['Speak to Pip', 'Hold, release to send'], ['Cancel voice', 'Slide away'],
+        ['Ask Pip', 'Double-tap Pip'], ['Speak to Pip', 'Hold, release to send'], ['Cancel voice', 'Tap with a second finger or press Esc'],
         ['Plant menu', 'Hold and release'],
     ]],
     ['Board', [

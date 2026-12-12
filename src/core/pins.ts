@@ -6,11 +6,55 @@ import { zoneIcon } from './zone-icons';
 import '@fontsource-variable/pixelify-sans';
 import './pins.css';
 
-type Point = { x: number; y: number; placedAtZoom?: number };
+type Point = { x: number; y: number; placedAtZoom?: number; stackWidth?: number };
 type Frame = { width: number; height: number; above: boolean };
 type Pin = { projectId: string; itemId: string; collapsed: boolean; anchor?: Point; frame?: Frame; detached?: boolean };
 type Cell = { project: ProjectData; item: LayerItem; zone: LayerName };
 const ZONES = ['flowers', 'stem', 'roots', 'minerals'] as const;
+const SNAP_DISTANCE = 8; // Screen pixels, independent of how far the garden is zoomed.
+const TAB_GAP = 2;
+
+interface SnapTarget {
+    pins: Pin[];
+    element: HTMLElement;
+    left: number;
+    top: number;
+    bottom: number;
+    canPrepend: boolean;
+    canAppend: boolean;
+    width: number;
+    scale: number;
+    placedAtZoom: number;
+}
+
+function stackKey(point: Point) {
+    return [point.x, point.y, point.placedAtZoom, point.stackWidth].join(',');
+}
+
+// A loose preview's body floats outside the title, sometimes above it.
+function panelBounds(el: HTMLElement) {
+    const { left, top, bottom } = el.getBoundingClientRect();
+    const body = el.querySelector<HTMLElement>(':scope > .garden-pin-body:not([hidden])')?.getBoundingClientRect();
+    return { left, top: Math.min(top, body?.top ?? top), bottom: Math.max(bottom, body?.bottom ?? bottom) };
+}
+
+function nearestEdge(targets: SnapTarget[], left: number, top: number, bottom: number) {
+    let best: { target: SnapTarget; above: boolean } | undefined;
+    let distance = SNAP_DISTANCE;
+    for (const target of targets) {
+        const dx = Math.abs(left - target.left);
+        if (dx > distance) continue;
+        const gap = TAB_GAP * target.scale;
+        const above = target.canPrepend ? Math.abs(bottom + gap - target.top) : Infinity;
+        const below = target.canAppend ? Math.abs(top - gap - target.bottom) : Infinity;
+        const next = Math.max(dx, Math.min(above, below));
+        if (next <= distance) {
+            distance = next;
+            best = { target, above: above < below };
+        }
+    }
+    return best;
+}
 
 interface PinActions {
     jump(cell: Cell): void;
@@ -26,7 +70,9 @@ function isPoint(value: unknown): value is Point {
     return !!value && typeof value === 'object' && 'x' in value && 'y' in value
         && Number.isFinite(value.x) && Number.isFinite(value.y)
         && (!('placedAtZoom' in value) || (typeof value.placedAtZoom === 'number'
-            && Number.isFinite(value.placedAtZoom) && value.placedAtZoom > 0));
+            && Number.isFinite(value.placedAtZoom) && value.placedAtZoom > 0))
+        && (!('stackWidth' in value) || (typeof value.stackWidth === 'number'
+            && Number.isFinite(value.stackWidth) && value.stackWidth > 0));
 }
 
 function isPin(pin: unknown): pin is Pin {
@@ -138,6 +184,7 @@ export class PinnedNotes {
             }
         }
         const layer = parent.createEl('aside', { cls: 'garden-pins', attr: { 'aria-label': 'Pinned cells' } });
+        layer.setCssProps({ '--pin-gap': TAB_GAP + 'px' });
         const stacks = new Map<string, HTMLElement>();
         let front: Element | null = null;
         const raise = (event: Event) => {
@@ -171,7 +218,7 @@ export class PinnedNotes {
                 pin.anchor.placedAtZoom = this.zoom;
                 changed = true;
             }
-            if (pin.frame) {
+            if (pin.frame && !pin.anchor?.stackWidth) {
                 // Upgrade previews saved as offsets in the old fixed pane.
                 if (!pin.anchor && isPoint(pin.frame)) {
                     const { x, y, width, height } = pin.frame;
@@ -186,13 +233,14 @@ export class PinnedNotes {
             } else {
                 // Start a column in the current view when the previous one
                 // has panned away. Earlier notes keep their original positions.
-                const key = pin.anchor ? `${pin.anchor.x},${pin.anchor.y},${pin.anchor.placedAtZoom}` : 'new';
+                const key = pin.anchor ? stackKey(pin.anchor) : 'new';
                 let stack = pin.detached ? undefined : stacks.get(key);
                 if (!stack) {
                     stack = layer.createDiv('garden-pin-stack');
                     if (pin.detached) stack.addClass('is-detached');
                     else stacks.set(key, stack);
                     const anchor = pin.anchor ?? this.anchor(stack.offsetLeft, stack.offsetTop);
+                    if (anchor.stackWidth) stack.style.width = anchor.stackWidth + 'px';
                     stack.setCssStyles({ left: '0px', top: '0px' });
                     this.placed.set(stack, anchor);
                 }
@@ -212,6 +260,32 @@ export class PinnedNotes {
         this.enableDragging(layer, () => this.render(parent, shown));
     }
 
+    // Measure the exposed ends once per drag. Hidden and clipped edges must
+    // never attract a note, even when a column scrolls beyond the canvas.
+    private snapTargets(card: HTMLElement, pane: DOMRect): SnapTarget[] {
+        const targets: SnapTarget[] = [];
+        for (const [el, point] of this.placed) {
+            if (el === card) continue;
+            const column = el.hasClass('garden-pin-stack');
+            const rows = column ? Array.from(el.querySelectorAll<HTMLElement>('.garden-pin')).filter(row => row !== card) : [el];
+            if (!rows.length) continue;
+            const first = panelBounds(rows[0]);
+            const last = panelBounds(rows[rows.length - 1]);
+            const clip = column ? el.getBoundingClientRect() : pane;
+            if (first.left < pane.left - 1 || first.left >= pane.right) continue;
+            const canPrepend = first.top >= Math.max(clip.top, pane.top) - 1 && first.top < pane.bottom;
+            const canAppend = last.bottom <= Math.min(clip.bottom, pane.bottom) + 1 && last.bottom > pane.top;
+            if (!canPrepend && !canAppend) continue;
+            const placedAtZoom = point.placedAtZoom ?? this.zoom;
+            const pins = rows.map(row => this.cards.get(row)!);
+            targets.push({
+                pins, element: el, left: first.left, top: el.scrollTop ? clip.top : first.top, bottom: last.bottom,
+                canPrepend, canAppend, width: el.offsetWidth, scale: this.zoom / placedAtZoom, placedAtZoom,
+            });
+        }
+        return targets;
+    }
+
     /** A tap on the corner unpins. A drag moves only this panel, even if it
      * started inside a scrolling column. No camera movement or cell edits. */
     private enableDragging(layer: HTMLElement, redraw: () => void) {
@@ -222,9 +296,11 @@ export class PinnedNotes {
             if (!grip || !card || !pin || start.button !== 0 || !start.isPrimary) return;
             const stack = card.closest<HTMLElement>('.garden-pin-stack');
             const placedAtZoom = pin.anchor?.placedAtZoom ?? this.zoom;
-            const origin = card.getBoundingClientRect();
+            const origin = panelBounds(card);
+            const title = card.querySelector<HTMLElement>('.garden-pin-head')!.getBoundingClientRect();
             const pane = layer.getBoundingClientRect();
-            const x = origin.left - pane.left, y = origin.top - pane.top;
+            const targets = this.snapTargets(card, pane);
+            const width = card.offsetWidth;
             const { pointerId } = start;
             grip.setPointerCapture(pointerId);
             let moving: HTMLElement | undefined;
@@ -233,19 +309,25 @@ export class PinnedNotes {
                 const dx = e.clientX - start.clientX, dy = e.clientY - start.clientY;
                 if (!moving) {
                     if (Math.hypot(dx, dy) < 5) return;
-                    moving = card;
-                    if (stack) {
-                        // Keep the original in flow and holding the pointer
-                        // while the moving copy clears the column's clipping.
-                        moving = stack.cloneNode(false) as HTMLElement;
-                        moving.setAttribute('aria-hidden', 'true');
-                        moving.appendChild(card.cloneNode(true));
-                        moving.style.transform = `translate(${x}px, ${y}px) scale(${this.zoom / placedAtZoom})`;
-                        layer.appendChild(moving);
-                        card.addClass('is-moving');
-                    }
+                    // Keep the original in flow and holding the pointer. The
+                    // copy shows the destination width and scale before drop.
+                    moving = layer.createDiv('garden-pin-stack is-dragging');
+                    moving.setAttribute('aria-hidden', 'true');
+                    moving.inert = true;
+                    moving.appendChild(card.cloneNode(true));
+                    card.addClass('is-moving');
                 }
-                moving.style.translate = `${dx}px ${dy}px`;
+                // Always test the raw pointer position, so moving away from a
+                // snap releases it immediately without accumulating an offset.
+                const edge = nearestEdge(targets, origin.left + dx, origin.top + dy, origin.bottom + dy);
+                const scale = edge?.target.scale ?? this.zoom / placedAtZoom;
+                moving.style.width = (edge?.target.width ?? width) + 'px';
+                const left = edge ? edge.target.left : origin.left + dx;
+                const top = !edge ? origin.top + dy : edge.above
+                    ? edge.target.top - (moving.offsetHeight + TAB_GAP) * scale
+                    : edge.target.bottom + TAB_GAP * scale;
+                moving.style.transform = `translate(${left - pane.left}px, ${top - pane.top}px) scale(${scale})`;
+                return edge && { ...edge, top };
             };
             const finish = (e: PointerEvent) => {
                 if (e.pointerId !== pointerId) return;
@@ -254,18 +336,37 @@ export class PinnedNotes {
                 grip.removeEventListener('lostpointercapture', finish);
                 grip.removeEventListener('pointercancel', finish);
                 if (!moving) return;
-                if (e.type === 'pointerup') {
-                    // Keep the remaining tabs in place when pulling a card
-                    // out of the middle of a column that fits on screen.
+                const snap = e.type === 'pointerup' ? move(e) : undefined;
+                let scrollToEnd: Point | undefined;
+                if (e.type === 'pointerup' && stack && snap?.target.element !== stack) {
+                    // A free column keeps the other tabs in place. Joined
+                    // notes close the gap if pulled out of the middle.
                     const next = card.nextElementSibling;
-                    if (stack && next && stack.scrollHeight <= stack.clientHeight) {
+                    if (next && stack.scrollHeight <= stack.clientHeight && (!pin.anchor?.stackWidth || !card.previousElementSibling)) {
                         const rect = next.getBoundingClientRect();
                         const below = this.anchor(rect.left - pane.left, rect.top - pane.top, placedAtZoom);
+                        if (pin.anchor?.stackWidth) below.stackWidth = pin.anchor.stackWidth;
                         for (let sibling: Element | null = next; sibling; sibling = sibling.nextElementSibling) {
                             const other = this.cards.get(sibling as HTMLElement);
                             if (other) other.anchor = below;
                         }
                     }
+                }
+                if (snap) {
+                    const { target, above } = snap;
+                    const group = above ? [pin, ...target.pins] : [...target.pins, pin];
+                    const anchor = this.anchor(target.left - pane.left, (above ? snap.top : target.top) - pane.top, target.placedAtZoom);
+                    anchor.stackWidth = target.width;
+                    if (!above) scrollToEnd = anchor;
+                    for (const member of group) {
+                        member.anchor = anchor;
+                        if (member.frame) member.frame.width = target.width;
+                        delete member.detached;
+                    }
+                    this.pins = [...group, ...this.pins.filter(other => !group.includes(other))];
+                    this.save();
+                } else if (e.type === 'pointerup') {
+                    const x = origin.left - pane.left, y = title.top - pane.top;
                     pin.anchor = this.anchor(x + e.clientX - start.clientX, y + e.clientY - start.clientY, placedAtZoom);
                     if (stack) pin.detached = true;
                     // The newly placed panel stays on top even if the grip
@@ -275,6 +376,9 @@ export class PinnedNotes {
                 }
                 // Replacing the grip also prevents a release click from unpinning it.
                 redraw();
+                if (scrollToEnd) {
+                    for (const [el, anchor] of this.placed) if (anchor === scrollToEnd) el.scrollTop = el.scrollHeight;
+                }
             };
             grip.addEventListener('pointermove', move);
             grip.addEventListener('pointerup', finish);
@@ -290,13 +394,22 @@ export class PinnedNotes {
         card.dataset.id = item.id;
         if (pin.frame) {
             card.toggleClass('opens-above', pin.frame.above);
-            card.setCssStyles({ width: pin.frame.width + 'px', height: pin.frame.height + 'px' });
-            card.setCssProps({ '--pin-lines': String(Math.max(1, Math.floor((pin.frame.height - 6) / 18))) });
+            card.addClass('has-frame');
+            card.setCssProps({
+                '--pin-width': pin.frame.width + 'px',
+                '--pin-height': pin.frame.height + 'px',
+                '--pin-lines': String(Math.max(1, Math.floor((pin.frame.height - 6) / 18))),
+            });
         }
         const head = card.createDiv('garden-pin-head');
         const close = button(head, 'garden-pin-remove', 'Unpin ' + item.content);
-        close.title = 'Drag to move · click to unpin';
-        close.setAttribute('aria-description', 'Drag to move this note.');
+        close.title = 'Drag to move or stack · click to unpin';
+        close.setAttribute('aria-description', 'Drag above or below another note to stack them. Drag away to separate.');
+        // A fast drag inside a scrolling stack must not start a fling that
+        // consumes the next tap. The note body still scrolls normally.
+        close.addEventListener('touchmove', event => {
+            if (event.cancelable && card.hasClass('is-moving')) event.preventDefault();
+        }, { passive: false });
         setIcon(close, ICONS.close);
         zoneIcon(close, zone);
         close.onclick = () => this.actions.unpin(cell);

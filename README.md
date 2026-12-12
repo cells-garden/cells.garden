@@ -21,6 +21,8 @@ The seed holds your project's name or goal. Around it, four layers give your wor
 
 Drag cells between layers as your project moves forward. The plant changes with them. Use the layers your own way, from a small personal checklist to a shared project with many moving parts.
 
+Choose **Pin to garden** to keep a note on the canvas. Drag its left corner just above or below another note and line up their left edges to snap them together. Click a title to fold that note, or drag its corner away to separate it. Pinned notes zoom with the garden.
+
 Choose a plant shape, change its colours and make the garden your own. Click a piece of the plant to find the task behind it. Pan and zoom to explore, then return to the board when you want to write.
 
 ## Start in Obsidian

@@ -133,14 +133,24 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     color: var(--pin-ink);
 }
 
-.garden-pin-stack .garden-pin + .garden-pin { margin-top: 2px; }
-.garden-pin-stack .garden-pin.is-moving { opacity: 0; }
+.garden-pin-stack .garden-pin + .garden-pin { margin-top: var(--pin-gap); }
+.garden-pin-stack .garden-pin.opens-above { display: flex; flex-direction: column-reverse; }
+.garden-pin.is-moving { opacity: 0; }
+.garden-pin-stack.is-dragging {
+    top: 0;
+    left: 0;
+    max-height: none;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 2;
+}
 
 /* The title occupies exactly the old preview. Expand independently of it. */
 .garden-pins > .garden-pin {
     position: absolute;
     top: 0;
     left: 0;
+    width: var(--pin-width);
     max-width: 100%;
 }
 
@@ -151,8 +161,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     top: 100%;
     left: 0;
     right: 0;
-    max-height: min(42vh, 316px);
 }
+
+.garden-pin.has-frame .garden-pin-body { max-height: min(42vh, 316px); }
 
 .garden-pins > .garden-pin.opens-above > .garden-pin-body {
     top: auto;
@@ -183,8 +194,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     color: var(--pin-ink);
 }
 
-.garden-pins > .garden-pin .garden-pin-head {
-    height: 100%;
+.garden-pin.has-frame .garden-pin-head {
+    height: var(--pin-height);
     line-height: 18px;
 }
 

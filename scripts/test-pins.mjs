@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+
+// Drag real notes by their grips. All tolerances are measured on screen,
+// independently of the stored anchors and the gesture implementation.
+export async function checkPinStacks(page, shot) {
+    const items = page.locator('.kanban-scroll-container .garden-item[data-id]');
+    const tabs = [];
+    for (let i = 0; i < 3; i++) {
+        const item = items.nth(i);
+        const id = await item.getAttribute('data-id');
+        await item.click({ button: 'right' });
+        await page.getByText('Pin to garden', { exact: true }).click();
+        const tab = page.locator('.garden-pin[data-id="' + id + '"]');
+        await tab.waitFor();
+        tabs.push(tab);
+    }
+    const [middle, upper, lower] = tabs;
+    const stacks = page.locator('.garden-pin-stack:not(.is-dragging)');
+    const grip = tab => tab.locator('.garden-pin-remove');
+    const near = (a, b) => assert(Math.abs(a - b) < 1, 'Expected ' + a + ' near ' + b);
+    const joined = async (a, b, gap = 2) => {
+        const first = await a.boundingBox(), next = await b.boundingBox();
+        near(first.x, next.x);
+        near(first.y + first.height + gap, next.y);
+        near(first.width, next.width);
+    };
+    const drag = async (tab, x, y, preview) => {
+        const start = await tab.boundingBox(), g = await grip(tab).boundingBox();
+        const sx = g.x + g.width / 2, sy = g.y + g.height / 2;
+        await page.mouse.move(sx, sy);
+        await page.mouse.down();
+        await page.mouse.move(sx + x - start.x, sy + y - start.y, { steps: 6 });
+        if (preview) await preview(page.locator('.garden-pin-stack.is-dragging'));
+        await page.mouse.up();
+    };
+    await lower.locator('.garden-pin-title').click();
+    await upper.locator('.garden-pin-title').click();
+    await drag(lower, 360, 48);
+    await drag(upper, 360, 180);
+    assert.equal(await stacks.count(), 3);
+    const base = await middle.boundingBox();
+    const end = base.y + base.height;
+    await drag(lower, base.x + 15, end + 2);
+    assert.equal(await stacks.count(), 3, 'a vertical match alone must not snap');
+    await drag(lower, base.x, end + 17);
+    assert.equal(await stacks.count(), 3, 'aligned tabs with a gap stay independent');
+    await drag(lower, base.x + 3, end + 4, async preview => {
+        near((await preview.boundingBox()).x, base.x);
+        near((await preview.boundingBox()).y, end + 2);
+    });
+    assert.equal(await stacks.count(), 2);
+    await joined(middle, lower);
+    const height = (await upper.boundingBox()).height;
+    await drag(upper, base.x + 4, base.y - height - 4);
+    assert.equal(await stacks.count(), 1);
+    near((await middle.boundingBox()).y, base.y);
+    await joined(upper, middle);
+    await joined(middle, lower);
+    await middle.locator('.garden-pin-title').click();
+    assert((await lower.boundingBox()).y < end, 'folding closes the gap');
+    await joined(middle, lower);
+    await middle.locator('.garden-pin-title').click();
+    await joined(middle, lower);
+    await shot(page, '04e-stacked-tabs.png');
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await middle.waitFor();
+    assert.equal(await stacks.count(), 1);
+    assert.equal(await upper.locator('.garden-pin-title').getAttribute('aria-expanded'), 'false');
+    await joined(upper, middle);
+    await joined(middle, lower);
+    await drag(middle, 346, 138);
+    assert.equal(await stacks.count(), 2, 'one tab can be pulled out');
+    await joined(upper, lower);
+
+    const column = await upper.boundingBox();
+    await page.locator('.garden-canvas-viewport').evaluate((viewport, { x, y }) => {
+        viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -36, clientX: x, clientY: y, cancelable: true }));
+    }, column);
+    const scale = (await upper.boundingBox()).width / column.width;
+    assert(scale > 1, 'the stack zooms with the canvas');
+    await joined(upper, lower, 2 * scale);
+
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', {
+        type, touchPoints: type === 'touchStart' || type === 'touchMove' ? [{ x, y }] : [],
+    });
+    const g = await grip(middle).boundingBox(), before = await middle.boundingBox();
+    const last = await lower.boundingBox();
+    const align = async () => {
+        await touch('touchStart', g.x + 10, g.y + 10);
+        await touch('touchMove', g.x + 10 + last.x - before.x + 2, g.y + 10 + last.y + last.height - before.y + 4);
+    };
+    await align();
+    await touch('touchCancel');
+    assert.deepEqual(await middle.boundingBox(), before, 'a cancelled snap leaves the note alone');
+    await align();
+    await touch('touchEnd');
+    assert.equal(await stacks.count(), 1, 'touch can snap the detached tab to the bottom');
+    await joined(lower, middle, 2 * scale);
+    await grip(upper).tap();
+    await upper.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.garden-pin').count(), 2, 'tapping the grip still unpins only one tab');
+    await joined(lower, middle, 2 * scale);
+    await cdp.detach();
+
+    // Two older floating previews, pinned at different zoom levels. One
+    // opens above its title. Snapping uses the outside edges of both notes.
+    await page.evaluate(() => {
+        const key = 'cells.garden/v1/pins';
+        const world = document.querySelector('.garden-world');
+        const rect = world.getBoundingClientRect();
+        const zoom = rect.width / world.offsetWidth;
+        const ground = document.querySelector('.garden-ground-layer').getBoundingClientRect().top;
+        const pins = JSON.parse(localStorage.getItem(key));
+        pins.forEach((pin, i) => {
+            pin.anchor = { x: ((i ? 430 : 50) - rect.left) / zoom, y: ((i ? 262 : 84) - ground) / zoom };
+            if (i) pin.anchor.placedAtZoom = zoom * 1.2;
+            pin.frame = { width: i ? 220 : 206, height: 50, above: !!i };
+            pin.collapsed = false;
+        });
+        localStorage.setItem(key, JSON.stringify(pins));
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('.garden-pins > .garden-pin.opens-above').waitFor();
+    const first = await lower.boundingBox(), lastTitle = await middle.boundingBox();
+    const body = await lower.locator('.garden-pin-body').boundingBox();
+    const above = await middle.locator('.garden-pin-body').boundingBox();
+    near(above.y + above.height, lastTitle.y);
+    await drag(middle, first.x + 3, body.y + body.height + lastTitle.y - above.y + 3);
+    assert.equal(await stacks.count(), 1);
+    await joined(lower, middle);
+    near((await lower.boundingBox()).y, first.y);
+    assert.equal(await stacks.locator('.garden-pin-body:visible').count(), 2);
+    await shot(page, '04f-joined-previews.png');
+    await drag(middle, 430, 180);
+    assert.equal(await page.locator('.garden-pins > .garden-pin.opens-above').count(), 1);
+    const loose = await middle.boundingBox(), looseBody = await middle.locator('.garden-pin-body').boundingBox();
+    near(looseBody.y, 180);
+    near(looseBody.y + looseBody.height, loose.y);
+}

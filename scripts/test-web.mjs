@@ -23,6 +23,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { collectChangelog } from './changelog.mjs';
+import { checkPinStacks } from './test-pins.mjs';
 import { checkAndRecycleTutorial, TUTORIAL_CELL_COUNT } from './test-tutorial.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -3261,6 +3262,12 @@ try {
     await legacyTutorialScenario(browser, errors);
     await routeScenario(browser, errors);
     await scenario(browser, errors);
+    const pins = await browser.newContext({ viewport: { width: 960, height: 980 }, hasTouch: true });
+    const pinPage = await pins.newPage();
+    watchErrors(pinPage, 'pinned tabs', errors);
+    await pinPage.goto(BASE, { waitUntil: 'networkidle' });
+    await checkPinStacks(pinPage, shot);
+    await pins.close();
     await changelogScenario(unmarkedContext, errors);
     await snowScenario(browser, errors);
     if (supabaseUrl()) {

@@ -195,12 +195,13 @@ export function profilePage(host: HTMLElement, id: string) {
 }
 
 /** Links for builds without the account menu. */
-export function localNavigation(host: HTMLElement, openAppearance: () => void) {
+export function localNavigation(host: HTMLElement, openAppearance: () => void, openChanges?: () => void) {
     const nav = host.createEl('nav', { cls: 'local-navigation', attr: { 'aria-label': 'Garden navigation' } });
     if (EXTRAS) nav.addClass('has-garden-menu');
     link(nav, 'Tutorial', '/tutorial');
     link(nav, 'Examples', '/examples');
     if (!EXTRAS) nav.createEl('button', { type: 'button', text: 'Appearance' }).onclick = openAppearance;
+    if (!EXTRAS && openChanges) nav.createEl('button', { type: 'button', text: "What's new" }).onclick = openChanges;
     link(nav, 'About', '/about/');
     if (location.pathname === '/') history.replaceState(null, '', gardenPath('local') + location.search + location.hash);
 }

@@ -1,5 +1,5 @@
 import changelog from 'virtual:changelog';
-import { CHANGELOG_SEEN_KEY, changelogDate, entriesNotShown, entriesToShow, type ChangelogEntry } from '../core/changelog';
+import { CHANGELOG_SEEN_KEY, CHANGELOG_SHOWN, changelogDate, entriesNotShown, entriesToShow, type ChangelogEntry } from '../core/changelog';
 import { Modal } from '../core/ui';
 
 function read(key: string): string | null {
@@ -33,26 +33,24 @@ class ChangelogModal extends Modal {
             attr: { href: changelog.url, target: '_blank', rel: 'noopener noreferrer' },
         });
         all.addClass('garden-changelog-all');
-        const ok = footer.createEl('button', { text: 'Nice', cls: 'mod-cta' });
+        const ok = footer.createEl('button', { text: 'Done', cls: 'mod-cta' });
         ok.addEventListener('click', () => this.close());
     }
 }
 
-/**
- * Shows what changed since the last visit, once per new deploy. `returning`
- * is whether this browser held a garden before the app booted.
- */
-export function showChangelog(returning: boolean) {
-    const { entries } = changelog;
-    if (!entries.length) return;
-    const seen = read(CHANGELOG_SEEN_KEY);
-    const fresh = entriesToShow(entries, seen, returning);
-    // Something else is already asking for attention: try again next visit.
-    if (fresh.length && document.querySelector('.modal-container')) return;
-    // Remember the newest either way, so a first visit starts counting from now.
-    write(CHANGELOG_SEEN_KEY, entries[0].sha);
-    if (fresh.length) new ChangelogModal(fresh, entriesNotShown(entries, seen, fresh.length)).open();
+export function rememberCurrentVersion() {
+    if (changelog.entries.length) write(CHANGELOG_SEEN_KEY, changelog.entries[0].sha);
 }
+
+export const showChangelog = changelog.entries.length ? () => {
+    if (document.querySelector('.modal-container')) return;
+    const { entries } = changelog;
+    const seen = read(CHANGELOG_SEEN_KEY);
+    const fresh = entriesToShow(entries, seen, true);
+    const shown = fresh.length ? fresh : entries.slice(0, CHANGELOG_SHOWN);
+    rememberCurrentVersion();
+    new ChangelogModal(shown, entriesNotShown(entries, seen, shown.length)).open();
+} : undefined;
 
 /** Whether this browser held a garden before this visit; read before the app boots. */
 export function hadGardenBefore(): boolean {

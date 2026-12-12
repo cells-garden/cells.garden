@@ -54,7 +54,15 @@ try {
         };
         const answer = (reply, actions = []) => route => route.fulfill({ json: { reply, actions } });
         assert.doesNotMatch(await dialog.innerText(), /private draft/);
+        const tools = dialog.getByRole('button', { name: 'Pip options' });
+        await tools.click();
+        assert.equal(await include.isVisible(), true);
+        assert.equal(await dialog.getByRole('button', { name: 'Clear chat' }).isVisible(), false);
+        await page.keyboard.press('Escape');
+        assert.equal(await include.isVisible(), false);
+        assert.equal(await dialog.isVisible(), true);
         await field.fill('Separate message.');
+        assert.equal(await tools.isVisible(), false);
         await page.keyboard.press('Shift+Enter');
         assert.equal(await field.inputValue(), 'Separate message.\n');
         await page.keyboard.press('Backspace');
@@ -316,9 +324,12 @@ try {
         const doc = { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Map the north trail') };
         const photo = { name: 'path.png', mimeType: 'image/png', buffer: await field.screenshot() };
         const beforeFiles = requests.length;
+        await tools.click();
         const chooser = page.waitForEvent('filechooser');
         await click('Attach files');
         await (await chooser).setFiles([doc, photo]);
+        await dialog.getByRole('button', { name: 'Send', exact: true }).waitFor();
+        assert.equal(await include.isVisible(), false);
         await click('Remove path.png');
         await file.setInputFiles({ ...doc, name: 'unwanted.exe' });
         await dialog.getByText(/Choose a PDF/).waitFor();

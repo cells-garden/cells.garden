@@ -12,11 +12,11 @@ import './tour.css';
 export const tourPending = 'cells.garden/tour-pending';
 
 const parts = [
-    ['seed', 'Seed', 'The seed gives your project a name.'],
-    ['roots', 'Roots', 'Roots hold the reasons you started.'],
-    ['minerals', 'Minerals', 'Minerals are ideas and tasks waiting in the soil.'],
-    ['stem', 'Stem', 'Each task you finish adds a new section to the stem.'],
-    ['flowers', 'Flowers', 'Flowers mark the results you want to remember.'],
+    ['seed', 'Seed', 'Your project’s name.'],
+    ['roots', 'Roots', 'Why you started.'],
+    ['minerals', 'Minerals', 'Ideas and tasks for later.'],
+    ['stem', 'Stem', 'Each finished task adds a section.'],
+    ['flowers', 'Flowers', 'Results you want to keep.'],
 ] as const;
 
 export function openTour(app: GardenApp, client: SupabaseClient | null, firstVisit = false) {
@@ -92,7 +92,6 @@ function plantGuide(app: GardenApp, dialog: HTMLDialogElement, stage: HTMLElemen
         return layer;
     });
     const copy = content.createDiv({ cls: 'tour-copy', attr: { 'aria-live': 'polite', 'aria-atomic': 'true' } });
-    const counter = copy.createSpan('tour-counter');
     const title = copy.createEl('h1', { attr: { tabindex: '-1' } });
     const body = copy.createEl('p');
     const sample = copy.createDiv('tour-sample');
@@ -120,13 +119,14 @@ function plantGuide(app: GardenApp, dialog: HTMLDialogElement, stage: HTMLElemen
         skip.hidden = index === parts.length - 1;
         sample.empty();
         sample.hidden = index < 0 || !signedIn;
-        counter.setText(index < 0 ? '' : (index + 1) + ' of ' + parts.length);
         if (index < 0) {
+            title.removeAttribute('aria-label');
             title.setText('How plants grow');
-            body.setText('Every project is a plant. See how a picture book grows from a seed to a flower.');
+            body.setText('Each plant is a project. This one is a picture book.');
         } else {
             const [part, heading, description] = parts[index];
             title.setText(heading);
+            title.setAttribute('aria-label', heading + ', ' + (index + 1) + ' of ' + parts.length);
             body.setText(description);
             if (signedIn) {
                 if (part !== 'seed') zoneIcon(sample, part);

@@ -133,6 +133,7 @@ export interface BootOptions extends AuthOptions {
     openAppearance?: () => void;
     appearanceAction?: (value: string) => { label: string; apply: () => string } | undefined;
     openTour?: (app: GardenApp) => void;
+    openChanges?: () => void;
     /** A desktop host can close its view independently of the rest of the window. */
     embedded?: {
         signal: AbortSignal;
@@ -168,6 +169,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         ['Garden tour', () => tour(app)], [practice.label, practice.onClick],
     ] : [];
     if (routes) guides.push(['Example gardens', () => location.assign('/examples')]);
+    if (options.openChanges) guides.push(["What's new", options.openChanges]);
     const help = helpItem(openAbout, guides);
 
     try {
@@ -566,7 +568,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             sub: itemCount ? itemCount + ' placed' : undefined,
             onClick: () => new ItemsModal(app).open(),
         }] : [];
-        const about: MenuItem = { label: 'About', onClick: openAbout };
         // The practice garden, display settings and About are available before
         // sign-in. auth.ts puts Sign in first.
         // Tags stay while the garden has them, so hidden plants can come back.
@@ -581,7 +582,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 ...itemsMenu,
                 ...appearance,
                 settingsItem(null),
-                tour ? help : about,
+                help,
                 ...tagsMenu(app),
             ];
         }

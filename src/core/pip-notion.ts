@@ -27,9 +27,8 @@ export function notionPanel(host: HTMLElement, connection: NotionConnection, onC
     function show(result: Result) {
         body.empty();
         if (!result.connected) {
-            body.createEl('p', { text: 'Pip reads the database you choose and edits rows when you ask.' });
+            body.createEl('p', { text: 'Choose one database for all your gardens. Pip can read it and edit rows on request.' });
             createButton('Connect Notion', () => ({ action: 'authorize', path: location.pathname })).addClass('is-primary');
-            body.createEl('small', { text: 'Sign in to your workspace, then pick one database. This works across your gardens and devices.' });
             return;
         }
         if (result.sources?.length) {
@@ -40,7 +39,6 @@ export function notionPanel(host: HTMLElement, connection: NotionConnection, onC
         }
         if (result.name) {
             body.createEl('strong', { text: result.name });
-            body.createEl('p', { text: 'Ask what’s due in Notion or name a row and say what to change.' });
             const change = body.createEl('button', { type: 'button', text: 'Change database' });
             change.onclick = () => {
                 show({ connected: true });
@@ -49,8 +47,7 @@ export function notionPanel(host: HTMLElement, connection: NotionConnection, onC
             createButton('Disconnect', () => ({ action: 'disconnect' }));
             return;
         }
-        body.createEl('p', { text: 'Paste a database link or a page containing databases.' });
-        const link = body.createEl('input', { type: 'url', attr: { 'aria-label': 'Notion link', placeholder: 'Paste a Notion link', autocomplete: 'off', maxlength: '2048' } });
+        const link = body.createEl('input', { type: 'url', attr: { 'aria-label': 'Notion link', placeholder: 'Database or page link', enterkeyhint: 'search', autocomplete: 'off', maxlength: '2048' } });
         const find = createButton('Find databases', () => ({ action: 'lookup', link: link.value.trim() }));
         find.addClass('is-primary');
         link.oninput = () => { find.disabled = !link.value.trim(); };

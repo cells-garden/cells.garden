@@ -97,6 +97,7 @@ export function openPip(app: GardenApp, project?: ProjectData, voice = false, an
         if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return;
         event.preventDefault();
         event.stopPropagation();
+        if (chat.closeOptions()) return;
         if (app.pipActivity.state.queued.length || !chat.stopPending()) {
             dismiss();
             if (bird instanceof HTMLElement && bird.isConnected) bird.focus({ preventScroll: true });

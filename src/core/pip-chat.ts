@@ -5,6 +5,7 @@ import type { LayerName, ProjectData } from './model';
 import { directAction, pipContext, pipPlan, unavailableReason, type PipAction } from './pip-actions';
 import { PLANT_TYPES } from './assets';
 import { localDay } from './dates';
+import { ICONS, setIcon } from './icons';
 import { boardLink, boardRequest, surpriseIdeas, uniqueTitles, validIdeas, type ProjectIdea } from './pip-board';
 import { calendarReply, localRequest } from './pip-commands';
 import { controlOption, controlRequest, findPlant, type PipOption } from './pip-controls';
@@ -52,20 +53,17 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     for (const p of projects) picker.createEl('option', { text: p.name || p.seed, attr: { value: p.id } });
     picker.hidden = projects.length < 2;
     picker.value = project?.id ?? '';
-    const label = options.createEl('label');
+    const label = options.createEl('label', { attr: { title: 'Share this project with Pip for edits' } });
     const include = label.createEl('input', { type: 'checkbox' });
     label.createSpan({ text: 'Include project' });
     label.hidden = !ask || !project;
-    const scope = options.createEl('small');
-    scope.hidden = label.hidden;
-    scope.setText('Pip searches your gardens. Include this project for edits.');
     const examples = options.createEl('button', { type: 'button', text: 'Examples' });
     const notion = ask?.notion ? options.createEl('button', { type: 'button', text: 'Notion' }) : undefined;
     const webSearch = ask ? options.createEl('button', { type: 'button', text: 'Search the web' }) : undefined;
     const clear = options.createEl('button', { type: 'button', text: 'Clear chat' });
     const files: File[] = [];
     const tray = host.createDiv('pip-files');
-    const composer = host.createDiv('pip-chat-input');
+    const composer = host.createEl('form', { cls: 'pip-chat-input' });
     const attach = composer.createEl('button', {
         type: 'button', text: '+', attr: { 'aria-label': 'Attach files', title: 'Up to 12 files · 40 megabytes total' },
     });
@@ -79,7 +77,11 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             autocomplete: 'off', enterkeyhint: 'send', title: 'Enter to send · / for options',
         },
     });
-    const button = composer.createEl('button', { type: 'button' });
+    const more = composer.createEl('button', {
+        cls: 'pip-more', type: 'button', attr: { 'aria-label': 'Pip options', title: 'Pip options', 'aria-keyshortcuts': '/' },
+    });
+    setIcon(more, ICONS.dots);
+    const button = composer.createEl('button', { type: 'submit' });
     const messages: PipTurn[] = [];
     let pending: AbortController | undefined;
     let flight: AbortController | undefined;
@@ -105,7 +107,8 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
     function update() {
         if (!current()) return;
         const busy = !!pending || applying;
-        log.hidden = !options.hidden;
+        log.hidden = choices.hidden = status.hidden = !options.hidden;
+        clear.hidden = !messages.length && !log.textContent && !status.textContent && !choices.childElementCount && !queue.length;
         host.setAttribute('aria-busy', String(busy));
         field.readOnly = busy;
         include.disabled = clear.disabled = picker.disabled = attach.disabled = busy;
@@ -117,15 +120,20 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         if (field.value) field.setCssStyles({ height: field.scrollHeight + 2 + 'px' });
         field.placeholder = include.checked ? 'With ' + (project?.name || project?.seed) : 'Ask Pip';
         const stopping = !!pending || !!flight;
+        const draft = field.value.trim();
+        more.hidden = busy || stopping || files.length > 0 || (draft !== '' && draft !== '/');
+        more.setAttribute('aria-expanded', String(!options.hidden));
+        button.hidden = !more.hidden;
         button.setText(stopping ? '■' : '↑');
         button.setAttribute('aria-label', stopping ? 'Stop' : 'Send');
         button.setAttribute('aria-keyshortcuts', stopping ? 'Escape' : 'Enter');
-        button.disabled = !stopping && (applying || (!field.value.trim() && !files.length) || field.value.trim() === '/');
+        button.disabled = !stopping && (applying || (!draft && !files.length) || draft === '/');
         const review = Array.from(choices.querySelectorAll<HTMLElement>('[data-pip-task]:not(:disabled)'), item => item.dataset.pipTask!);
         const hasDraft = !processing && !busy && !review.length && queue.length && (field.value.trim() || files.length || composer.hidden);
         activity.update({
             message: workingMessage,
-            status: status.textContent || (hasDraft ? 'Open Pip to finish the current draft before the queue continues.' : ''),
+            status: status.textContent || (hasDraft ? 'Finish your draft to continue.' : ''),
+            hasReply: !!log.textContent || !!choices.childElementCount,
             queued: queue.map(item => item.text),
             planned: [...planned, ...remaining, ...review],
         });
@@ -146,7 +154,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         if (target && project?.id !== target.id) select(target);
         else if (!target && project) {
             project = identity = undefined;
-            scope.hidden = label.hidden = true;
+            label.hidden = true;
             picker.value = '';
             reset();
         }
@@ -197,6 +205,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
 
     function addFiles(selected: FileList) {
         if (!ask || !current() || applying || pending || !selected.length) return;
+        closeOptions();
         const problem = checkFiles([...files, ...selected]);
         if (problem) return status.setText(problem);
         files.push(...selected);
@@ -322,7 +331,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         project = p;
         identity = scopeOf(p, false);
         picker.value = p.id;
-        scope.hidden = label.hidden = !ask;
+        label.hidden = !ask;
         reset();
     }
 
@@ -335,7 +344,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         if (selected) select(selected);
         else {
             project = identity = undefined;
-            scope.hidden = label.hidden = true;
+            label.hidden = true;
             reset();
         }
     }
@@ -451,7 +460,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
 
     function prompts(values: string[]) {
         for (const value of values) {
-            const button = choices.createEl('button', { type: 'button', text: value });
+            const button = choices.createEl('button', { type: 'button', cls: 'pip-prompt', text: value });
             button.onclick = () => {
                 if (!current() || pending || applying || !button.isConnected) return;
                 field.value = value;
@@ -769,7 +778,7 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
             const rows = app.visibleProjects.map(p => board.kind === 'summary'
                 ? localRequest('status', pipContext(p))?.reply : p.seed || p.name);
             showReply(board.kind === 'help'
-                ? 'I can plant projects, plan and assign tasks, change settings and search the web. Try “Split the tasks” or /web to search.' + (notion ? ' Type /notion to connect a database.' : '')
+                ? 'Try “Split the tasks” or /web followed by a search.' + (notion ? ' Connect a database with /notion.' : '')
                 : rows.join('\n') || 'No projects.');
             if (board.kind === 'help') prompts(['Show examples', 'Make a plant']);
             field.value = '';
@@ -939,11 +948,31 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         update();
         focus();
     };
+    function closeOptions() {
+        if (options.hidden) return false;
+        if (field.value.trim() === '/') field.value = '';
+        options.hidden = true;
+        update();
+        focus();
+        return true;
+    }
+    more.onclick = event => {
+        if (closeOptions()) return;
+        options.hidden = false;
+        results.scrollTop = 0;
+        update();
+        if (!event.detail) {
+            const first = !picker.hidden ? picker : !label.hidden ? include : examples;
+            first.focus();
+        }
+    };
     field.oninput = () => {
-        choices.empty();
-        status.empty();
-        if (signIn) signIn.hidden = true;
         options.hidden = field.value !== '/';
+        if (options.hidden && field.value) {
+            choices.empty();
+            status.empty();
+            if (signIn) signIn.hidden = true;
+        }
         update();
     };
     host.onkeydown = event => {
@@ -951,16 +980,17 @@ export function pipChat(host: HTMLElement, app: GardenApp, initial: ProjectData 
         if (event.defaultPrevented || isComposing(event) || event.key !== 'Enter' || event.shiftKey
             || event.altKey || event.ctrlKey || event.metaKey || event.target !== field) return;
         event.preventDefault();
-        if (!event.repeat) void send();
+        if (!event.repeat && !pending && !flight && !processing && !button.disabled && !button.hidden) composer.requestSubmit();
     };
-    button.onclick = () => {
+    composer.onsubmit = event => {
+        event.preventDefault();
         if (pending || flight || processing) { cancelWork(); return; }
         focus();
         void send();
     };
     update();
     return {
-        focus, status, stopPending: cancelWork, openNotion, pickingFiles: () => picking,
+        focus, status, stopPending: cancelWork, openNotion, closeOptions, pickingFiles: () => picking,
         transcript(text: string) {
             if (!current()) return;
             field.value = text.trim();

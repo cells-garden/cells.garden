@@ -27,7 +27,7 @@ const boardGestures = EXTRAS && WEB_PUSH;
 const editing = 'input, textarea, select, [contenteditable="true"], .is-editing, .is-draft';
 const dragging = '.sortable-ghost, .sortable-column-ghost, .sortable-fallback';
 
-function mouse(type: string, touch: Touch, target: EventTarget, extra: MouseEventInit = {}) {
+function mouse(type: string, touch: Touch, target: EventTarget, extra: MouseEventInit = {}, cancelled = false) {
     const init: MouseEventInit = {
         bubbles: true,
         cancelable: true,
@@ -38,7 +38,9 @@ function mouse(type: string, touch: Touch, target: EventTarget, extra: MouseEven
         button: type === 'contextmenu' ? 2 : 0,
         ...extra,
     };
-    target.dispatchEvent(new MouseEvent(type, init));
+    const event = new MouseEvent(type, init);
+    if (cancelled) event.preventDefault();
+    target.dispatchEvent(event);
 }
 
 // Only direct, saved cells in the same list can form a range. Keep the actual
@@ -86,8 +88,8 @@ export function installTouchAdapter(host: HTMLElement): void {
     let pair: ReturnType<typeof boardPair>;
     let resizing = false;
     let resizeTouch: Touch | null = null;
-    const finishResize = () => {
-        if (resizing && resizeTouch) mouse('mouseup', resizeTouch, window);
+    const finishResize = (cancelled = false) => {
+        if (resizing && resizeTouch) mouse('mouseup', resizeTouch, window, {}, cancelled);
         resizing = false;
         resizeTouch = null;
     };
@@ -98,7 +100,7 @@ export function installTouchAdapter(host: HTMLElement): void {
                 if (pair) pair.cancel();
                 else pair = boardPair(host, e, start?.t);
             }
-            finishResize();
+            finishResize(true);
             start = null;
             return;
         }
@@ -177,7 +179,7 @@ export function installTouchAdapter(host: HTMLElement): void {
     const onCancel = () => {
         pair = undefined;
         start = null;
-        finishResize();
+        finishResize(true);
     };
 
     host.addEventListener('touchstart', onStart, { passive: false });

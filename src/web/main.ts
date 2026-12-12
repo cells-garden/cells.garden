@@ -11,7 +11,7 @@ import { local } from '../core/local';
 import { isIos } from '../core/notify-core';
 import { parseRoute } from '../core/routes';
 import { examplesPage, localNavigation, missingPage, profilePage, tutorialPage } from './pages';
-import { hadGardenBefore, showChangelog } from './changelog';
+import { hadGardenBefore, rememberCurrentVersion, showChangelog } from './changelog';
 import { appearanceAction, openAppearance, startAppearance } from './appearance';
 import { EXTRAS } from '../core/extras';
 import { openTour, tourPending } from './tour';
@@ -127,16 +127,12 @@ if (route) {
             routes: true, openAppearance, appearanceAction,
             onClient: value => { client = value; },
             openTour: EXTRAS ? app => openTour(app, client) : undefined,
+            openChanges: showChangelog,
         }).then((app) => {
             window.garden = app;
-            if (!app.accounts) localNavigation(host, openAppearance);
-            if (tour && app.view) {
-                openTour(app, client, !returning || pending);
-                // Remember this first build even if the gardener skips and reloads immediately.
-                if (!returning) showChangelog(false);
-            } else {
-                window.setTimeout(() => showChangelog(returning), 900);
-            }
+            if (!app.accounts) localNavigation(host, openAppearance, showChangelog);
+            if (!returning) rememberCurrentVersion();
+            if (tour && app.view) openTour(app, client, !returning || pending);
         });
     }
 

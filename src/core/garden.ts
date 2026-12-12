@@ -3321,23 +3321,38 @@ export class GardenView extends View {
             const win = doc.defaultView || window;
             const previousCursor = doc.body.style.cursor;
             const previousSelection = doc.body.style.userSelect;
+            const originalRatio = this._splitRatio;
             resizer.addClass('is-dragging');
             doc.body.setCssStyles({ cursor: 'row-resize', userSelect: 'none' });
 
+            const resize = (ratio: number) => {
+                this._splitRatio = ratio;
+                canvasParent.setCssProps({ '--garden-canvas-flex': `0 0 ${ratio * 100}%` });
+            };
             const onMouseMove = (ev: MouseEvent) => {
                 const rect = splitContainer.getBoundingClientRect();
                 if (!splitContainer.isConnected || rect.height <= 0) return;
                 const y = splitHeight(rect.height, resizer.getBoundingClientRect().height, ev.clientY - rect.top);
-                this._splitRatio = y / rect.height;
-                canvasParent.setCssProps({ '--garden-canvas-flex': `0 0 ${this._splitRatio * 100}%` });
+                resize(y / rect.height);
             };
-            const finish = () => {
+            const finish = (ev?: Event) => {
                 resizer.removeClass('is-dragging');
                 doc.body.setCssStyles({ cursor: previousCursor, userSelect: previousSelection });
                 win.removeEventListener('mousemove', onMouseMove);
                 win.removeEventListener('mouseup', finish);
                 win.removeEventListener('blur', finish);
                 this._resizeCleanup = null;
+                if (!canvasGestures || !splitContainer.isConnected) return;
+                if (!(ev instanceof MouseEvent) || ev.defaultPrevented || ev.button !== 0) {
+                    resize(originalRatio);
+                    return;
+                }
+                if (ev.clientY - e.clientY < 48 || ev.clientY < splitContainer.getBoundingClientRect().bottom - 56) return;
+                const toggle = doc.querySelector<HTMLButtonElement>('.garden-board-toggle');
+                if (toggle && !this.boardHidden()) {
+                    resize(originalRatio);
+                    toggle.click();
+                }
             };
             this._resizeCleanup = finish;
             win.addEventListener('mousemove', onMouseMove);

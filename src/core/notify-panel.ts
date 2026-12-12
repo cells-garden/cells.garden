@@ -19,11 +19,17 @@ function swipeToDismiss(item: HTMLElement, dismiss: () => void) {
     item.addEventListener('pointerdown', e => {
         dragged = false;
         if (e.pointerType === 'touch' && e.isPrimary) start = e;
+        else {
+            start = null;
+            item.setCssStyles({ transform: '' });
+        }
     });
     item.addEventListener('pointermove', e => {
         if (e.pointerId !== start?.pointerId) return;
         const dx = e.clientX - start.clientX;
-        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - start.clientY)) dragged = true;
+        const dy = Math.abs(e.clientY - start.clientY);
+        if (!dragged && dy > 8 && dy >= Math.abs(dx)) { start = null; return; }
+        if (Math.abs(dx) > 8 && Math.abs(dx) > dy) dragged = true;
         if (dragged) item.setCssStyles({ transform: `translateX(${Math.min(0, dx)}px)` });
     });
     const finish = (e: PointerEvent) => {
@@ -62,7 +68,7 @@ export class NotificationBell {
         this.el.addEventListener('click', e => {
             e.stopPropagation();
             if (this.close) this.close();
-            else if (this.center || this.pip) this.open(this.center);
+            else if (this.center || this.pip) this.open(this.center, e.detail > 0);
         });
         this.show(null);
     }
@@ -81,7 +87,7 @@ export class NotificationBell {
         this.el.setAttribute('aria-label', label);
     }
 
-    private open(center: NotificationCenter | null) {
+    private open(center: NotificationCenter | null, fromPointer: boolean) {
         const doc = this.el.ownerDocument;
         const win = doc.defaultView ?? window;
         const host = this.el.closest('.cells-garden-host') ?? doc.body;
@@ -89,6 +95,7 @@ export class NotificationBell {
             cls: 'garden-notifications-panel', attr: { role: 'dialog', 'aria-label': 'Notifications', tabindex: '-1' },
         });
         panel.toggleClass('is-pan', !!this.el.closest('.garden-pan-layer'));
+        panel.toggleClass('from-pointer', fromPointer);
         this.el.setAttribute('aria-expanded', 'true');
         let unwatch: (() => void) | undefined;
         const close = this.close = () => {
@@ -157,7 +164,8 @@ export class NotificationBell {
             read.hidden = !center.unread;
             clear.hidden = !center.canDismiss || !center.list.length;
             list.empty();
-            message.setText(center.list.length ? '' : 'Nothing yet. When someone assigns you a cell, it shows up here.');
+            message.empty();
+            body.hidden = !center.list.length;
             for (const n of center.list) {
                 const item = list.createDiv({ cls: 'garden-notification-item', attr: { role: 'listitem', 'data-id': n.id } });
                 const row = item.createEl('button', { cls: 'garden-notification', type: 'button' });
@@ -212,27 +220,34 @@ export class NotificationBell {
 
 function pipActivityPanel(host: HTMLElement, { activity, open }: PipPanel, close: () => void) {
     const section = host.createEl('section', { cls: 'garden-pip-work', attr: { 'aria-label': 'Pip activity' } });
-    const head = section.createDiv('garden-notifications-head');
+    const head = section.createDiv('garden-notifications-head garden-pip-head');
     const count = head.createEl('h2', { attr: { 'aria-live': 'polite' } });
     const chat = head.createEl('button', { type: 'button', text: 'Open Pip' });
     chat.onclick = () => { close(); open(); };
     const stop = head.createEl('button', { type: 'button', text: 'Stop', attr: { 'aria-label': 'Stop and clear queue' } });
     stop.onclick = () => activity.stop?.();
     const details = section.createDiv('garden-pip-details');
-    const waiting = details.createDiv();
     const current = details.createDiv({ cls: 'garden-pip-current', attr: { role: 'status' } });
     const planned = details.createDiv();
+    const waiting = details.createDiv();
     const form = section.createEl('form', { cls: 'garden-pip-queue' });
-    const field = form.createEl('textarea', { attr: { 'aria-label': 'Queued message', placeholder: 'Message Pip…', rows: '1', maxlength: '1600' } });
-    form.createEl('button', { type: 'submit', text: 'Queue' });
+    const field = form.createEl('textarea', {
+        attr: { 'aria-label': 'Queued message', placeholder: 'Message Pip', rows: '1', maxlength: '1600', enterkeyhint: 'send' },
+    });
+    const send = form.createEl('button', { type: 'submit', text: '↑', attr: { 'aria-label': 'Queue', title: 'Queue message' } });
+    send.disabled = true;
     const feedback = section.createEl('p', { attr: { role: 'status' } });
+    field.oninput = () => {
+        send.disabled = !field.value.trim();
+        feedback.empty();
+    };
     form.onsubmit = event => {
         event.preventDefault();
         const message = field.value.trim();
         if (!message) return;
         if (!activity.enqueue) open();
-        if (activity.enqueue?.(message)) { field.value = ''; feedback.empty(); }
-        else feedback.setText('Could not queue this message. Keep it here and try after the queue advances.');
+        if (activity.enqueue?.(message)) { field.value = ''; send.disabled = true; feedback.empty(); }
+        else feedback.setText('Couldn’t queue this message. Try again.');
     };
     field.onkeydown = event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !event.repeat) {
@@ -241,12 +256,13 @@ function pipActivityPanel(host: HTMLElement, { activity, open }: PipPanel, close
         }
     };
     const render = () => {
-        const { message, status, queued, planned: tasks } = activity.state;
-        count.setText(`Queued messages (${queued.length})`);
+        const { message, status, queued, planned: tasks, hasReply } = activity.state;
+        head.hidden = !message && !status && !queued.length && !tasks.length && !hasReply;
+        count.hidden = !queued.length;
+        count.setText(queued.length ? queued.length + ' queued' : '');
         current.empty();
-        if (message || tasks.length) current.createEl('strong', { text: message ? 'Working on' : 'Waiting for your review' });
         if (message) current.createEl('p', { text: message });
-        if (status) current.createEl('p', { text: status });
+        if (status && status !== message && !tasks.includes(status)) current.createEl('p', { text: status });
         stop.hidden = !activity.stop || (!message && !queued.length);
         waiting.empty();
         queued.forEach((text, index) => {
@@ -255,12 +271,19 @@ function pipActivityPanel(host: HTMLElement, { activity, open }: PipPanel, close
             const remove = row.createEl('button', { cls: 'garden-pip-remove', type: 'button',
                 attr: { 'aria-label': `Remove queued message ${index + 1}`, title: 'Remove queued message' } });
             setIcon(remove, ICONS.close);
-            remove.onclick = () => activity.remove?.(index);
+            const discard = () => {
+                if (row.isConnected && activity.state.queued[index] === text) activity.remove?.(index);
+            };
+            remove.onclick = discard;
+            swipeToDismiss(row, discard);
         });
         planned.empty();
-        if (tasks.length) {
-            planned.createEl('h3', { text: `Next tasks (${tasks.length})` });
-            const list = planned.createEl('ol');
+        if (tasks.length === 1) planned.createEl('p', { cls: 'garden-pip-next', text: tasks[0] });
+        else if (tasks.length) {
+            const group = planned.createEl('details');
+            group.open = tasks.length <= 3;
+            group.createEl('summary', { text: tasks.length + ' steps' });
+            const list = group.createEl('ol');
             for (const task of tasks) list.createEl('li', { text: task });
         }
     };

@@ -32,8 +32,27 @@ try {
         await bell.click();
         const panel = page.getByRole('dialog', { name: 'Notifications', exact: true });
         assert.equal(await composer.count(), 0);
-        assert.match(await panel.innerText(), /Queued messages \(0\)/);
+        const idle = async () => {
+            assert.doesNotMatch(await panel.innerText(), /queued|open pip|nothing yet|assigns you/i);
+            assert.ok((await panel.boundingBox()).height <= 112);
+            assert.ok(await panel.getByLabel('Queued message').isVisible());
+            assert.ok(await panel.getByRole('button', { name: 'Queue', exact: true }).isDisabled());
+        };
+        await idle();
+        assert.equal(await panel.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
         if (shots) await page.screenshot({ path: `${shots}/pip-empty-${width}.png` });
+        await page.keyboard.press('Escape');
+        await bell.press('Enter');
+        assert.ok(await panel.evaluate(el => el.matches(':focus') && getComputedStyle(el).outlineStyle !== 'none'));
+        await page.keyboard.press('Tab');
+        assert.ok(await panel.getByRole('button', { name: 'Close notifications' }).evaluate(el => el.matches(':focus-visible')));
+        await panel.getByLabel('Queued message').fill('Show examples');
+        await panel.getByLabel('Queued message').press('Enter');
+        await panel.getByRole('button', { name: 'Open Pip' }).click();
+        assert.equal(await composer.locator('.pip-prompt').count(), 3);
+        await page.keyboard.press('Escape');
+        await bell.click();
+        await idle();
         const queue = async text => {
             await panel.getByLabel('Queued message', { exact: true }).fill(text);
             await panel.getByRole('button', { name: 'Queue', exact: true }).click();
@@ -47,7 +66,26 @@ try {
         await queue('Help me review the milestones.');
         await queue('This message should be removed.');
         await panel.getByRole('button', { name: 'Remove queued message 3', exact: true }).click();
-        assert.match(await panel.innerText(), /Queued messages \(2\)/);
+        assert.match(await panel.innerText(), /2 queued/);
+        if (width < 500) {
+            const session = await page.context().newCDPSession(page);
+            const swipe = async (dx, dy) => {
+                const row = panel.locator('.garden-pip-row').last();
+                await row.scrollIntoViewIfNeeded();
+                const rect = await row.boundingBox();
+                const point = n => [{ x: rect.x + rect.width * .65 + dx * n, y: rect.y + rect.height / 2 + dy * n }];
+                await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(0) });
+                for (const n of [.25, .5, 1]) await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(n) });
+                await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            };
+            await queue('Swipe away.');
+            await swipe(-12, -56);
+            assert.equal(await panel.locator('.garden-pip-row').count(), 3);
+            await swipe(-100, 4);
+            await panel.getByText('Swipe away.').waitFor({ state: 'detached' });
+            assert.equal(await panel.locator('.garden-pip-row').count(), 2);
+            await session.detach();
+        }
         assert.equal(await page.evaluate(() => window.requests.length), 1);
         if (shots) await page.screenshot({ path: `${shots}/pip-queue-${width}.png` });
         await page.keyboard.press('Escape');
@@ -55,7 +93,7 @@ try {
         await page.mouse.click(6, 280);
         await composer.waitFor({ state: 'hidden' });
         await bell.click();
-        assert.match(await panel.innerText(), /Queued messages \(2\)/);
+        assert.match(await panel.innerText(), /2 queued/);
         assert.equal(await page.evaluate(() => window.requests[0].signal.aborted), false);
         await page.evaluate(() => window.requests[0].resolve({ reply: 'Start with one observation.', actions: [], choices: ['Show examples'] }));
         await page.waitForFunction(() => window.requests.length === 2);
@@ -63,7 +101,7 @@ try {
         await page.evaluate(() => window.requests[1].resolve({ reply: 'Here is a possible next step.', actions: [{ kind: 'add_task', text: 'Gather the favourite passages', index: 0 }] }));
         await panel.getByText(/Review:.*Gather the favourite passages/).waitFor();
         assert.equal(await page.evaluate(() => window.requests.length), 2);
-        assert.match(await panel.innerText(), /Queued messages \(1\)/);
+        assert.match(await panel.innerText(), /1 queued/);
         if (shots) await page.screenshot({ path: `${shots}/pip-plan-${width}.png` });
         await panel.getByRole('button', { name: 'Open Pip' }).click();
         await panel.waitFor({ state: 'detached' });
@@ -80,7 +118,7 @@ try {
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await composer.waitFor({ state: 'detached' });
-        assert.deepEqual(await page.evaluate(() => window.garden.pipActivity.state), { message: '', status: '', queued: [], planned: [] });
+        assert.deepEqual(await page.evaluate(() => window.garden.pipActivity.state), { message: '', status: '', queued: [], planned: [], hasReply: false });
         await bell.click();
         await page.evaluate(() => {
             window.garden.view.flyPip = () => new Promise(resolve => { window.finishFlight = resolve; });
@@ -99,21 +137,28 @@ try {
         await page.evaluate(() => window.garden.preparePrivateUser('another-account'));
         await composer.waitFor({ state: 'detached' });
         assert.equal(await page.evaluate(() => window.requests[3].signal.aborted), true);
-        assert.match(await panel.innerText(), /Queued messages \(0\)/);
+        await idle();
         assert.doesNotMatch(await panel.innerText(), /Private follow-up|draw first/);
         await page.keyboard.press('Escape');
         await page.evaluate(async core => {
             const { NotificationBell } = await import(core + 'notify-panel.ts');
             const activity = window.garden.pipActivity;
             const inbox = new NotificationBell(document.body, () => undefined, () => {}, { activity, open: () => {} });
+            inbox.show({ unread: 0, list: [], canDismiss: true, watch: () => () => {} });
+            inbox.el.click();
+            window.testInbox = inbox;
+        }, '/@fs/' + fileURLToPath(new URL('../src/core/', import.meta.url)).replaceAll('\\', '/'));
+        await idle();
+        await page.evaluate(() => {
+            const inbox = window.testInbox;
             const list = Array.from({ length: 30 }, (_, index) => ({
                 id: String(index), title: 'Assignment ' + index, body: 'Sketch the cover', createdAt: new Date().toISOString(),
             }));
             inbox.show({ unread: 30, list, canDismiss: true, watch: () => () => {} });
-            activity.update({ queued: ['One more question', 'Very long '.repeat(140)], message: 'Working through the outline.' });
+            window.garden.pipActivity.update({ queued: ['One more question', 'Very long '.repeat(140)], message: 'Working through the outline.' });
             inbox.el.click();
-        }, '/@fs/' + fileURLToPath(new URL('../src/core/', import.meta.url)).replaceAll('\\', '/'));
-        const count = panel.getByRole('heading', { name: 'Queued messages (2)' });
+        });
+        const count = panel.getByRole('heading', { name: '2 queued' });
         const before = await count.boundingBox();
         for (const selector of ['.garden-notifications', '.garden-pip-details']) {
             const bounds = await panel.locator(selector).evaluate(el => {

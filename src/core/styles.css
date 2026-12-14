@@ -177,7 +177,7 @@
     pointer-events: none;
 }
 
-/* Dim flakes pass in front of the tree line (3) and behind items (5), pets and plants. */
+/* Dim flakes pass in front of the tree line (3) and behind items (5) and plants. */
 .garden-snow-back-layer {
     z-index: 4;
 }
@@ -222,9 +222,9 @@
 }
 
 /*
- * What stands on the horizon, back to front: items (5), pets (6), the grass
+ * What stands on the horizon, back to front: items (5), the grass
  * (7), the plants (8), and the fireflies over it all (9). The grass hides the
- * feet of the pets and the items, and the plants grow out of it.
+ * feet of the items, and the plants grow out of it.
  */
 .garden-grass-layer {
     position: absolute;
@@ -2681,50 +2681,7 @@
 }
 
 
-/* --- Pets: animals living in the garden, switched on in the Pets menu --- */
-.garden-pets-layer {
-    position: absolute;
-    inset: 0;
-    z-index: 6;
-    pointer-events: none;
-}
-
-.garden-pet {
-    position: absolute;
-    display: block;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    image-rendering: pixelated;
-    pointer-events: auto;
-    touch-action: none;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-}
-
-.garden-pet:focus-visible {
-    outline: 2px solid var(--interactive-accent);
-    outline-offset: 4px;
-}
-
-/* One frame of the atlas; the view moves it, mirrors it and picks the frame. */
-.garden-pet-crow {
-    left: 0;
-    top: 0;
-    width: 80px;
-    height: 80px;
-    background-image: var(--crow-atlas);
-    background-size: 640px 640px;
-    background-position: 0 0;
-    background-repeat: no-repeat;
-    image-rendering: pixelated;
-    transform-origin: 50% 50%;
-    will-change: transform, background-position;
-}
-
-/* Main menu -> Pets and Items: a grid of picture tiles (tiles.ts) */
+/* Main menu -> Items: a grid of picture tiles (tiles.ts) */
 .garden-tiles-modal {
     width: min(92vw, 420px);
     max-width: calc(100vw - 24px);
@@ -2792,12 +2749,6 @@
 .garden-tile[data-kind='gnome'] .garden-tile-preview img {
     width: 36px;
     height: 48px;
-}
-.garden-tile[data-kind='crow'] .garden-tile-preview img {
-    width: 80px;
-    height: 80px;
-    max-width: 80px;
-    max-height: 80px;
 }
 .garden-tile-name {
     display: block;

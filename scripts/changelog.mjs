@@ -32,7 +32,15 @@ const MERGE_TITLE = /^Merge (branch|pull request|remote-tracking branch|.+ into 
 export function cleanCommits(commits, limit = LIMIT) {
     const seen = new Set();
     const entries = [];
+    // The branch split restored the main tree without rewriting shared history.
+    // Keep that experiment's updates on feat/crow, even in a shallow build.
+    let archived = false;
     for (const commit of commits) {
+        if (commit.sha === 'd73a3d606931b6922c6b5fd99b049831a4f12c64') archived = true;
+        if (archived) {
+            if (commit.sha === '06666abbff00508ebbdee52d7e3b2835da38d7ee') archived = false;
+            continue;
+        }
         const title = String(commit.title ?? '').split(/\r?\n/)[0].trim();
         if (!commit.sha || !title || commit.merge || MERGE_TITLE.test(title)) continue;
         if (!/\p{L}{3,}/u.test(title)) continue;

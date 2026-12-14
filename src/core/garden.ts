@@ -27,7 +27,6 @@ import { renderGardenItems } from './items';
 import { PanView } from './pan';
 import { PinnedNotes } from './pins';
 import { HOLD_MS } from './touch';
-import { renderGardenPets, type GardenPets, type PetSpot } from './pets';
 import type { LayerItem, LayerName, ProjectData, ViewState } from './model';
 
 declare const __CELLS_SYSTEM_CLIPBOARD__: boolean;
@@ -922,25 +921,8 @@ export class GardenView extends View {
     private fireflyRAF: number | null = null;
     private fireflySkyHeight: number = 0;
 
-    // --- Items and pets ---
-    // Every render builds a world, and a render can be overtaken by the next
-    // one and thrown away. So the pets are kept by the world they live in, and
-    // only the world on screen ever has its pets started.
-    private _pets = new WeakMap<HTMLElement, GardenPets>();
-    /** Where each pet was when the garden last redrew, so it carries on from there. */
-    private _petSpots = new Map<string, PetSpot>();
     /** The item being dragged, if any: redraws wait until it is put down. */
     private _itemDrag: HTMLElement | null = null;
-
-    private startPets() {
-        const world = this.world;
-        if (world) this._pets.get(world)?.start();
-    }
-
-    private stopPets() {
-        const world = this.world;
-        if (world) this._pets.get(world)?.stop();
-    }
 
     // --- Drawing Mode State ---
     private isDrawingMode = false;
@@ -1466,7 +1448,6 @@ export class GardenView extends View {
         }
         this.startWorm();
         this.startShootingStars();
-        this.startPets();
         const snow = this.world.querySelector<HTMLCanvasElement>('.garden-snow-layer');
         const back = this.world.querySelector<HTMLCanvasElement>('.garden-snow-back-layer');
         if (back && snow) this._stopSnowfall = startSnowfall(back, snow, PIXEL_SCALE);
@@ -1483,7 +1464,6 @@ export class GardenView extends View {
         this.stopWorm();
         this.stopFireflies();
         this.stopShootingStars();
-        this.stopPets();
         this._stopSnowfall?.();
         this._stopSnowfall = null;
         this._skyUpdateInterval = stop(this._skyUpdateInterval);
@@ -3381,9 +3361,7 @@ export class GardenView extends View {
         const wormLayer = world.createDiv("garden-worm-layer");
         const reducedMotion = this.motionPreference.matches;
 
-        // What stands in the garden: the items, and one layer in front of them
-        // the pets. Both wait for Max's approval, so only a build with the
-        // extras has them.
+        // Items remain independent of the experimental pet layer.
         let itemsLayer: HTMLElement | null = null;
         if (EXTRAS) {
             itemsLayer = await renderGardenItems(world, this.app, {
@@ -3393,17 +3371,10 @@ export class GardenView extends View {
                 spriteSize: (url) => this.getImageDimensions(url),
                 onDrag: (item) => { this._itemDrag = item; },
             });
-            const pets = renderGardenPets(world, this.app.settings, {
-                width: calculatedWidth,
-                horizon: skyHeight,
-                view: () => this.visibleSlice(),
-                reducedMotion,
-            }, this._petSpots);
-            if (pets) this._pets.set(world, pets);
         }
 
         // Grass along the horizon, tiled like the tree line: behind the plants,
-        // in front of whatever stands in the garden (its pets and items).
+        // in front of any items.
         const grassImg = await loadImage(grassUrl);
         const grassLayer = world.createDiv("garden-grass-layer");
         grassLayer.style.backgroundImage = `url(${grassUrl})`;

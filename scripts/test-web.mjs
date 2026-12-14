@@ -1971,9 +1971,7 @@ async function scenario(browser, errors) {
     await page.click('.drawing-toolbar-btn:has-text("✕")');
     assert.deepEqual(await corner(), { toggle: true, toolbars: 0 }, 'leaving drawing mode should bring the board toggle back');
 
-    // Items and pets wait for Max's approval, so this build shows neither, not
-    // even for a garden that holds them (one used on dev.cells.garden), and it
-    // keeps them in the garden untouched.
+    // Experimental pet switches and unavailable items stay in storage.
     const held = await page.evaluate(() => {
         const garden = JSON.parse(localStorage.getItem('cells.garden/v1'));
         garden.settings.petCrow = true;
@@ -1986,8 +1984,6 @@ async function scenario(browser, errors) {
     await page.waitForTimeout(400);
     const extras = await page.$$eval('.garden-items-layer, .garden-pets-layer, .garden-scene-item, .garden-pet', (els) => els.map((e) => e.className));
     assert(extras.length === 0, `items or pets drawn in a build without them: ${JSON.stringify(extras)}`);
-    // Signed out on the web, the pill offers neither Items nor Pets (nor
-    // Settings): they come with an account (the account scenario opens Pets).
     // Tags stay while plants have them, so hidden ones can come back.
     if (await page.$('.auth-pill')) {
         await page.click('.auth-pill');
@@ -3448,7 +3444,7 @@ async function accountScenario(browser, errors) {
     const signedIn = await pillMenu(page);
     assert.deepEqual(signedIn, [
         '# Gardens [New garden space]', 'My garden ⋯', 'Friends',
-        'My profile', 'Pets', 'Appearance', 'Settings', 'Export or import', 'Help', 'Sign out',
+        'My profile', 'Appearance', 'Settings', 'Export or import', 'Help', 'Sign out',
     ], `the signed-in pill menu: ${JSON.stringify(signedIn)}`);
     assert.equal(await page.textContent(`${rowOf('Sign out')} .garden-menu-sub`), 'iver@example.com', 'the account beside Sign out');
     assert(!signedIn.some((row) => ['Tutorial garden', 'Add tutorial plant', 'New garden space'].includes(row)), 'no tutorial or New garden space rows when signed in');
@@ -3479,15 +3475,7 @@ async function accountScenario(browser, errors) {
     assert.equal(state.name, 'Kitchen garden');
     assert(state.garden.projects.length > 0, 'renaming preserves the garden data');
 
-    // Pets wait for Max's approval: the menu shows what is coming, greyed out.
-    await page.click('.auth-pill');
-    await page.click(rowOf('Pets'));
-    await page.waitForSelector('.modal .garden-tile');
-    const tiles = await page.$$eval('.modal .garden-tile', (els) => els.map((e) => [e.getAttribute('aria-label'), e.disabled]));
-    console.log('pets without extras:', tiles);
-    assert.deepEqual(tiles, [['Crow, unavailable', true]],
-        'the Pets menu shows what is coming, greyed out');
-    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.garden-pet, .garden-pets-layer').count(), 0);
 
     // The + after Gardens makes a garden space and opens it.
     await page.click('.auth-pill');
@@ -3504,7 +3492,7 @@ async function accountScenario(browser, errors) {
     await page.waitForSelector(moreFor('Herb spiral'));
     assert.deepEqual(await pillMenu(page), [
         '# Gardens [New garden space]', 'My garden ⋯', 'Herb spiral ⋯', 'Friends',
-        'My profile', 'Pets', 'Appearance', 'Settings', 'Export or import', 'Help', 'Sign out',
+        'My profile', 'Appearance', 'Settings', 'Export or import', 'Help', 'Sign out',
     ]);
     await page.click(moreFor('Herb spiral'));
     assert.deepEqual(await actionsOf(page, 'Herb spiral'), {

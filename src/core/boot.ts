@@ -22,7 +22,6 @@ import { SharePlantModal } from './share-plant';
 import { FriendsModal } from './friends';
 import { EXTRAS } from './extras';
 import { ItemsModal, offeredItems, shownItems } from './items';
-import { PetsModal, activePetCount } from './pets';
 import { applyScene } from './scene';
 import { SettingsModal, type SettingsAccount } from './settings';
 import { gardenPath, parseRoute, userPath } from './routes';
@@ -506,7 +505,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
 
     pill.setMenu(async (): Promise<MenuItem[]> => {
         const uid = currentUser;
-        const petCount = activePetCount(app.settings);
         const itemCount = shownItems(app.settings).length;
         const itemsMenu = EXTRAS && offeredItems().length > 0 ? [{
             label: 'Items',
@@ -553,11 +551,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
                 : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
             ...itemsMenu,
-            {
-                label: 'Pets',
-                sub: petCount ? petCount + ' on' : 'Off',
-                onClick: () => new PetsModal(app).open(),
-            },
             ...tagsMenu(app),
             ...appearance,
             { label: 'Settings', onClick: () => new SettingsModal(account, app).open() },

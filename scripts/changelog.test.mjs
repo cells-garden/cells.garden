@@ -23,6 +23,22 @@ test('keeps real changes, newest first, without merges, noise or repeats', () =>
     ]);
 });
 
+test('only hide archived updates on branches that returned to the main baseline', () => {
+    const experiment = [
+        commit('feature', 'Experimental controls'),
+        commit('06666abbff00508ebbdee52d7e3b2835da38d7ee', 'Begin experiment'),
+    ];
+    const dev = [
+        commit('new', 'New display settings'),
+        commit('d73a3d606931b6922c6b5fd99b049831a4f12c64', 'Return to baseline'),
+        ...experiment,
+        commit('main', 'Release the desktop app'),
+    ];
+    assert.deepEqual(cleanCommits(dev).map(e => e.sha), ['new', 'main']);
+    assert.deepEqual(cleanCommits(dev.slice(0, 3)).map(e => e.sha), ['new']);
+    assert.equal(cleanCommits(experiment).length, 2);
+});
+
 test('caps the list and long titles', () => {
     const many = Array.from({ length: 50 }, (_, i) => commit(`s${i}`, `Change number ${i}`));
     assert.equal(cleanCommits(many).length, 30);

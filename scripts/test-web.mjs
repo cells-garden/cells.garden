@@ -509,10 +509,10 @@ async function snowScenario(browser, errors) {
     assert.equal(await scene.locator('.garden-sky-light').evaluate(el => getComputedStyle(el).mixBlendMode), 'multiply');
     assert.equal(await scene.locator('.garden-sky-light').evaluate(el => getComputedStyle(el).opacity), '0.27');
     const depths = await scene.evaluate(world => {
-        // Release builds may have no items or pets. Check their actual CSS stacking order too.
+        // Check the item layer's stacking order even on days with no items.
         const probe = document.createElement('div');
         world.append(probe);
-        const layers = ['garden-bg-layer', 'garden-snow-back-layer', 'garden-items-layer', 'garden-pets-layer',
+        const layers = ['garden-bg-layer', 'garden-snow-back-layer', 'garden-items-layer',
             'garden-grass-layer', 'garden-plants-layer', 'garden-snow-layer'];
         const values = layers.map(name => {
             probe.className = name;

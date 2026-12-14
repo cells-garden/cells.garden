@@ -1,30 +1,27 @@
 /**
  * The pet layer: animals living in the garden, one layer in front of its
  * items and behind the grass and the plants. Each kind moves in its own way,
- * written in a behaviour module of its own (the crow's is crow.ts).
+ * written in a behaviour module of its own (the crow's is crow.ts). The Pets
+ * menu switches each on or off per garden; after that it does its own thing.
  *
  * Only a build with the extras (extras.ts) has pets. Without them the Pets
  * menu shows what is coming, greyed out, as it has since before any was ready.
  */
 import './shim';
 import type { GardenApp } from './app';
-import { openPip } from './pip';
 import { CROW_PREVIEW_URL, mountCrow } from './crow';
 import { EXTRAS } from './extras';
 import { offeredItems } from './items';
+import type { GardenSettings } from './model';
 import { pictureTile } from './tiles';
 import { Modal } from './ui';
 
 /** What a pet knows of the garden around it, in world px. */
 export interface PetScene {
-    app: GardenApp;
-    shelterX: number;
     /** The world's width. A pet keeps inside it. */
     width: number;
     /** The ground line, down from the top of the world: where feet go. */
     horizon: number;
-    /** Plant centres in world coordinates, in left-to-right order. */
-    plants: number[];
     /** The slice of the world the camera shows now, or null while nothing is laid out. */
     view(): { left: number; right: number } | null;
     /** The viewer asked for less motion: pets hold still. */
@@ -44,11 +41,12 @@ export interface PetSpot {
 export interface PetLife {
     start(): void;
     stop(): PetSpot;
-    perform?: (at: number, follow: (x: number) => void, signal: AbortSignal, seed?: string) => Promise<boolean>;
 }
 
-/** A kind of pet, its preview and the behaviour that brings it to life. */
+/** A kind of pet: its switch, its tile in the Pets menu, and the behaviour that brings it to life. */
 interface PetType {
+    /** The garden setting that switches it on. */
+    key: `pet${string}`;
     /** Which sprite this is; styles.css sizes its preview by it. */
     kind: string;
     label: string;
@@ -57,34 +55,65 @@ interface PetType {
     mount(layer: HTMLElement, scene: PetScene, spot: PetSpot | null): PetLife;
 }
 
-function mountPip(layer: HTMLElement, scene: PetScene, spot: PetSpot | null) {
-    const { app } = scene;
-    const store = app.store;
-    const focused = !!app.focusId;
-    return mountCrow(layer, focused ? { ...scene, reducedMotion: true } : scene,
-        focused ? { x: scene.shelterX, facing: 1 } : spot, (x, voice) => {
-            if (app.store !== store) return;
-            const nearest = scene.plants.reduce((best, at, i) =>
-                Math.abs(at - x) < Math.abs(scene.plants[best] - x) ? i : best, 0);
-            return openPip(app, app.visibleProjects[nearest], voice, layer.querySelector('.garden-pet-crow') ?? undefined);
-        });
-}
-
+/**
+ * Every pet. A new one (a frog) is its art, a behaviour module that exports a
+ * mount like mountCrow, and one more entry here. Its switch needs no other
+ * home: a garden without it reads as off, and a merge keeps a key it has never
+ * seen.
+ */
 const PETS: PetType[] = [
-    { kind: 'crow', label: 'Crow', preview: CROW_PREVIEW_URL, mount: mountPip },
+    { key: 'petCrow', kind: 'crow', label: 'Crow', preview: CROW_PREVIEW_URL, mount: mountCrow },
 ];
 
-/** Read-only artwork preview in builds without extras. */
+function isOn(settings: GardenSettings, key: PetType['key']): boolean {
+    return EXTRAS && (settings as unknown as Record<string, unknown>)[key] === true;
+}
+
+/** What the menu reports: pets switched on in a build that has them. */
+export function activePetCount(settings: GardenSettings) {
+    return PETS.filter((pet) => isOn(settings, pet.key)).length;
+}
+
 export class PetsModal extends Modal {
+    constructor(private readonly app: GardenApp) {
+        super();
+    }
+
     onOpen() {
         this.modalEl.addClass('share-modal');
         this.modalEl.addClass('garden-tiles-modal');
+        this.render();
+    }
+
+    private render() {
         const { contentEl } = this;
         contentEl.empty();
         contentEl.createEl('h2', { text: 'Pets' });
         const grid = contentEl.createDiv('garden-tiles');
-        for (const type of [...offeredItems(), ...PETS]) {
-            pictureTile(grid, { kind: type.kind, label: type.label, preview: type.preview, state: 'Unavailable', disabled: true });
+
+        if (!EXTRAS) {
+            // Preview the available item and pet artwork until extras ship.
+            for (const type of [...offeredItems(), ...PETS]) {
+                pictureTile(grid, { kind: type.kind, label: type.label, preview: type.preview, state: 'Unavailable', disabled: true });
+            }
+            return;
+        }
+
+        for (const pet of PETS) {
+            const on = isOn(this.app.settings, pet.key);
+            pictureTile(grid, {
+                kind: pet.kind,
+                label: pet.label,
+                preview: pet.preview,
+                state: on ? 'On' : 'Off',
+                pressed: on,
+                onClick: () => {
+                    this.app.settings = { ...this.app.settings, [pet.key]: !on };
+                    this.app.view?.scheduleRender();
+                    void this.app.saveGardenData();
+                    this.render();
+                },
+            });
         }
     }
 }
@@ -93,20 +122,24 @@ export class PetsModal extends Modal {
 export interface GardenPets {
     start(): void;
     stop(): void;
-    perform?: PetLife['perform'];
 }
 
-/** Keep each animal's position across redraws. Old visibility flags are ignored. */
+/**
+ * Build the pets switched on in `settings` into `world`, or null when none
+ * is. They hold still until the view starts them, once the world is on
+ * screen; stop() notes in `spots` where each got to, for the next drawing.
+ */
 export function renderGardenPets(
     world: HTMLElement,
+    settings: GardenSettings,
     scene: PetScene,
     spots: Map<string, PetSpot>,
 ): GardenPets | null {
-    if (!EXTRAS) return null;
+    const pets = PETS.filter((pet) => isOn(settings, pet.key));
+    if (pets.length === 0) return null;
     const layer = world.createDiv('garden-pets-layer');
-    const lives = PETS.map(pet => ({ key: pet.kind, life: pet.mount(layer, scene, spots.get(pet.kind) ?? null) }));
+    const lives = pets.map((pet) => ({ key: pet.key, life: pet.mount(layer, scene, spots.get(pet.key) ?? null) }));
     return {
-        perform: lives.find(pet => pet.key === 'crow')?.life.perform,
         start: () => {
             for (const { life } of lives) life.start();
         },

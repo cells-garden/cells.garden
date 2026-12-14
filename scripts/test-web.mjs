@@ -429,10 +429,37 @@ function stopPreview(child) {
 // The scenario
 // ---------------------------------------------------------------------------
 
-async function changelogScenario(browser, errors) {
+/**
+ * Every context but changelogScenario's has already seen "What's new", so the
+ * popup never covers what a scenario clicks. Returns the unmarked newContext.
+ */
+function changelogSeenByDefault(browser) {
+    const seen = (ctx) => ctx.addInitScript(({ key, sha }) => {
+        try { if (!localStorage.getItem(key)) localStorage.setItem(key, sha); } catch { /* no storage */ }
+    }, { key: CHANGELOG_SEEN_KEY, sha: CHANGELOG.entries[0]?.sha ?? '' });
+    const newContext = browser.newContext.bind(browser);
+    const newPage = browser.newPage.bind(browser);
+    browser.newContext = async (...args) => {
+        const ctx = await newContext(...args);
+        await seen(ctx);
+        return ctx;
+    };
+    browser.newPage = async (...args) => {
+        const page = await newPage(...args);
+        await seen(page.context());
+        return page;
+    };
+    return newContext;
+}
+
+/**
+ * "What's new" (src/web/changelog.ts): nothing on a first visit, the changes
+ * since the last visit on a return, and gone for good after "Nice".
+ */
+async function changelogScenario(newContext, errors) {
     const { entries } = CHANGELOG;
     assert(entries.length > 0, 'the build carries at least the commit it was built from');
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, colorScheme: 'dark' });
+    const ctx = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, colorScheme: 'dark' });
     const page = await ctx.newPage();
     watchErrors(page, 'changelog', errors);
     const settle = async () => {
@@ -449,32 +476,19 @@ async function changelogScenario(browser, errors) {
     await page.evaluate(({ key, sha }) => localStorage.setItem(key, sha), { key: CHANGELOG_SEEN_KEY, sha: older });
     await page.reload({ waitUntil: 'networkidle' });
     const modal = page.locator('.garden-changelog-modal');
-    await settle();
-    assert.equal(await modal.count(), 0, 'updates never interrupt a returning gardener');
-    assert.equal(await page.evaluate(key => localStorage.getItem(key), CHANGELOG_SEEN_KEY), older);
-    const openChanges = async () => {
-        if (await page.locator('.auth-pill').count()) {
-            await page.locator('.auth-pill').click();
-            await page.click(rowOf('Help'));
-        }
-        await page.getByText("What's new", { exact: true }).click();
-        await modal.waitFor({ timeout: 5000 });
-    };
-    await openChanges();
+    await modal.waitFor({ timeout: 5000 });
     assert.equal(await modal.locator('h2').textContent(), "What's new");
     const titles = await modal.locator('.garden-changelog li span').allTextContents();
     assert.deepEqual(titles, entries[1] ? [entries[0].title] : entries.slice(0, 6).map(e => e.title), 'only what is new since the last visit');
     const box = await modal.boundingBox();
     assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, 'the popup fits a phone');
     await shot(page, '21-whats-new-phone.png');
-    await modal.getByRole('button', { name: 'Done' }).click();
+    await modal.getByRole('button', { name: 'Nice' }).click();
     await modal.waitFor({ state: 'detached' });
     assert.equal(await page.evaluate(key => localStorage.getItem(key), CHANGELOG_SEEN_KEY), entries[0].sha);
     await page.reload({ waitUntil: 'networkidle' });
     await settle();
-    assert.equal(await modal.count(), 0);
-    await openChanges();
-    assert.deepEqual(await modal.locator('.garden-changelog li span').allTextContents(), entries.slice(0, 6).map(e => e.title));
+    assert.equal(await page.locator('.garden-changelog-modal').count(), 0, 'shown once, not again');
     await ctx.close();
     console.log(`What's new: ${titles.length} shown of ${entries.length}, newest "${entries[0].title}"`);
 }
@@ -942,7 +956,7 @@ async function routeScenario(browser, errors) {
     if (await page.locator('.auth-pill').count()) {
         await page.locator('.auth-pill').click();
         await page.waitForSelector('.garden-context-menu');
-        assert.deepEqual(await pillMenu(page), ['Sign in', 'Tutorial garden', 'Appearance', 'Settings', 'Help'], 'the signed-out menu on the web');
+        assert.deepEqual(await pillMenu(page), ['Sign in', 'Tutorial garden', 'Appearance', 'Settings', 'About'], 'the signed-out menu on the web');
         await page.click(rowOf('Tutorial garden'));
         await page.waitForURL('**/tutorial');
         await page.waitForSelector('.seed-content');
@@ -1980,7 +1994,7 @@ async function scenario(browser, errors) {
         await page.waitForSelector('.garden-context-menu');
         const tagged = await page.evaluate(() => window.garden.gardenData.some((p) => p.tags?.length));
         const pill = await pillMenu(page);
-        assert.deepEqual(pill, ['Sign in', 'Tutorial garden', 'Appearance', 'Settings', 'Help', ...(tagged ? ['Tags'] : [])], `the signed-out pill menu: ${JSON.stringify(pill)}`);
+        assert.deepEqual(pill, ['Sign in', 'Tutorial garden', 'Appearance', 'Settings', 'About', ...(tagged ? ['Tags'] : [])], `the signed-out pill menu: ${JSON.stringify(pill)}`);
         await page.keyboard.press('Escape');
     }
     await page.evaluate(() => window.garden.saveGardenData());
@@ -3721,6 +3735,7 @@ try {
     preview = await startPreview();
     browser = await chromium.launch();
     await checkEmail(browser, BASE, shot);
+    const unmarkedContext = changelogSeenByDefault(browser);
     await legacyTutorialScenario(browser, errors);
     await plantTypeScenario(browser, errors);
     await boldScenario(browser, errors);
@@ -3739,12 +3754,13 @@ try {
     await appearancePage.goto(BASE, { waitUntil: 'networkidle' });
     await checkAppearance(appearancePage, shot);
     await appearance.close();
-    await changelogScenario(browser, errors);
+    await changelogScenario(unmarkedContext, errors);
     await snowScenario(browser, errors);
     await largeGardenScenario(browser, errors);
     if (supabaseUrl()) {
         // The full Chromium in headless mode: the lighter headless shell has no notifications to show a push with.
         const full = await chromium.launch({ channel: 'chromium' });
+        changelogSeenByDefault(full);
         try {
             await legacyTutorialScenario(full, errors, true);
             await accountRouteScenario(full, errors);

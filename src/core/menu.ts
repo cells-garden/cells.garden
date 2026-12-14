@@ -4,8 +4,6 @@
  * elements; they are all this now, and the look lives in styles.css.
  */
 import './shim';
-import { EXTRAS } from './extras';
-import { isComposing } from './ui';
 
 export interface MenuItem {
     label: string;
@@ -24,8 +22,6 @@ export interface MenuItem {
      * acting and closing the menu. One panel is open at a time.
      */
     panel?: MenuPanel;
-    /** A collapsible set of rows, each retaining its own actions. */
-    group?: MenuItem[];
     /**
      * More things to do with what the row stands for (a garden: rename it,
      * share it, delete it), behind a ⋯ button at the row's far end. The ⋯
@@ -75,31 +71,7 @@ const MARGIN = 10;
 /** How to close the menu open in a document, so the next one closes it properly. */
 const openMenus = new WeakMap<Document, () => void>();
 
-// An async opener can finish after its click event. :focus-visible alone
-// stays true when a pointer clicks the same button that Escape just restored.
-let pointerOpened = false;
-if (EXTRAS && typeof document !== 'undefined') {
-    document.addEventListener('pointerdown', () => { pointerOpened = true; }, true);
-    document.addEventListener('keydown', () => { pointerOpened = false; }, true);
-}
-
-export function closeMenu(doc: Document) {
-    openMenus.get(doc)?.();
-}
-
 let panelCount = 0;
-
-/** Panels may populate asynchronously. Only count controls that are visible now. */
-function stopsIn(root: HTMLElement) {
-    return Array.from(root.querySelectorAll<HTMLElement>(
-        'button, input, select, textarea, a[href], summary, [tabindex], [contenteditable="true"]',
-    )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled, [aria-disabled="true"]') &&
-        !el.closest('[hidden], [inert], .garden-menu-panel:not(.is-open)') && el.getClientRects().length);
-}
-
-function editing(el: HTMLElement) {
-    return el.isContentEditable || !!el.closest('input, textarea, select, [role="textbox"], [role="slider"]');
-}
 
 /**
  * The point a menu opens at: the anchor itself, or just under an element. Taken
@@ -167,7 +139,7 @@ export function openMenu(
         if (closed) return;
         closed = true;
         win.removeEventListener('pointerdown', onOutside, true);
-        win.removeEventListener('keydown', onKey, true);
+        win.removeEventListener('keydown', onEscape, true);
         if (openMenus.get(doc) === close) openMenus.delete(doc);
         const hadFocus = menu.contains(doc.activeElement);
         try {
@@ -183,68 +155,16 @@ export function openMenu(
     };
     // Escape closes the menu and nothing under it: not the chip or the pan view
     // it was opened over, nor a modal.
-    const onKey = (e: KeyboardEvent) => {
-        if (EXTRAS && isComposing(e)) return;
-        if (e.key === 'Escape') {
-            e.stopPropagation();
-            close(true);
-            return;
-        }
-        if (!EXTRAS || build || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey ||
-            (e.shiftKey && e.key !== 'Tab')) return;
-        const from = doc.activeElement;
-        if (!(from instanceof HTMLElement)) return;
-        const inside = menu.contains(from);
-        // A pointer-opened menu can still be entered with the keyboard. Leave
-        // focus alone while typing, or once it has moved to another surface.
-        if (!inside && from !== opener && from !== doc.body) return;
-        const tab = e.key === 'Tab';
-        if (editing(from) && !(tab && inside)) return;
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-            if (!inside) return;
-            const split = from.closest('.garden-menu-split');
-            const own = panels.find(p => p.control === from || split?.contains(p.control));
-            const parent = panels.find(p => p.panel === from.closest('.garden-menu-panel'));
-            const entry = e.key === 'ArrowRight' || own?.panel.hasClass('is-open') ? own : parent;
-            if (e.key === 'ArrowRight') {
-                if (!entry || entry.panel.contains(from)) return;
-                if (entry.panel.hasClass('is-open')) focusPanel(entry.panel);
-                else entry.control.click();
-                enterFrom = from;
-            } else if (entry?.panel.hasClass('is-open')) {
-                const back = enterFrom && !entry.panel.contains(enterFrom) ? enterFrom : entry.control;
-                entry.control.click();
-                back.focus();
-            } else if (from.hasClass('garden-menu-more')) {
-                split?.querySelector<HTMLElement>('.garden-menu-item')?.focus();
-            } else return;
-        } else {
-            if (!tab && !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
-            const stops = stopsIn(menu).filter(el => tab || !editing(el));
-            if (!stops.length) return;
-            const index = stops.indexOf(from);
-            const backwards = e.key === 'ArrowUp' || e.shiftKey;
-            const next = index === -1 ? (backwards ? stops.length - 1 : 0)
-                : (index + (backwards ? -1 : 1) + stops.length) % stops.length;
-            stops[e.key === 'Home' ? 0 : e.key === 'End' ? stops.length - 1 : next].focus();
-        }
-        e.preventDefault();
+    const onEscape = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
         e.stopPropagation();
-    };
-
-    let enterFrom: HTMLElement | undefined;
-    const focusPanel = (panel: HTMLElement) => {
-        const controls = stopsIn(panel);
-        const target = controls.find(el => el.hasClass('is-active')) ?? controls[0];
-        target?.focus();
-        target?.closest<HTMLInputElement>('input[type="number"]')?.select();
+        close(true);
     };
 
     const toggle = (open: { control: HTMLElement; panel: HTMLElement }, e: MouseEvent) => {
-        enterFrom = undefined;
         const opening = !open.panel.hasClass('is-open');
         for (const p of panels) {
-            const on = p.panel.contains(open.control) || (opening && p === open);
+            const on = opening && p === open;
             p.panel.toggleClass('is-open', on);
             p.control.toggleClass('is-open', on);
             p.control.setAttribute('aria-expanded', String(on));
@@ -261,7 +181,6 @@ export function openMenu(
         // raise the keyboard over the menu.
         const finger = e.detail > 0 && win.matchMedia('(pointer: coarse)').matches;
         if (finger) return;
-        if (EXTRAS && e.detail === 0) return focusPanel(open.panel);
         const target = current ?? open.panel.querySelector<HTMLElement>('input, button');
         target?.focus({ preventScroll: true });
         if (target instanceof HTMLInputElement && target.type === 'number') target.select();
@@ -276,12 +195,12 @@ export function openMenu(
         };
     };
 
-    const render = (parent: HTMLElement, item: MenuItem) => {
+    for (const item of items) {
         if (item.heading) {
-            const heading = parent.createDiv({ cls: 'garden-menu-heading' });
+            const heading = menu.createDiv({ cls: 'garden-menu-heading' });
             if (!item.button) {
                 heading.setText(item.label);
-                return;
+                continue;
             }
             // The heading's text and its button side by side; the button is
             // the only part of a heading that does anything.
@@ -294,15 +213,15 @@ export function openMenu(
                 attr: { type: 'button', 'aria-label': label, title: label },
             });
             acts(button, onClick);
-            return;
+            continue;
         }
         const actions = !item.panel && !item.disabled && item.actions?.length ? item.actions : null;
         // A row with actions shares its line with its ⋯, in a box that holds both.
-        const line = actions ? parent.createDiv('garden-menu-split') : parent;
+        const line = actions ? menu.createDiv('garden-menu-split') : menu;
         const row = menuRow(line, item);
         if (item.disabled) {
             row.disabled = true;
-            return;
+            continue;
         }
         if (actions) {
             const name = item.actionsLabel ?? `More for ${item.label}`;
@@ -311,7 +230,7 @@ export function openMenu(
                 text: '⋯',
                 attr: { type: 'button', 'aria-label': name, title: name, 'aria-expanded': 'false' },
             });
-            const panel = parent.createDiv({
+            const panel = menu.createDiv({
                 cls: 'garden-menu-panel garden-menu-actions',
                 attr: { id: `garden-menu-panel-${++panelCount}` },
             });
@@ -328,15 +247,14 @@ export function openMenu(
                 toggle(entry, e);
             };
         }
-        if (item.panel || item.group) {
-            const panel = parent.createDiv({ cls: 'garden-menu-panel', attr: { id: `garden-menu-panel-${++panelCount}` } });
+        if (item.panel) {
+            const panel = menu.createDiv({ cls: 'garden-menu-panel', attr: { id: `garden-menu-panel-${++panelCount}` } });
             row.addClass('has-panel');
             row.setAttribute('aria-expanded', 'false');
             row.setAttribute('aria-controls', panel.id);
             const entry = { control: row, panel };
             panels.push(entry);
-            for (const child of item.group ?? []) render(panel, child);
-            const end = item.panel?.(panel, {
+            const end = item.panel(panel, {
                 close: () => close(),
                 setSub: (text) => {
                     const sub = row.querySelector('.garden-menu-sub') ?? row.createSpan({ cls: 'garden-menu-sub' });
@@ -351,16 +269,15 @@ export function openMenu(
                 e.stopPropagation();
                 toggle(entry, e);
             };
-            return;
+            continue;
         }
         acts(row, item.onClick);
-    };
-    for (const item of items) render(menu, item);
+    }
 
     // Up and down walk the rows and whatever an open panel shows, a row's ⋯
     // and a heading's button among them, in the order they are on screen; a
     // field keeps its own arrows.
-    if (!EXTRAS) menu.addEventListener('keydown', (e) => {
+    menu.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
         if (e.target instanceof HTMLInputElement) return;
         const rows = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
@@ -378,13 +295,7 @@ export function openMenu(
     openMenus.set(doc, close);
     // Escape closes it from the start: a key pressed right after the click
     // that opened it can reach the page before any timer does.
-    win.addEventListener('keydown', onKey, true);
-    // Mentions own the caret and keys in their source field. A pointer or
-    // touch opening a normal menu should not move focus into it either.
-    if (EXTRAS && !build && !pointerOpened && opener?.matches(':focus-visible') && !editing(opener) &&
-        (!(anchor instanceof HTMLElement) || anchor === opener)) {
-        stopsIn(menu)[0]?.focus({ preventScroll: true });
-    }
+    win.addEventListener('keydown', onEscape, true);
 
     // After this click has finished, or it would close the menu it opened. A
     // pointer, not a mouse: the garden keeps a finger's touches from ever

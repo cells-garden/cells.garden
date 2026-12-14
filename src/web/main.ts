@@ -5,16 +5,12 @@ import '../core/ui.css';
 import '../core/styles.css';
 
 import { registerSW } from 'virtual:pwa-register';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { bootGarden } from '../core/boot';
-import { local } from '../core/local';
 import { isIos } from '../core/notify-core';
 import { parseRoute } from '../core/routes';
-import { examplesPage, localNavigation, missingPage, profilePage, tutorialPage } from './pages';
-import { hadGardenBefore, rememberCurrentVersion, showChangelog } from './changelog';
-import { appearanceAction, openAppearance, startAppearance } from './appearance';
-import { EXTRAS } from '../core/extras';
-import { openTour, tourPending } from './tour';
+import { localNavigation, missingPage, profilePage, tutorialPage } from './pages';
+import { hadGardenBefore, showChangelog } from './changelog';
+import { openAppearance, startAppearance } from './appearance';
 
 const host = document.getElementById('app');
 if (!host) throw new Error('cells.garden: #app element missing');
@@ -25,8 +21,7 @@ const IOS = isIos(nav.userAgent, nav.maxTouchPoints);
 if (IOS) document.documentElement.dataset.lite = 'true';
 const installed = (nav as Navigator & { standalone?: boolean }).standalone === true
     || window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
-const iphone = /iPhone|iPod/.test(nav.userAgent);
-if (installed && iphone) {
+if (installed && /iPhone|iPod/.test(nav.userAgent)) {
     const root = document.documentElement;
     root.dataset.standalone = 'iphone';
     const fitScreen = () => {
@@ -71,68 +66,31 @@ window.addEventListener('unhandledrejection', (e) => {
     if (!/fetch|network|load failed/i.test(text)) showProblem(text);
 });
 
+// Safari zooms the whole page on a pinch whatever the viewport says. Only the
+// garden canvas zooms, and it reads the touches itself, so the page gesture goes.
+for (const type of ['gesturestart', 'gesturechange']) {
+    document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+}
+
 const extensionOAuthHandoff = Boolean(
     (window as Window & { __CELLS_EXTENSION_OAUTH_HANDOFF__?: boolean })
         .__CELLS_EXTENSION_OAUTH_HANDOFF__
 );
-const route = extensionOAuthHandoff ? undefined : parseRoute(location.pathname);
-const iosGarden = EXTRAS && IOS && !!route && ['home', 'garden', 'invite'].includes(route.kind);
 
-// Keep the initial fixed-scale viewport throughout the iOS garden, including
-// dialogs outside #app. Safari can still start a pinch in a nested scroller.
-if (iosGarden) {
-    document.documentElement.classList.add('ios-garden');
-    if (iphone) document.documentElement.classList.add('iphone-garden');
-    // Board selection stops propagation. Cancel only the browser's default,
-    // leaving the contacts for selection, drawing and the garden camera.
-    document.addEventListener('touchmove', event => {
-        if (event.cancelable && event.touches.length > 1) event.preventDefault();
-    }, { capture: true, passive: false });
-} else if (EXTRAS) {
-    const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
-    if (viewport) viewport.content = 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content';
-    document.documentElement.classList.add('native-page-zoom');
-}
-for (const type of ['gesturestart', 'gesturechange']) {
-    document.addEventListener(type, (e) => {
-        if (!EXTRAS || iosGarden || (e.target instanceof Element && e.target.closest('.garden-canvas-viewport, .logbook-stage.has-mesh'))) {
-            e.preventDefault();
-        }
-    }, { capture: iosGarden, passive: false });
-}
-
-if (route) {
+if (!extensionOAuthHandoff) {
+    const route = parseRoute(location.pathname);
     if (route.kind === 'about') location.replace('/about/');
     else if (route.kind === 'tutorial') void tutorialPage(host);
-    else if (route.kind === 'examples') void examplesPage(host);
     else if (route.kind === 'user') profilePage(host, route.id);
     else if (route.kind === 'missing') missingPage(host);
     else {
         startAppearance();
         const returning = hadGardenBefore();
-        // Decide before boot consumes notification, invitation and sign-in links.
-        const url = new URL(location.href);
-        const pending = EXTRAS && local.get(tourPending) === '1';
-        const home = route.kind === 'home';
-        const tour = EXTRAS && (home || (pending && route.kind === 'garden' && route.id === 'local')) && !url.hash &&
-            (!returning || pending || url.searchParams.has('tour')) &&
-            Array.from(url.searchParams.keys()).every(key => key === 'tour' || key === 'snow' ||
-                (key === 'code' && (pending || url.searchParams.has('tour'))));
-        if (tour && url.searchParams.has('tour')) {
-            url.searchParams.delete('tour');
-            history.replaceState(history.state, '', url);
-        }
-        let client: SupabaseClient | null = null;
-        void bootGarden(host, {
-            routes: true, openAppearance, appearanceAction,
-            onClient: value => { client = value; },
-            openTour: EXTRAS ? app => openTour(app, client) : undefined,
-            openChanges: showChangelog,
-        }).then((app) => {
+        void bootGarden(host, { routes: true, openAppearance }).then((app) => {
             window.garden = app;
-            if (!app.accounts) localNavigation(host, openAppearance, showChangelog);
-            if (!returning) rememberCurrentVersion();
-            if (tour && app.view) openTour(app, client, !returning || pending);
+            if (!app.accounts) localNavigation(host, openAppearance);
+            // After the garden has drawn, so the popup is the only thing moving.
+            window.setTimeout(() => showChangelog(returning), 900);
         });
     }
 

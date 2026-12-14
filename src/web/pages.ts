@@ -1,9 +1,7 @@
 /** Small web pages around the garden. Ordinary links also work on reload and offline. */
 import { GardenApp } from '../core/app';
-import { AssetManager } from '../core/assets';
 import { AuthPill } from '../core/auth';
 import { avatarEl } from '../core/avatar';
-import { helpItem } from '../core/support';
 import { openMenu } from '../core/menu';
 import { gardenPath } from '../core/routes';
 import { applyScene } from '../core/scene';
@@ -14,8 +12,6 @@ import { createSupabase } from '../core/supabase';
 import { installTouchAdapter } from '../core/touch';
 import { tutorialGarden } from '../core/tutorial';
 import { BoardToggleButton } from '../core/transfer';
-import { EXTRAS } from '../core/extras';
-import { exampleGarden, GARDEN_EXAMPLES } from '../core/example-gardens';
 import { forgetDevice } from '../core/web-push';
 
 function link(host: HTMLElement, text: string, href: string) {
@@ -29,7 +25,6 @@ function page(host: HTMLElement, title: string): HTMLElement {
     const nav = content.createEl('nav', { attr: { 'aria-label': 'Main navigation' } });
     link(nav, 'My garden', '/');
     link(nav, 'Tutorial', '/tutorial');
-    link(nav, 'Examples', '/examples');
     link(nav, 'About', '/about/');
     content.createEl('h1', { text: title });
     return content;
@@ -42,13 +37,6 @@ export function missingPage(host: HTMLElement) {
 }
 
 export async function tutorialPage(host: HTMLElement) {
-    if (EXTRAS) {
-        const client = createSupabase();
-        if (client) {
-            const { data: { session } } = await client.auth.getSession();
-            if (!session?.user.id || session.user.is_anonymous) return location.replace('/?tour');
-        }
-    }
     document.title = 'Tutorial garden · cells.garden';
     applyScene();
     const store = new LocalStore(`${LOCAL_KEY}/tutorial`, tutorialGarden);
@@ -67,50 +55,7 @@ export async function tutorialPage(host: HTMLElement) {
     menu.addEventListener('click', () => openMenu([
         { label: 'Practice here. Changes stay on this device.', heading: true },
         { label: 'My garden', onClick: () => location.assign('/') },
-        { label: 'Example gardens', onClick: () => location.assign('/examples') },
-        EXTRAS ? helpItem(() => location.assign('/about/'), [['Garden tour', () => location.assign('/?tour')]])
-            : { label: 'About cells.garden', onClick: () => location.assign('/about/') },
-    ], menu));
-}
-
-export async function examplesPage(host: HTMLElement) {
-    const selected = new URLSearchParams(location.search).get('example');
-    const example = GARDEN_EXAMPLES.find(item => item.id === selected) ?? GARDEN_EXAMPLES[0];
-    document.title = `${example.name} · Example gardens · cells.garden`;
-    applyScene();
-    const assets = new AssetManager();
-    const store = new LocalStore(`${LOCAL_KEY}/examples/${example.id}`, () => {
-        const garden = exampleGarden(example.id);
-        for (const plant of garden.projects) {
-            for (const layer of ['stem', 'flowers', 'roots', 'minerals'] as const) {
-                for (const cell of plant[layer]) {
-                    const spriteId = `${plant.plantType}_${cell.id.slice(plant.id.length + 1)}`;
-                    cell.imagePath = assets.ownSprite(spriteId, layer, plant.plantType) ?? undefined;
-                }
-            }
-        }
-        return garden;
-    });
-    const app = new GardenApp(store);
-    await app.mount(host);
-    window.garden = app;
-    installTouchAdapter(host);
-    new BoardToggleButton(host, false);
-    await new Promise<void>(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
-    app.view?.fitGarden();
-    const menu = host.createEl('button', { cls: 'auth-pill', text: `Example · ${example.name}`, attr: { type: 'button' } });
-    menu.addEventListener('click', () => openMenu([
-        { label: example.detail, heading: true },
-        { label: `${app.gardenData.length} ${app.gardenData.length === 1 ? 'plant' : 'plants'} · ${app.gardenData.reduce((total, plant) =>
-            total + plant.stem.length + plant.flowers.length + plant.roots.length + plant.minerals.length, 0)} entries`, heading: true },
-        { label: 'Fictional histories. Edits stay on this device.', heading: true },
-        ...GARDEN_EXAMPLES.map(item => ({
-            label: item.name, active: item.id === example.id,
-            onClick: () => location.assign(`/examples?example=${item.id}`),
-        })),
-        { label: 'Fit garden', onClick: () => app.view?.fitGarden() },
-        { label: 'My garden', onClick: () => location.assign('/') },
-        { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') },
+        { label: 'About cells.garden', onClick: () => location.assign('/about/') },
     ], menu));
 }
 
@@ -195,13 +140,10 @@ export function profilePage(host: HTMLElement, id: string) {
 }
 
 /** Links for builds without the account menu. */
-export function localNavigation(host: HTMLElement, openAppearance: () => void, openChanges?: () => void) {
+export function localNavigation(host: HTMLElement, openAppearance: () => void) {
     const nav = host.createEl('nav', { cls: 'local-navigation', attr: { 'aria-label': 'Garden navigation' } });
-    if (EXTRAS) nav.addClass('has-garden-menu');
     link(nav, 'Tutorial', '/tutorial');
-    link(nav, 'Examples', '/examples');
-    if (!EXTRAS) nav.createEl('button', { type: 'button', text: 'Appearance' }).onclick = openAppearance;
-    if (!EXTRAS && openChanges) nav.createEl('button', { type: 'button', text: "What's new" }).onclick = openChanges;
+    nav.createEl('button', { type: 'button', text: 'Appearance' }).onclick = openAppearance;
     link(nav, 'About', '/about/');
     if (location.pathname === '/') history.replaceState(null, '', gardenPath('local') + location.search + location.hash);
 }

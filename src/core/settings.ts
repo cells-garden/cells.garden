@@ -7,7 +7,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { GardenApp } from './app';
 import { accessibilitySettings } from './accessibility';
 import { avatarEl } from './avatar';
-import { EXTRAS } from './extras';
 import { AvatarEditorModal } from './avatar-editor';
 import { hourOf, skyAt, skyGradient, timeOf } from './garden-settings';
 import { ICONS } from './icons';
@@ -34,11 +33,7 @@ export interface SettingsAccount {
 const randomSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
 
 export class SettingsModal extends Modal {
-    constructor(
-        private readonly account: SettingsAccount | null,
-        private readonly app: GardenApp | null = null,
-        private readonly openAppearance?: () => void,
-    ) {
+    constructor(private readonly account: SettingsAccount | null, private readonly app: GardenApp | null = null) {
         super();
     }
 
@@ -53,15 +48,6 @@ export class SettingsModal extends Modal {
         contentEl.createEl('h2', { text: this.app ? 'Settings' : 'Profile' });
         const status = contentEl.createDiv({ cls: 'auth-status', attr: { role: 'status' } });
         const say = (text: string) => status.setText(text);
-
-        // Keep Settings mounted under the editor, even while the profile loads.
-        const openAppearance = this.openAppearance;
-        if (EXTRAS && this.app && openAppearance) {
-            new Setting(contentEl).setName('Themes, colors and fonts').addButton(button => {
-                button.setButtonText('Appearance').onClick(openAppearance);
-                button.buttonEl.setAttribute('aria-haspopup', 'dialog');
-            });
-        }
 
         if (this.account) {
             const { client, userId, onAvatar } = this.account;
@@ -160,7 +146,7 @@ export class SettingsModal extends Modal {
         gardenSettings(contentEl.createDiv(), this.app);
 
         new Setting(contentEl)
-            .setName(EXTRAS ? 'Shortcuts & gestures' : 'Keyboard shortcuts')
+            .setName('Keyboard shortcuts')
             .addButton((b) => b.setButtonText('Show').onClick(() => {
                 this.close();
                 new ShortcutsModal().open();

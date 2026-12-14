@@ -18,8 +18,7 @@ import { settingsFrom, type Garden, type GardenSettings, type LayerName, type Pr
 type Prefer = 'local' | 'remote';
 
 const LAYERS: LayerName[] = ['roots', 'stem', 'flowers', 'minerals'];
-const PROJECT_FIELDS = ['name', 'seed', 'seedImagePath', 'standby', 'hue', 'plantType', 'sharedPlantId', 'tags', 'description',
-    'dueAt', 'createdAt', 'updatedAt'] as const;
+const PROJECT_FIELDS = ['name', 'seed', 'seedImagePath', 'standby', 'hue', 'plantType', 'sharedPlantId', 'tags', 'description'] as const;
 
 /** JSON with sorted keys, so two equal objects compare equal whatever their key order. */
 function canonical(value: unknown): string {
@@ -49,9 +48,6 @@ function mergeFields<T extends object>(base: T | undefined, local: T, remote: T,
         if (same(l[key], r[key])) value = r[key];
         else if (b && same(l[key], b[key])) value = r[key];
         else if (b && same(r[key], b[key])) value = l[key];
-        else if (key === 'updatedAt' && typeof r[key] === 'string' && typeof l[key] === 'string') {
-            value = Date.parse(l[key]) > Date.parse(r[key]) ? l[key] : r[key];
-        }
         else value = prefer === 'remote' ? r[key] : l[key];
         if (value !== undefined) out[key] = value;
     }
@@ -124,14 +120,6 @@ function mergeProject(b: ProjectData | undefined, l: ProjectData, r: ProjectData
     for (const layer of LAYERS) {
         merged[layer] = mergeList(b ? b[layer] : null, l[layer] ?? [], r[layer] ?? [], prefer, mergeFields);
     }
-    if (b?.setAside || l.setAside || r.setAside) {
-        const aside = mergeList(b ? b.setAside ?? [] : null, l.setAside ?? [], r.setAside ?? [], prefer, mergeFields);
-        // A concurrent edit can win over removal from the original layer.
-        // In that case the live cell already exists and must not be restored twice.
-        const live = new Set(LAYERS.flatMap(layer => merged[layer].map(cell => cell.id)));
-        merged.setAside = aside.filter(item => !live.has(item.id));
-        if (!merged.setAside.length) delete merged.setAside;
-    }
     return merged;
 }
 
@@ -170,22 +158,20 @@ export { same as sameData };
 
 export function mergeGardens(base: Garden | null, local: Garden, remote: Garden, now: () => string = () => new Date().toISOString()): Garden {
     const prefer: Prefer = base ? 'remote' : 'local';
-    const pressed = { ...base?.pressedProjects, ...local.pressedProjects, ...remote.pressedProjects };
     const projects = mergeList(
         base ? byOrder(base.projects) : null,
         byOrder(local.projects),
         byOrder(remote.projects),
         prefer,
         mergeProject,
-    ).filter(p => !Object.hasOwn(pressed, p.id)).map((p, i) => (p.order === i ? p : { ...p, order: i }));
+    ).map((p, i) => (p.order === i ? p : { ...p, order: i }));
     const settings = mergeSettings(base?.settings, local.settings, remote.settings, prefer);
 
     const unchanged = same(projects, byOrder(remote.projects).map((p, i) => (p.order === i ? p : { ...p, order: i })))
-        && same(pressed, remote.pressedProjects ?? {}) && same(settings, remote.settings);
+        && same(settings, remote.settings);
     return {
         version: 1,
         projects,
-        ...(Object.keys(pressed).length ? { pressedProjects: pressed } : {}),
         settings,
         updatedAt: unchanged ? remote.updatedAt : now(),
     };

@@ -34,7 +34,6 @@ export interface AuthOptions {
     onClient?: (client: SupabaseClient) => void;
     /** One extra line under the heading, e.g. why sign-in is being asked for. */
     note?: string;
-    hideHeading?: boolean;
 }
 
 /** The typed address trimmed, or null after saying on `status` that it is not one. */
@@ -56,6 +55,9 @@ function onEnter(input: HTMLInputElement, run: () => void) {
 }
 
 class SignInModal extends Modal {
+    /** Shared by every step, so switching between them never retypes it. */
+    private email = '';
+
     constructor(private readonly client: SupabaseClient, private readonly options: AuthOptions, private readonly onClosed: () => void) {
         super();
     }
@@ -67,55 +69,40 @@ class SignInModal extends Modal {
     }
 
     onOpen() {
-        new SignInForm(this.contentEl, this.client, this.options, () => this.close()).showPasswordStep();
+        this.showPasswordStep();
     }
-}
-
-export class SignInForm {
-    private email = '';
-
-    constructor(
-        private readonly contentEl: HTMLElement,
-        private readonly client: SupabaseClient,
-        private readonly options: AuthOptions,
-        private readonly close: () => void,
-    ) {}
 
     /** The Email field of both ways in; Enter runs `submit`. */
-    private emailField(submit: () => void, focus = true) {
+    private emailField(submit: () => void) {
         new Setting(this.contentEl)
             .setName('Email')
             .addText((text) => {
                 text.setPlaceholder('you@example.com');
                 text.setValue(this.email);
                 text.inputEl.type = 'email';
-                text.inputEl.setAttribute('aria-label', 'Email');
                 text.inputEl.autocomplete = 'email';
                 text.onChange((v) => { this.email = v; });
                 onEnter(text.inputEl, submit);
-                if (focus) window.setTimeout(() => text.inputEl.focus(), 50);
+                window.setTimeout(() => text.inputEl.focus(), 50);
             });
     }
 
     /** The default way in: email and password, no message sent either way. */
-    showPasswordStep(focus = true) {
+    private showPasswordStep() {
         const { contentEl } = this;
         contentEl.empty();
-        const note = this.options.note;
-        if (note?.startsWith('Sign in to ')) contentEl.createEl('h2', { cls: 'auth-note', text: note });
-        else if (!this.options.hideHeading) {
-            contentEl.createEl('h2', { text: 'Sign in' });
-            if (note) contentEl.createEl('p', { cls: 'auth-note', text: note });
-        }
+        contentEl.createEl('h2', { text: 'Sign in' });
+        if (this.options.note) contentEl.createEl('p', { cls: 'auth-note', text: this.options.note });
+        contentEl.createEl('p', { text: 'Syncs to every device you sign in on.' });
 
-        const status = contentEl.createDiv({ cls: 'auth-status', attr: { role: 'status' } });
+        const status = contentEl.createDiv('auth-status');
         const google = contentEl.createEl('button', { type: 'button', cls: 'auth-google' });
         setIcon(google.createSpan('auth-google-mark'), ICONS.google);
         google.createSpan({ text: 'Continue with Google' });
         google.addEventListener('click', () => void this.continueWithGoogle(status));
         contentEl.createDiv({
             cls: 'auth-or',
-            text: 'or use email',
+            text: 'or sign in with an existing email + password. New account? Use Google or the emailed link so your address is verified.',
         });
         contentEl.appendChild(status);
 
@@ -139,13 +126,12 @@ export class SignInForm {
                 : `Could not sign in: ${error.message}`);
         };
 
-        this.emailField(() => void submit(), focus);
+        this.emailField(() => void submit());
         new Setting(contentEl)
             .setName('Password')
             .addText((text) => {
                 text.setPlaceholder('••••••••');
                 text.inputEl.type = 'password';
-                text.inputEl.setAttribute('aria-label', 'Password');
                 text.inputEl.autocomplete = 'current-password';
                 text.onChange((v) => { password = v; });
                 onEnter(text.inputEl, () => void submit());
@@ -187,7 +173,7 @@ export class SignInForm {
         contentEl.createEl('h2', { text: 'Sign in by email' });
         contentEl.createEl('p', { text: 'We send a sign-in link. No password needed.' });
 
-        const status = contentEl.createDiv({ cls: 'auth-status', attr: { role: 'status' } });
+        const status = contentEl.createDiv('auth-status');
 
         const submit = async () => {
             const value = validEmail(this.email, status);
@@ -222,7 +208,7 @@ export class SignInForm {
             : `Open the link we sent to ${email} on this device. If the email includes a numeric code, you can also enter it here.` });
 
         let code = '';
-        const status = contentEl.createDiv({ cls: 'auth-status', attr: { role: 'status' } });
+        const status = contentEl.createDiv('auth-status');
 
         let checking = false;
         const verify = async () => {
@@ -250,7 +236,6 @@ export class SignInForm {
             .setName('Code')
             .addText((text) => {
                 text.setPlaceholder(desktop ? 'Desktop code' : 'Email code');
-                text.inputEl.setAttribute('aria-label', 'Code');
                 if (!desktop) text.inputEl.inputMode = 'numeric';
                 text.inputEl.autocomplete = 'one-time-code';
                 text.onChange((v) => { code = v; });

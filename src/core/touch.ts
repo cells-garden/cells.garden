@@ -1,6 +1,3 @@
-import { EXTRAS } from './extras';
-import { WEB_PUSH } from './web-push';
-
 /**
  * Touch for Max's garden view, without changing it.
  *
@@ -10,7 +7,6 @@ import { WEB_PUSH } from './web-push';
  * view the mouse events it already understands:
  *
  *  - tap a cell that is already selected: dblclick (edit)
- *  - tap two cells in one list: select through them. Two fingers on one cell toggle it.
  *  - hold a cell or seed and let go without moving: contextmenu (menu)
  *  - drag the divider: mousedown on it, then mousemove / mouseup on window
  *
@@ -23,11 +19,8 @@ const CELL = '.garden-item, .seed-content, .garden-peek-chip';
 /** How long a finger rests on a cell (or, in the garden, a plant part) for its menu. */
 export const HOLD_MS = 450;
 const MOVE_TOLERANCE = 8;
-const boardGestures = EXTRAS && WEB_PUSH;
-const editing = 'input, textarea, select, [contenteditable="true"], .is-editing, .is-draft';
-const dragging = '.sortable-ghost, .sortable-column-ghost, .sortable-fallback';
 
-function mouse(type: string, touch: Touch, target: EventTarget, extra: MouseEventInit = {}, cancelled = false) {
+function mouse(type: string, touch: Touch, target: EventTarget, extra: MouseEventInit = {}) {
     const init: MouseEventInit = {
         bubbles: true,
         cancelable: true,
@@ -38,73 +31,25 @@ function mouse(type: string, touch: Touch, target: EventTarget, extra: MouseEven
         button: type === 'contextmenu' ? 2 : 0,
         ...extra,
     };
-    const event = new MouseEvent(type, init);
-    if (cancelled) event.preventDefault();
-    target.dispatchEvent(event);
-}
-
-// Only direct, saved cells in the same list can form a range. Keep the actual
-// nodes so a redraw during a tap cannot select a replacement with the same ID.
-function boardPair(host: HTMLElement, event: TouchEvent, firstAt: number | undefined) {
-    const [a, b] = Array.from(event.touches);
-    const cell = (touch: Touch) => touch.target instanceof Element && !touch.target.closest(editing)
-        ? touch.target.closest<HTMLElement>('.kanban-list > .garden-item[data-id]') : null;
-    const from = cell(a);
-    const to = cell(b);
-    if (!from || !to || !host.contains(from) || !host.contains(to) || host.querySelector(dragging)) return;
-    const list = from.parentElement;
-    const doc = host.ownerDocument;
-    const now = Date.now();
-    const began = firstAt ?? (event.changedTouches.length === 2 ? now : 0);
-    const scale = doc.defaultView?.visualViewport?.scale;
-    const blocked = () => doc.activeElement?.closest(editing) ||
-        host.querySelector(dragging + ', .sortable-chosen, .is-editing, .is-draft');
-    let valid = event.touches.length === 2 && list === to.parentElement && !blocked() && now - began < 150;
-    return {
-        cancel() { valid = false; },
-        track(touches: TouchList) {
-            for (const finger of Array.from(touches)) {
-                const start = finger.identifier === a.identifier ? a : b;
-                if (start.identifier !== finger.identifier ||
-                    Math.hypot(finger.clientX - start.clientX, finger.clientY - start.clientY) >= MOVE_TOLERANCE) valid = false;
-            }
-        },
-        select() {
-            // End before the board's 250 ms drag delay. A pinch or a change
-            // in browser scale must never count as a two-finger tap.
-            if (!valid || Date.now() - began >= 240 || scale !== doc.defaultView?.visualViewport?.scale || blocked() ||
-                !list?.isConnected || from.parentElement !== list || to.parentElement !== list) return;
-            if (from === to) mouse('click', a, from, { ctrlKey: true });
-            else {
-                mouse('click', a, from);
-                mouse('click', b, to, { shiftKey: true });
-            }
-        },
-    };
+    target.dispatchEvent(new MouseEvent(type, init));
 }
 
 export function installTouchAdapter(host: HTMLElement): void {
     let start: { x: number; y: number; t: number; cell: HTMLElement | null; wasSelected: boolean } | null = null;
-    let pair: ReturnType<typeof boardPair>;
     let resizing = false;
     let resizeTouch: Touch | null = null;
-    const finishResize = (cancelled = false) => {
-        if (resizing && resizeTouch) mouse('mouseup', resizeTouch, window, {}, cancelled);
+    const finishResize = () => {
+        if (resizing && resizeTouch) mouse('mouseup', resizeTouch, window);
         resizing = false;
         resizeTouch = null;
     };
 
     const onStart = (e: TouchEvent) => {
         if (e.touches.length !== 1) {
-            if (boardGestures && e.touches.length > 1) {
-                if (pair) pair.cancel();
-                else pair = boardPair(host, e, start?.t);
-            }
-            finishResize(true);
+            finishResize();
             start = null;
             return;
         }
-        pair = undefined;
         const touch = e.touches[0];
         const target = e.target as HTMLElement;
 
@@ -127,11 +72,6 @@ export function installTouchAdapter(host: HTMLElement): void {
     };
 
     const onMove = (e: TouchEvent) => {
-        if (pair) {
-            pair.track(e.touches);
-            e.stopPropagation();
-            return;
-        }
         const touch = e.touches[0];
         if (!touch) return;
         if (resizing) {
@@ -144,15 +84,6 @@ export function installTouchAdapter(host: HTMLElement): void {
     };
 
     const onEnd = (e: TouchEvent) => {
-        if (pair) {
-            if (e.cancelable) e.preventDefault();
-            pair.track(e.changedTouches);
-            if (e.touches.length) return;
-            const finished = pair;
-            pair = undefined;
-            finished.select();
-            return;
-        }
         const touch = e.changedTouches[0];
         if (resizing) {
             if (touch) resizeTouch = touch;
@@ -164,7 +95,7 @@ export function installTouchAdapter(host: HTMLElement): void {
         if (!s || !s.cell || !touch || !s.cell.isConnected) return;
         // A drag that Sortable moved is not a tap or a hold. (A hold alone only marks the
         // cell chosen; the ghost appears once it actually moves.)
-        if (document.querySelector(dragging)) return;
+        if (document.querySelector('.sortable-ghost, .sortable-column-ghost, .sortable-fallback')) return;
 
         const held = Date.now() - s.t;
         if (held >= HOLD_MS) {
@@ -177,25 +108,14 @@ export function installTouchAdapter(host: HTMLElement): void {
     };
 
     const onCancel = () => {
-        pair = undefined;
         start = null;
-        finishResize(true);
+        finishResize();
     };
 
     host.addEventListener('touchstart', onStart, { passive: false });
     host.addEventListener('touchmove', onMove, { passive: false });
     host.addEventListener('touchend', onEnd, { passive: false });
     host.addEventListener('touchcancel', onCancel);
-    if (boardGestures) {
-        // Sortable listens for movement on the document. Keep two fingers
-        // from starting a drag while still delivering its pointerup/cancel.
-        host.addEventListener('pointermove', e => {
-            if (pair && e.pointerType === 'touch') e.stopPropagation();
-        });
-        host.addEventListener('contextmenu', e => {
-            if (pair) { e.preventDefault(); e.stopPropagation(); }
-        }, true);
-    }
     // iOS shows its own callout on a long press of text; the menu above replaces it.
     const noCallout = (e: Event) => {
         const cell = (e.target as HTMLElement).closest?.(CELL);

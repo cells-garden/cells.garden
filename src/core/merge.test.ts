@@ -30,37 +30,6 @@ function copy<T>(value: T): T {
 const seeds = (g: Garden) => g.projects.map(p => p.seed);
 const stem = (g: Garden, i = 0) => g.projects[i].stem.map(s => s.content);
 
-test('new deadlines and the latest activity survive a concurrent title edit', () => {
-    const base = garden([plant('a', 0, { minerals: [item('sketch')] })]);
-    const local = copy(base), remote = copy(base);
-    local.projects[0].dueAt = '2027-01-01';
-    local.projects[0].minerals[0].dueAt = NOW;
-    local.projects[0].updatedAt = NOW;
-    remote.projects[0].minerals[0].content = 'Sketch the view';
-    remote.projects[0].updatedAt = '2026-09-17T11:30:00.000Z';
-    const [merged] = mergeGardens(base, local, remote, now).projects;
-    assert.equal(merged.dueAt, '2027-01-01');
-    assert.equal(merged.updatedAt, NOW);
-    assert.deepEqual(merged.minerals[0], item('sketch', 'Sketch the view', { dueAt: NOW }));
-});
-
-test('concurrent Weed actions keep both cells available to restore', () => {
-    const base = garden([plant('a', 0, { minerals: [item('first'), item('second')] })]);
-    const local = copy(base), remote = copy(base);
-    for (const [position, view] of [local, remote].entries()) {
-        const p = view.projects[0];
-        p.setAside = [{ ...p.minerals.splice(position, 1)[0], layer: 'minerals', position }];
-    }
-    const merged = mergeGardens(base, local, remote, now).projects[0];
-    assert.deepEqual(merged.minerals, []);
-    assert.deepEqual(merged.setAside?.map(cell => cell.id).sort(), ['first', 'second']);
-    const concurrent = copy(base);
-    concurrent.projects[0].minerals[0].note = 'Written meanwhile';
-    const edited = mergeGardens(base, local, concurrent, now).projects[0];
-    assert.equal(edited.minerals[0].note, 'Written meanwhile');
-    assert.equal(edited.setAside, undefined);
-});
-
 test('nothing changed locally: the result is remote, timestamp included', () => {
     const base = garden([plant('a', 0, { stem: [item('s1')] })]);
     const remote = copy(base);
@@ -244,20 +213,4 @@ test('a shared plant carries its description to everyone who has it', () => {
     const merged = mergePlant(base, local, remote);
     assert.equal(merged.description, 'For the allotment');
     assert.deepEqual(merged.stem.map(s => s.content), ['theirs']);
-});
-
-test('pressing a plant survives stale edits, offline unions and realtime updates in either order', () => {
-    const initial = garden([plant('book', 0), plant('rose', 1)]);
-    const stale = copy(initial);
-    stale.projects[0].minerals.push(item('late'));
-    stale.projects[1].roots.push(item('keep'));
-    const pressed = garden([plant('rose', 0)], { pressedProjects: { book: NOW } });
-    for (const base of [initial, null]) {
-        for (const [a, b] of [[stale, pressed], [pressed, stale]]) {
-            const result = mergeGardens(base, a, b, now);
-            assert.deepEqual(seeds(result), ['rose']);
-            assert.deepEqual(result.pressedProjects, { book: NOW });
-            assert.equal(result.projects[0].roots[0].id, 'keep');
-        }
-    }
 });

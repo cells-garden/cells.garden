@@ -27,7 +27,6 @@ assert(header('Strict-Transport-Security').includes('includeSubDomains'));
 assert(header('X-Content-Type-Options') === 'nosniff');
 assert(header('X-Frame-Options') === 'DENY');
 assert(header('Permissions-Policy').includes('camera=()'));
-assert.deepEqual(header('Permissions-Policy').match(/microphone=[^,]+/g), ['microphone=("https://dev.cells.garden")']);
 
 const callbackHeaders = vercel.headers?.find((h) => h.source === '/privacy/oauth-return.html')?.headers ?? [];
 assert(callbackHeaders.some((h) => h.key === 'Cache-Control' && /no-store/.test(h.value)));
@@ -195,9 +194,6 @@ function buildFiles() {
 }
 
 const secretPatterns = [
-    [/\bsk-proj-[A-Za-z0-9_-]{48,}/, 'a private project key'],
-    [/\bAQ\.[A-Za-z0-9_-]{45,}/, 'a private service key'],
-    [/^\s*(?:export\s+)?(?:VITE_)?PIP_(?:AGENT_)?KEY\s*=\s*\S+/m, 'a companion credential assignment'],
     [/\bntn_[A-Za-z0-9_-]{30,}/, 'a Notion integration token'],
     [/^\s*(?:export\s+)?(?:VITE_)?NOTION_(?:API_KEY|TOKEN|ACCESS_TOKEN)\s*=\s*\S+/m, 'a Notion credential assignment'],
     [/-----BEGIN (?:EC |ENCRYPTED )?PRIVATE KEY-----/, 'a PEM private key'],

@@ -1,15 +1,7 @@
 // --- Data model ---
 // Unchanged from the Obsidian plugin, minus the vault folder setting.
 
-export interface GardenDates {
-    createdAt?: string;
-    updatedAt?: string;
-    dueAt?: string;
-}
-
-export interface LayerItem extends GardenDates {
-    completedAt?: string;
-    completedBy?: string;
+export interface LayerItem {
     id: string;
     content: string;
     /** Bold text ranges, in UTF-16 offsets with an exclusive end. Independent of plant highlighting. */
@@ -31,7 +23,7 @@ export interface LayerItem extends GardenDates {
     assignees?: string[];
 }
 
-export interface ProjectData extends GardenDates {
+export interface ProjectData {
     id: string;
     name: string;
     seed: string;
@@ -54,8 +46,6 @@ export interface ProjectData extends GardenDates {
      * travels with the plant and merges with it.
      */
     description?: string;
-    /** Reversible Weed and Prune actions retain the cell and its former place. */
-    setAside?: (LayerItem & { layer: LayerName; position: number })[];
     roots: LayerItem[];
     stem: LayerItem[];
     flowers: LayerItem[];
@@ -140,7 +130,11 @@ export interface GardenSettings {
     /** '#rrggbb' for the stem and flowers of a plant in standby; '' is the usual dark green. */
     silhouetteColor: string;
     standbyHidesMinerals: boolean;
-    /** Legacy flags retained for older gardens. Pip now lives in every dev garden. */
+    /**
+     * Pets are switched on per garden, one `pet<Name>` flag each; a pet's key
+     * is its entry in pets.ts. The gnome is an item now, so nothing reads its
+     * flag, but gardens in the wild still carry it.
+     */
     petGnome: boolean;
     petCrow: boolean;
     /** What stands in the garden, back to front. */
@@ -162,7 +156,6 @@ export const DEFAULT_SKY_NODES: readonly SkyNode[] = [
 export interface Garden {
     version: 1;
     projects: ProjectData[];
-    pressedProjects?: Record<string, string>;
     settings: GardenSettings;
     /** ISO timestamp of the last save; last-write-wins when syncing. */
     updatedAt: string;

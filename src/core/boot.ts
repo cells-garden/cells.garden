@@ -10,13 +10,7 @@ import { GardenApp, type Account } from './app';
 import { assignNotice } from './assign';
 import { AboutModal, helpItem } from './support';
 import { AuthPill, type AuthOptions } from './auth';
-import { menuRow, openMenu, type MenuItem } from './menu';
-import { reflectionMenu } from './reflections';
-import { installLogbookOrientation } from './logbook-orientation';
-import { pipRequest } from './pip-request';
-import { preloadKnowledge } from './pip-knowledge';
-import { openPip } from './pip';
-import { privateReady } from './private-garden';
+import { menuRow, type MenuItem } from './menu';
 import { gardenTags, tagKey } from './tags';
 import { NotificationCenter, sendAssignNotice } from './notifications';
 import { NotificationBell } from './notify-panel';
@@ -28,11 +22,11 @@ import { SharePlantModal } from './share-plant';
 import { FriendsModal } from './friends';
 import { EXTRAS } from './extras';
 import { ItemsModal, offeredItems, shownItems } from './items';
-import { PetsModal } from './pets';
+import { PetsModal, activePetCount } from './pets';
 import { applyScene } from './scene';
 import { SettingsModal, type SettingsAccount } from './settings';
 import { gardenPath, parseRoute, userPath } from './routes';
-import { practiceGarden, tutorialGarden, tutorialPlant } from './tutorial';
+import { tutorialGarden, tutorialPlant } from './tutorial';
 import {
     inviteTokenFromHash,
     joinGarden,
@@ -131,9 +125,6 @@ export interface BootOptions extends AuthOptions {
     routes?: boolean;
     /** Web appearance is device-local. Embedded gardens inherit their host's theme. */
     openAppearance?: () => void;
-    appearanceAction?: (value: string) => { label: string; apply: () => string } | undefined;
-    openTour?: (app: GardenApp) => void;
-    openChanges?: () => void;
     /** A desktop host can close its view independently of the rest of the window. */
     embedded?: {
         signal: AbortSignal;
@@ -154,23 +145,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     let pendingCell: CellTarget | null = ownsHash ? takeCellFromUrl() : null;
 
     // Always start local so the garden shows instantly, signed in or not.
-    const starter = EXTRAS && routes ? practiceGarden : tutorialGarden;
-    const anonymous = new LocalStore(LOCAL_KEY, starter);
+    const anonymous = new LocalStore(LOCAL_KEY, tutorialGarden);
     const app = new GardenApp(anonymous);
-    const appearanceInSettings = EXTRAS && routes ? options.openAppearance : undefined;
-    const settingsItem = (account: SettingsAccount | null): MenuItem => ({
-        label: 'Settings',
-        onClick: () => new SettingsModal(account, app, appearanceInSettings).open(),
-    });
-    const practice = { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') };
-    const openAbout = () => routes ? location.assign('/about/') : new AboutModal().open();
-    const tour = EXTRAS && options.openTour;
-    const guides: [string, () => void][] = tour ? [
-        ['Garden tour', () => tour(app)], [practice.label, practice.onClick],
-    ] : [];
-    if (routes) guides.push(['Example gardens', () => location.assign('/examples')]);
-    if (options.openChanges) guides.push(["What's new", options.openChanges]);
-    const help = helpItem(openAbout, guides);
 
     try {
         await app.mount(host);
@@ -187,24 +163,12 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     // The corner button shows or hides the board. On the host, not in the view,
     // which rebuilds itself.
     new BoardToggleButton(host);
-    if (routes && EXTRAS) installLogbookOrientation(app);
-    let people: People | null = null;
-    const bell = new NotificationBell(host, id => people?.get(id), target => void openCell(target),
-        EXTRAS ? { activity: app.pipActivity, open: () => openPip(app) } : undefined);
 
     // M1: when the build has Supabase config, offer sign-in and sync.
     const supabase = createSupabase();
     if (!supabase) {
         // No pill menu to hold export and import, so they keep a button.
-        if (EXTRAS) {
-            const menu = host.createEl('button', { type: 'button', text: 'Garden', cls: 'garden-files-button' });
-            menu.onclick = () => openMenu([
-                ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
-                help,
-                ...(appearanceInSettings ? [settingsItem(null)] : []),
-                { label: 'Export or import', onClick: () => openGardenFiles(app) },
-            ], menu);
-        } else new GardenFilesButton(app, host);
+        new GardenFilesButton(app, host);
         const route = routes ? parseRoute(location.pathname) : null;
         if (route?.kind === 'garden' && route.id !== 'local') notify(host, 'This build cannot open online gardens. Showing the garden on this device.');
         if (peekPendingJoin()) {
@@ -216,29 +180,22 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
 
     options.onClient?.(supabase);
     const pill = new AuthPill(supabase, host, options);
-    const pipOnline = EXTRAS && routes && location.origin === 'https://dev.cells.garden';
-    let notionNotice = pipOnline && new URL(location.href).searchParams.get('pip-notion');
-    if (notionNotice) history.replaceState(history.state, '', location.pathname);
-    if (pipOnline) app.signInForPip = () => pill.signIn('Sign in to chat with Pip.');
     let offline: LocalStore | null = null;
     app.onSyncState = state => pill.setSyncState(state === 'local' && app.store === offline ? 'error' : state);
     app.accounts = true;
 
     let currentUser: string | null = null;
-    if (EXTRAS && routes) app.requirePlantSignIn = () => {
-        if (currentUser && app.account?.userId === currentUser && app.store !== anonymous) return false;
-        if (currentUser) notify(host, 'Opening your garden…');
-        else pill.signIn('Sign in to plant a seed.');
-        return true;
-    };
     /** The shared garden on screen, or null for the user's own. */
     let shared: OpenGarden | null = null;
     /** Keeps collaborative plants in step while someone is signed in. */
     let plants: PlantSync | null = null;
+    /** Who people are and who can see what, while someone is signed in. */
+    let people: People | null = null;
     /** The signed-in user's notifications. */
     let center: NotificationCenter | null = null;
     /** The row id of the signed-in user's own garden, once asked; it never changes. */
     let ownId: string | null = null;
+    const bell = new NotificationBell(host, (id) => people?.get(id), (target) => void openCell(target));
 
     const ownGardenRow = async (uid: string): Promise<string | null> => {
         ownId ??= (await ownGardenId(supabase, uid).catch(() => null))?.id ?? null;
@@ -255,7 +212,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             const gardenId = shared?.id ?? ownId;
             return gardenId ? directory.cached(gardenId, project.sharedPlantId ?? null) : null;
         },
-        loadPeopleFor: async (project, fresh) => directory.load(await openGardenRow(uid), project.sharedPlantId ?? null, fresh),
+        loadPeopleFor: async (project) => directory.load(await openGardenRow(uid), project.sharedPlantId ?? null),
         assigned: (project, item, added) => {
             void openGardenRow(uid).then(async (gardenId) => {
                 if (project.sharedPlantId) await plants?.flush(project.sharedPlantId);
@@ -313,7 +270,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         const seed = app.store === anonymous && (!claimedBy || claimedBy === uid) ? app.toGarden() : null;
         await app.useStore(new SupabaseStore(supabase, uid), {
             mirror: new LocalStore(`${LOCAL_KEY}/user/${uid}`),
-            seed: seed ?? starter(),
+            seed: seed ?? tutorialGarden(),
             onSeedUsed: () => { if (seed) claimAnonymousGarden(uid); },
         });
         shared = null;
@@ -547,42 +504,31 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         if (offline && app.store === offline && reconnect) void syncNow();
     }, { signal: embedded.signal });
 
-    const newGarden = async (uid: string, name: string, open = true) => {
-        if (uid !== currentUser || uid !== app.account?.userId) throw new Error('Sign in to create a garden.');
-        const space = await createSpace(supabase, uid, name);
-        if (open && uid === currentUser) await openGarden(uid, space);
-    };
-    const updateGardenLabel = (uid: string, id: string, name: string) => {
-        if (currentUser !== uid || (shared?.id ?? ownId) !== id) return;
-        if (shared) {
-            shared = { ...shared, name };
-            writeJson(activeKey(uid), shared);
-        }
-        pill.setLabel(name);
-    };
-    const accountMenu = async (): Promise<MenuItem[]> => {
+    pill.setMenu(async (): Promise<MenuItem[]> => {
         const uid = currentUser;
+        const petCount = activePetCount(app.settings);
         const itemCount = shownItems(app.settings).length;
         const itemsMenu = EXTRAS && offeredItems().length > 0 ? [{
             label: 'Items',
             sub: itemCount ? itemCount + ' placed' : undefined,
             onClick: () => new ItemsModal(app).open(),
         }] : [];
+        const openAbout = () => routes ? location.assign('/about/') : new AboutModal().open();
+        const about: MenuItem = { label: 'About', onClick: openAbout };
         // The practice garden, display settings and About are available before
         // sign-in. auth.ts puts Sign in first.
         // Tags stay while the garden has them, so hidden plants can come back.
         // Export or import is among the rest, so the guide and the about page
         // say a backup on the website comes with signing in; a new account
         // starts with this browser's garden (the seed in openGarden above).
-        const appearance = !appearanceInSettings && options.openAppearance ? [{ label: 'Appearance', onClick: options.openAppearance }] : [];
+        const appearance = options.openAppearance ? [{ label: 'Appearance', onClick: options.openAppearance }] : [];
         if (!uid && routes) {
             return [
-                ...(tour ? [] : [practice]),
-                ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
+                { label: 'Tutorial garden', onClick: () => location.assign('/tutorial') },
                 ...itemsMenu,
                 ...appearance,
-                settingsItem(null),
-                help,
+                { label: 'Settings', onClick: () => new SettingsModal(null, app).open() },
+                about,
                 ...tagsMenu(app),
             ];
         }
@@ -595,32 +541,28 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             },
             onName: (name) => people?.updateMe({ name }),
         } : null;
-        const files = { label: 'Export or import', onClick: () => openGardenFiles(app) };
-        const profile = account && {
-            label: 'My profile',
-            onClick: () => {
-                if (routes) location.assign(userPath(account.userId));
-                else new SettingsModal(account).open();
-            },
-        };
-        const profileItems: MenuItem[] | null = EXTRAS && routes && profile ? [profile, files] : null;
         const common: MenuItem[] = [
-            ...(profile ? [profileItems ? { label: 'Profile', group: profileItems } : profile] : []),
-            ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
-            ...(EXTRAS && privateReady(app) ? reflectionMenu(app) : []),
-            ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
-                : !uid && !(EXTRAS && routes) ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
-            ...itemsMenu,
-            ...(!EXTRAS ? [{
-                label: 'Pets',
-                sub: 'Off',
-                onClick: () => new PetsModal().open(),
+            ...(account ? [{
+                label: 'My profile',
+                onClick: () => {
+                    if (routes) location.assign(userPath(account.userId));
+                    else new SettingsModal(account).open();
+                },
             }] : []),
+            ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
+            ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
+                : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
+            ...itemsMenu,
+            {
+                label: 'Pets',
+                sub: petCount ? petCount + ' on' : 'Off',
+                onClick: () => new PetsModal(app).open(),
+            },
             ...tagsMenu(app),
             ...appearance,
-            settingsItem(account),
-            ...(profileItems ? [] : [files]),
-            help,
+            { label: 'Settings', onClick: () => new SettingsModal(account, app).open() },
+            { label: 'Export or import', onClick: () => openGardenFiles(app) },
+            helpItem(openAbout),
         ];
         if (!uid || (embedded && (reconnect || !navigator.onLine)) || !(await sharingAvailable(supabase))) return common;
         const sharing = await Promise.all([
@@ -637,7 +579,14 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         if (own && currentUser === uid) ownId = own.id;
 
         /** A garden was renamed: when it is the one on screen, the pill (and the remembered garden) say so. */
-        const renamed = (id: string, name: string) => updateGardenLabel(uid, id, name);
+        const renamed = (id: string, name: string) => {
+            if (currentUser !== uid || (shared?.id ?? ownId) !== id) return;
+            if (shared) {
+                shared = { ...shared, name };
+                writeJson(activeKey(uid), shared);
+            }
+            pill.setLabel(name);
+        };
         // The garden on screen may have been renamed elsewhere since it opened.
         const onScreen = shared ? [...spaces, ...gardens].find(g => g.id === shared?.id) : own;
         if (onScreen) renamed(onScreen.id, onScreen.name);
@@ -706,7 +655,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             }).open(),
         });
 
-        const heading: MenuItem = {
+        const items: MenuItem[] = [{
             label: 'Gardens',
             heading: true,
             button: {
@@ -714,14 +663,13 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 label: 'New garden space',
                 onClick: () => new NewSpaceModal(async (name) => {
                     try {
-                        await newGarden(uid, name);
+                        await openGarden(uid, await createSpace(supabase, uid, name));
                     } catch (e) {
                         notify(host, `Could not make the space: ${(e as Error).message}`);
                     }
                 }).open(),
             },
-        };
-        const items: MenuItem[] = [{
+        }, {
             label: 'My garden',
             active: !shared,
             onClick: () => { openGarden(uid, null).catch(fail); },
@@ -749,39 +697,14 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 actions: [leaveItem(g)],
             });
         }
-        const switcher: MenuItem[] = EXTRAS ? [{
-            label: 'Gardens',
-            group: [...items, { label: 'New garden space', onClick: heading.button?.onClick }],
-        }] : [heading, ...items];
-        (profileItems ?? switcher).push({
+        items.push({
             label: 'Friends',
             sub: offers.length ? `${offers.length} new` : undefined,
             onClick: () => new FriendsModal(supabase, uid, plantOffered,
                 routes ? (id) => location.assign(userPath(id)) : undefined).open(),
         });
-        return [...switcher, ...common];
-    };
-    pill.setMenu(accountMenu);
-    if (EXTRAS && routes) app.pipTools = {
-        menu: accountMenu,
-        newGarden,
-        async manage(command, current) {
-            const uid = currentUser;
-            if (!uid || !(app.store instanceof SupabaseStore)) throw new Error('Sign in to manage gardens.');
-            const store = app.store;
-            if (!await openGardenRow(uid) && !shared) await app.saveGardenData();
-            const active = await openGardenRow(uid);
-            if (!active || !current()) throw new Error('Open a synced garden first.');
-            const { manageGarden } = await import('./pip-gardens');
-            return manageGarden(supabase, app, command, {
-                uid, active, current, renamed: (id, name) => updateGardenLabel(uid, id, name),
-                leave: () => openGarden(uid, null), refresh: () => store.refresh(),
-            });
-        },
-        gardenName: () => shared?.name ?? (currentUser && pill.el.querySelector('.auth-pill-label')?.textContent || 'My garden'),
-        appearance: options.appearanceAction,
-        openAppearance: options.openAppearance,
-    };
+        return [...items, ...common];
+    });
 
     let askedToSignIn = false;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -804,7 +727,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             } else if (route.kind === 'home') showGardenAddress('local', 'replace');
         }
         if (uid === currentUser) return; // token refresh, same user
-        if (EXTRAS) app.preparePrivateUser(uid);
         currentUser = uid;
         reconnect = null;
         offline = null;
@@ -826,7 +748,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 const directory = new People(supabase, uid, () => app.view?.refreshAssignees());
                 people = directory;
                 app.account = makeAccount(uid, directory);
-                if (pipOnline) app.askPip = pipRequest(supabase, uid, preloadKnowledge(supabase, uid));
                 app.view?.refreshAssignees();
                 const inbox = new NotificationCenter(supabase, uid, (n) => notify(host, n.title));
                 center = inbox;
@@ -859,10 +780,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                     await joinPendingPlant(uid, sync);
                     if (currentUser !== uid || plants !== sync) return;
                     reconnect = null;
-                    if (notionNotice) {
-                        openPip(app, undefined, false, undefined, notionNotice);
-                        notionNotice = null;
-                    }
                     getProfile(supabase, uid).then((p) => pill.setAvatar(p.avatar)).catch(() => {});
                     void directory.refresh();
                     void inbox.start();

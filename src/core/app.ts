@@ -2,20 +2,12 @@ import './shim';
 import { AssetManager } from './assets';
 import { GardenView } from './garden';
 import { mergeGardens } from './merge';
-import { stampActivity } from './dates';
 import type { Garden, GardenSettings, LayerItem, ProjectData } from './model';
 import { defaultSettings, emptyGarden, settingsFrom } from './model';
 import type { Person } from './people';
 import { GardenGoneError, readJson, snapshot, writeJson, type GardenStore } from './store';
 import { tagKey } from './tags';
-import { EXTRAS } from './extras';
-import { closePrivate, expectPrivateUser, privateKey, readPrivate, writePrivate } from './private-garden';
-import { decisionsFrom, visiblePlants, type Decision } from './review-state';
-import { linkFlowers, pressedFlowers, recordsFrom } from './logbook-data';
-import type { AskPip } from './pip-request';
-import type { PipTools } from './pip-controls';
 import { upgradeLegacyTutorial } from './tutorial';
-import { PipActivity } from './pip-activity';
 
 export type SyncState = 'local' | 'syncing' | 'synced' | 'error';
 
@@ -30,7 +22,7 @@ export interface Account {
     /** Everyone who can see the cells of `project` in the open garden, you first; null until first asked. */
     peopleFor(project: ProjectData): Person[] | null;
     /** The same, asked of the server when the answer is more than a minute old. */
-    loadPeopleFor(project: ProjectData, fresh?: boolean): Promise<Person[]>;
+    loadPeopleFor(project: ProjectData): Promise<Person[]>;
     /** An assignment was saved: tell the people just added. Quiet when that fails. */
     assigned(project: ProjectData, item: LayerItem, added: string[]): void;
 }
@@ -91,12 +83,6 @@ export class GardenApp {
     accounts = false;
     /** Set while someone is signed in. */
     account: Account | null = null;
-    /** Only the signed-in dev web shell provides an online connection. */
-    askPip?: AskPip;
-    readonly pipActivity = new PipActivity();
-    pipTools?: PipTools;
-    requirePlantSignIn?: () => boolean;
-    signInForPip?: () => void;
 
     private mirror: GardenStore | null = null;
     /**
@@ -104,7 +90,6 @@ export class GardenApp {
      * against it, so edits made here and not saved yet survive the arrival.
      */
     private synced: Garden | null = null;
-    private activity: ProjectData[] = [];
     private updatedAt = emptyGarden().updatedAt;
     private _unsubscribe: (() => void) | null = null;
     private _persistQueue: Promise<void> = Promise.resolve();
@@ -126,95 +111,6 @@ export class GardenApp {
     finishSaves(): Promise<void> { return this._persistQueue; }
 
     constructor(public store: GardenStore) {}
-
-    // Review is personal, even on a shared board. A focused view lasts only in
-    // this tab. The saved plant list, order and tag preferences stay intact.
-    private decisions = new Map<string, Decision>();
-    private pressings = pressedFlowers([]);
-    private pressedProjects: Record<string, string> = {};
-    focusId: string | null = null;
-    focusTask: string | null = null;
-
-    preparePrivateUser(uid: string | null) {
-        this.askPip = undefined;
-        expectPrivateUser(this, uid);
-        this.decisions.clear();
-        this.pressings.clear();
-        this.setFocus();
-    }
-
-    get visibleProjects() {
-        return visiblePlants(this.gardenData, this.decisions, this.focusId, this.hiddenTags, this.soloTag);
-    }
-
-    decision(project: ProjectData) { return this.decisions.get(project.id); }
-    isArchived(project: ProjectData) { return this.decision(project)?.status === 'compost'; }
-    isResting(project: ProjectData) { return this.decision(project)?.status === 'rest'; }
-
-    setFocus(project?: ProjectData, task?: LayerItem) {
-        this.focusId = project?.id ?? null;
-        this.focusTask = task?.id ?? null;
-        this.view?.scheduleRender();
-    }
-
-    decide(project: ProjectData, status: Decision['status'], note?: string): boolean {
-        if (!EXTRAS || !this.gardenData.some(p => p.id === project.id)) return false;
-        const next = decisionsFrom(readPrivate(this, 'review', []));
-        next.set(project.id, { id: project.id, status, date: new Date().toISOString(), note: note ?? next.get(project.id)?.note });
-        if (!writePrivate(this, 'review', [...next.values()])) return false;
-        this.decisions = next;
-        if (this.focusId === project.id && status !== 'active') this.setFocus();
-        else this.view?.scheduleRender();
-        return true;
-    }
-
-    logbookEntries() {
-        const entries = recordsFrom(readPrivate(this, 'logbook', []), 'logbook');
-        return linkFlowers(this.assetManager, this.gardenData, entries);
-    }
-
-    pressedPage(projectId: string, flowerId: string) {
-        return this.pressings.get(projectId)?.get(flowerId);
-    }
-
-    canvasFlowers(project: ProjectData) {
-        const pressed = this.pressings.get(project.id);
-        return pressed ? project.flowers.filter(f => !pressed.has(f.id)) : project.flowers;
-    }
-
-    refreshLogbook() {
-        this.pressings = pressedFlowers(this.logbookEntries());
-        this.view?.scheduleRender();
-    }
-
-    async pressProject(project: ProjectData, at: string) {
-        return this.removeProjects([project], at);
-    }
-
-    async removeProjects(projects: ProjectData[], at: string) {
-        if (!projects.length || !projects.every(p => this.gardenData.includes(p))) return false;
-        const ids = new Set(projects.map(p => p.id));
-        this.pressedProjects = { ...this.pressedProjects, ...Object.fromEntries([...ids].map(id => [id, at])) };
-        this.gardenData = this.gardenData.filter(p => !ids.has(p.id));
-        for (const id of ids) this.view?.removePressedPlant(id);
-        if (this.focusId && ids.has(this.focusId)) this.setFocus();
-        this.onGardenApplied?.();
-        this.view?.scheduleRender();
-        return this.saveGardenData();
-    }
-
-    private readonly refreshPrivateView = (event: StorageEvent) => {
-        if (event.key === privateKey(this, 'logbook')) return this.refreshLogbook();
-        if (event.key !== privateKey(this, 'review') && event.key !== null) return;
-        this.loadDecisions();
-        if (event.key === null) this.pressings.clear();
-        this.view?.scheduleRender();
-    };
-
-    private loadDecisions() {
-        this.decisions = decisionsFrom(readPrivate(this, 'review', []));
-        if (this.focusId && !this.gardenData.some(p => p.id === this.focusId && !this.isArchived(p) && !this.isResting(p))) this.setFocus();
-    }
 
     /**
      * Shared plants someone else owns, by their plants row id. They stand to
@@ -299,15 +195,10 @@ export class GardenApp {
 
         this.subscribeStore();
         window.addEventListener('pagehide', this.flush);
-        if (EXTRAS) window.addEventListener('storage', this.refreshPrivateView);
     }
 
     async unmount() {
         this.closed = true;
-        if (EXTRAS) {
-            window.removeEventListener('storage', this.refreshPrivateView);
-            closePrivate(this);
-        }
         this.finishNoteEdit();
         window.removeEventListener('pagehide', this.flush);
         this.clearRetry();
@@ -364,13 +255,7 @@ export class GardenApp {
                 writeJson(this.mirror.key + '/pending', last.updatedAt);
                 void this.mirror.save(last).catch(() => {});
             }
-            if (this.store.key !== next.key) {
-                this.soloTag = '';
-                if (EXTRAS) {
-                    closePrivate(this);
-                    this.focusId = this.focusTask = null;
-                }
-            }
+            if (this.store.key !== next.key) this.soloTag = '';
             this.store = next;
             this.mirror = mirror;
             // Compare like with like during sync so a corrected sprite never counts as a local edit.
@@ -479,20 +364,14 @@ export class GardenApp {
         // A cell another client moved to a plant of another type wears that type's
         // sprite here (cell-sprites.ts); so does one a merge left on a plant that
         // changed its type meanwhile.
-        this.pressedProjects = garden.pressedProjects ?? {};
         this.gardenData = garden.projects
-            .filter(p => p && p.stem && p.flowers && p.roots && p.minerals && !Object.hasOwn(this.pressedProjects, p.id))
+            .filter(p => p && p.stem && p.flowers && p.roots && p.minerals)
             .map(p => this.assetManager.fitPlant(p));
         // SORT BY ORDER: Ensure columns appear in the arrangement the user chose!
         this.gardenData.sort((a, b) => (a.order || 0) - (b.order || 0));
         this.arrange();
         this.settings = settingsFrom(garden.settings);
         this.updatedAt = garden.updatedAt;
-        if (EXTRAS) {
-            this.activity = snapshot(this.gardenData);
-            this.loadDecisions();
-            this.pressings = pressedFlowers(this.logbookEntries());
-        }
         if (this.closed) return;
         this.onGardenApplied?.();
         for (const watch of this.settingsWatchers) watch();
@@ -507,31 +386,21 @@ export class GardenApp {
         if (index === -1) return;
         const current = this.gardenData[index];
         this.gardenData[index] = this.assetManager.fitPlant({ ...data, id: current.id, order: current.order, sharedPlantId: current.sharedPlantId });
-        if (EXTRAS) this.activity = this.activity.map(p => p.id === id ? snapshot(this.gardenData[index]) : p);
         this.view?.scheduleRender();
     }
 
     /** Add a plant at the right end of the row and save. */
     async addProject(project: ProjectData): Promise<void> {
-        await this.addProjects([project]);
-    }
-
-    /** Prepare the entire batch before touching the board, then render and save once. */
-    async addProjects(projects: ProjectData[]): Promise<boolean> {
-        const batch = projects.map((project, index) =>
-            this.assetManager.fitPlant({ ...project, order: this.gardenData.length + index }));
-        if (this.focusId) this.setFocus();
-        this.gardenData.push(...batch);
+        this.gardenData.push(this.assetManager.fitPlant({ ...project, order: this.gardenData.length }));
         this.arrange();
         this.view?.scheduleRender();
-        return this.saveGardenData();
+        await this.saveGardenData();
     }
 
     toGarden(): Garden {
         return {
             version: 1,
             projects: this.gardenData,
-            ...(Object.keys(this.pressedProjects).length ? { pressedProjects: this.pressedProjects } : {}),
             settings: this.settings,
             updatedAt: this.updatedAt,
         };
@@ -565,9 +434,7 @@ export class GardenApp {
             this.queued = null;
             // Read the garden when this save runs, not when it was queued: a merge that
             // landed in between is then part of what gets written.
-            if (EXTRAS) stampActivity(this.activity, this.gardenData, this.updatedAt, this.account?.userId);
             const garden = snapshot(this.toGarden());
-            if (EXTRAS) this.activity = garden.projects;
             if (mirror) {
                 writeJson(mirror.key + '/pending', garden.updatedAt);
                 await mirror.save(garden).catch(() => {});

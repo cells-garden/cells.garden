@@ -6,7 +6,6 @@ import { allAssigned, assigneesOf, toggleAssignee } from './assign';
 import { PLANT_TYPES, plantTypeName } from './assets';
 import { avatarEl } from './avatar';
 import { drawTitle, readTitle } from './bold';
-import { markDue, showDates } from './date-editor';
 import { ICONS, setIcon } from './icons';
 import { zoneIcon } from './zone-icons';
 import { cleanTag, gardenTags, hasTag, isHidden, MAX_TAG_LENGTH, setTag, tagKey, tagsOf } from './tags';
@@ -17,19 +16,10 @@ import { editMentions } from './mentions';
 import type { CellTarget } from './notify-core';
 import { assigneeRoom, assigneeStack, type Person } from './people';
 import { ConfirmDeleteModal, CreateProjectModal, ShortcutsModal } from './modals';
-import { View, isComposing } from './ui';
-import { QuickActions, singleKeys, type QuickAction } from './shortcuts';
-import { privateReady } from './private-garden';
-import { openPip } from './pip';
-import { openLogbook, pressFlower } from './logbook';
-import { openIdea } from './project-tools';
+import { View } from './ui';
 import { mineralOpacity, nightShade, skyAt } from './garden-settings';
 import { EXTRAS } from './extras';
-import { exampleShoots } from './example-gardens';
-import { ideaMenu, openArchive, openProjectHistory, projectMenu } from './reflections';
-import { drawLinks, drawShelter } from './reflection-scene';
-import restUrl from '../assets/reflections/rest.png';
-import { seasonalWeather, snowCap, weatherAt } from './weather';
+import { snowCap, weatherAt } from './weather';
 import { startSnowfall } from './snowfall';
 import { Trail } from './trail';
 import { worldRect } from './world-rect';
@@ -37,7 +27,6 @@ import { renderGardenItems } from './items';
 import { PanView } from './pan';
 import { PinnedNotes } from './pins';
 import { HOLD_MS } from './touch';
-import { WEB_PUSH } from './web-push';
 import { renderGardenPets, type GardenPets, type PetSpot } from './pets';
 import type { LayerItem, LayerName, ProjectData, ViewState } from './model';
 
@@ -88,8 +77,6 @@ const BASE_SKY = 620;
 const BASE_GROUND = 480;
 /** Comfortable opening scale: enough scene around the plants to breathe. */
 const DEFAULT_GARDEN_ZOOM = 0.34;
-// WEB_PUSH is the web-only build flag. The other hosts keep their native gestures.
-const canvasGestures = EXTRAS && WEB_PUSH;
 /**
  * The garden is a finite world with the void around it, as in Max's plugin.
  * The camera may look past an edge of the garden into the void by at most this
@@ -403,7 +390,6 @@ const stemParts: string[] = [
 
 export class GardenView extends View {
     app: GardenApp;
-    private readonly example: boolean;
     /** Called after every render, once the DOM is in place. The popup re-aims its camera here. */
     onRendered: (() => void) | null = null;
     private _hasLoadedInitialState = false;
@@ -441,65 +427,8 @@ export class GardenView extends View {
     private pinchWorldX = 0;
     private pinchWorldY = 0;
 
-    // Keep the original contacts through staggered lifts. A pinch that comes
-    // back to its starting point is still a pinch, never a two-finger tap.
-    private contacts: { start: number; fingers: Touch[]; moved: boolean } | null = null;
-
-    // A new contact on the board sends its touchstart there, outside the
-    // viewport. It must still disqualify an in-progress tap or pencil stroke.
-    private otherFinger = (e: TouchEvent) => {
-        if (e.target instanceof Node && !this.viewport?.contains(e.target)) this.cancelCanvasTouch();
-    };
-
-    private cancelCanvasTouch() {
-        this.contentEl.ownerDocument.removeEventListener('touchstart', this.otherFinger, true);
-        this.contacts = null;
-        this.isPinching = this.isTouchPanning = false;
-        this._touchTap = this.touchStroke = null;
-        this._mouseDownAt = null;
-        this.handleMouseUp();
-    }
-
-    private trackFingers(touches: TouchList) {
-        const contacts = this.contacts;
-        if (!contacts) return;
-        for (const finger of Array.from(touches)) {
-            const start = contacts.fingers.find(t => t.identifier === finger.identifier);
-            if (!start) return this.cancelCanvasTouch();
-            if (Math.hypot(start.clientX - finger.clientX, start.clientY - finger.clientY) >= 8) contacts.moved = true;
-        }
-    }
-
     // --- Mobile Touch Handlers ---
     private handleTouchStart = (e: TouchEvent) => {
-        if (canvasGestures) {
-            const count = e.touches.length;
-            if (count === 1 || (count === 2 && e.changedTouches.length === 2)) {
-                this.contacts = { start: performance.now(), fingers: Array.from(e.touches), moved: false };
-                this.isPinching = false;
-            }
-            if (count > 1) {
-                const contacts = this.contacts;
-                const touches = Array.from(e.touches);
-                // A third finger or a contact from another control cancels the
-                // whole sequence. Never resume the old stroke on a later lift.
-                if (e.cancelable) e.preventDefault();
-                if (count !== 2 || !contacts || this.isPinching || touches.some(t => !(t.target instanceof Element) ||
-                    !this.viewport?.contains(t.target) || this.inPeek(t.target) || t.target.closest('.drawing-toolbar'))) {
-                    return this.cancelCanvasTouch();
-                }
-                if (contacts.fingers.length === 1) {
-                    const second = touches.find(t => t.identifier !== contacts.fingers[0].identifier);
-                    if (!second) return this.cancelCanvasTouch();
-                    contacts.fingers.push(second);
-                }
-                this.trackFingers(e.touches);
-                if (!this.contacts) return;
-                if (performance.now() - contacts.start > 150 || (this.touchStroke && this.lastDrawX >= 0)) contacts.moved = true;
-                this._mouseDownAt = null;
-                this.handleMouseUp();
-            }
-        }
         // A pinned chip's touches are its own: the touch adapter makes a second
         // tap an edit and a hold its menu, as on the board.
         if (this.inPeek(e.target) || (e.target as HTMLElement).closest('.drawing-toolbar')) {
@@ -511,9 +440,6 @@ export class GardenView extends View {
 
         const viewport = this.viewport;
         if (!viewport) return;
-        if (canvasGestures) viewport.ownerDocument.addEventListener('touchstart', this.otherFinger, {
-            capture: true, passive: true, once: true,
-        });
         this.cancelSettle();
 
         if (e.touches.length === 1) {
@@ -559,10 +485,6 @@ export class GardenView extends View {
     };
 
     private handleTouchMove = (e: TouchEvent) => {
-        if (canvasGestures) {
-            this.trackFingers(e.touches);
-            if (!this.contacts) return;
-        }
         if (this.inPeek(e.target)) return;
         if (e.touches.length > 0) e.preventDefault(); // Prevent page scroll
         if (this.touchStroke && e.touches.length === 1) {
@@ -596,9 +518,8 @@ export class GardenView extends View {
                 let newZoom = this.initialPinchZoom * (currentDist / this.initialPinchDistance);
                 newZoom = Math.max(this.minZoomFor(world, viewport), Math.min(this.zoomMax, newZoom));
                 
-                // Keep the original world point under the moving midpoint,
-                // even when both fingers travel at the same speed.
-                if (canvasGestures || this.isDrawingMode) {
+                // In drawing mode two fingers also pan, leaving one finger free to draw.
+                if (this.isDrawingMode) {
                     const rect = viewport.getBoundingClientRect();
                     this.pinchCenterX = (t1.clientX + t2.clientX) / 2 - rect.left;
                     this.pinchCenterY = (t1.clientY + t2.clientY) / 2 - rect.top;
@@ -613,24 +534,6 @@ export class GardenView extends View {
     };
 
     private handleTouchEnd = (e: TouchEvent) => {
-        if (canvasGestures) {
-            if (e.type === 'touchcancel') this.cancelCanvasTouch();
-            this.trackFingers(e.changedTouches);
-            if (this.isPinching && e.cancelable) e.preventDefault();
-            if (e.touches.length) {
-                // Lifting one finger does not start a new one-finger gesture.
-                if (!this.isPinching) this.cancelCanvasTouch();
-                return;
-            }
-            const tap = this.contacts;
-            this.contentEl.ownerDocument.removeEventListener('touchstart', this.otherFinger, true);
-            this.contacts = null;
-            if (this.isPinching && tap && !tap.moved && performance.now() - tap.start <= 300) {
-                this.isPinching = false;
-                this.fitGarden();
-                return;
-            }
-        }
         if (this.touchStroke) {
             if (e.type !== 'touchcancel') {
                 if (this.lastDrawX < 0) this.drawOnCanvas(this.touchStroke);
@@ -690,7 +593,6 @@ export class GardenView extends View {
     private _viewStateKey = 'cells.garden/view/' + (document.documentElement.dataset.context || 'web');
 
     private saveViewState() {
-        if (this.app.focusId) return;
         const scrollContainer = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
         const viewport = this.viewport;
         const ratio = viewport ? this.groundScreenRatio(viewport) : null;
@@ -1341,11 +1243,10 @@ export class GardenView extends View {
         for (let i = 0; i < count; i++) {
             const el = parent.createDiv("garden-firefly");
 
-            const fixed = this.motionPreference.matches;
-            const cx = (fixed ? (i + 1) * 0.618034 % 1 : Math.random()) * width;
+            const cx = Math.random() * width;
             const minStartY = Math.max(10, skyHeight - 100);
             const maxStartY = skyHeight - 10;
-            const cy = minStartY + (fixed ? (i + 1) * 0.414214 % 1 : Math.random()) * (maxStartY - minStartY);
+            const cy = minStartY + (Math.random() * (maxStartY - minStartY));
 
             // Drift speed reduced to 1/4 (very slow meandering)
             const vx = (Math.random() - 0.5) * 0.2; 
@@ -1507,12 +1408,10 @@ export class GardenView extends View {
         super(host);
         this.app = app;
         if (app.store.key.endsWith('/tutorial')) this._viewStateKey += '/tutorial';
-        this.example = app.store.key.includes('/examples/');
-        if (this.example) this._viewStateKey += app.store.key.slice(app.store.key.indexOf('/examples/'));
         this.notes = new PinnedNotes(app, {
             jump: ({ project, item }) => {
                 if (this.panView.active) this.panView.exit();
-                if (!EXTRAS && this.boardHidden()) host.querySelector<HTMLElement>('.garden-board-toggle')?.click();
+                if (this.boardHidden()) host.querySelector<HTMLElement>('.garden-board-toggle')?.click();
                 this.showCell(item.id, project.id);
             },
             menu: ({ project, item }, e) => {
@@ -1520,7 +1419,7 @@ export class GardenView extends View {
             },
             unpin: ({ project, item }) => this.togglePin(project.id, item.id),
         });
-        this.panView = EXTRAS ? { active: false, exit() { return; } } : new PanView(host, this.contentEl, {
+        this.panView = new PanView(host, this.contentEl, {
             beforeMove: (entering) => this.beforePanMove(entering),
             afterMove: (entering) => this.afterPanMove(entering),
         });
@@ -1570,7 +1469,7 @@ export class GardenView extends View {
         this.startPets();
         const snow = this.world.querySelector<HTMLCanvasElement>('.garden-snow-layer');
         const back = this.world.querySelector<HTMLCanvasElement>('.garden-snow-back-layer');
-        if (back && snow) this._stopSnowfall = startSnowfall(back, snow, PIXEL_SCALE, snow.hasClass('peak-snow') ? 1.4 : 1);
+        if (back && snow) this._stopSnowfall = startSnowfall(back, snow, PIXEL_SCALE);
         if (this.updateSky) {
             this.updateSky();
             this._skyUpdateInterval = window.setInterval(this.updateSky, 60000);
@@ -1638,7 +1537,6 @@ export class GardenView extends View {
             
             // Save current scroll positions BEFORE destroying the DOM
             const scrollStates = this.saveScrollPositions();
-            const camera = { zoom: this.zoom, x: this.currentTranslateX, key: this.app.store.key };
             
             if (persistedState) {
                 // App just started: override camera coordinates with saved ones from data.json
@@ -1756,23 +1654,6 @@ export class GardenView extends View {
                         this.saveViewState();
                     });
                 });
-            } else if (EXTRAS && this.lastFocus !== this.app.focusId) {
-                if (this.app.focusId) {
-                    if (!this.lastFocus) this.beforeFocus = { ...camera, ratio: oldGroundRatio, scroll: scrollStates };
-                    this.focusProject(this.app.gardenData.findIndex(p => p.id === this.app.focusId));
-                    const cell = this.kanbanCell(this.app.focusTask ?? this.app.focusId, this.app.focusId);
-                    cell?.scrollIntoView({ block: 'center', inline: 'center' });
-                } else {
-                    const back = this.beforeFocus;
-                    if (back && back.key === this.app.store.key && this.viewport && this.world) {
-                        this.zoom = back.zoom;
-                        this.currentTranslateX = back.x;
-                        this.anchorGroundToRatio(this.viewport, this.world, back.ratio ?? DEFAULT_GROUND_SCREEN_RATIO);
-                        this.restoreScrollPositions(back.scroll);
-                    }
-                    this.beforeFocus = null;
-                }
-                this.lastFocus = this.app.focusId;
             } else {
                 // Normal re-render: keep the old horizon on the same screen line even
                 // when a taller plant changes the world's sky height.
@@ -1806,6 +1687,12 @@ export class GardenView extends View {
         this.attachDrawingMode();
     }
 
+    /**
+     * Drawing mode on the viewport there is now. A render builds a new one, so
+     * it gets the toolbar and the pen again, with the tool in hand kept. The
+     * board's toggle sits where the toolbar does: while drawing it steps aside
+     * (chrome.css), and the toolbar's ✕ is the way out.
+     */
     private attachDrawingMode() {
         this.containerEl.ownerDocument.documentElement.dataset.drawing = 'on';
         this.showDrawingToolbar();
@@ -1926,14 +1813,6 @@ export class GardenView extends View {
 
         const toolbar = viewport.createDiv('drawing-toolbar');
         this.drawingToolbarEl = toolbar;
-        const frame = canvasGestures && viewport.ownerDocument.querySelector<HTMLElement>('.auth-pill, .garden-files-button');
-        if (frame && frame.offsetWidth) {
-            toolbar.addClass('is-docked');
-            toolbar.setCssProps({ '--frame-width': frame.offsetWidth + 'px', '--frame-height': frame.offsetHeight + 'px' });
-            toolbar.setAttribute('role', 'group');
-            toolbar.setAttribute('aria-label', 'Drawing tools');
-            frame.after(toolbar);
-        }
         const row = toolbar.createDiv('drawing-toolbar-row');
 
         const tools: { glyph: string; label: string; onClick: () => void }[] = [
@@ -1945,7 +1824,7 @@ export class GardenView extends View {
         for (const tool of tools) {
             const btn = row.createEl('button', {
                 cls: 'drawing-toolbar-btn', text: tool.glyph,
-                attr: { type: 'button', 'aria-label': tool.label, title: tool.label },
+                attr: { type: 'button', 'aria-label': tool.label },
             });
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -1955,7 +1834,7 @@ export class GardenView extends View {
             btn.addEventListener('mouseleave', () => this.setToolbarLabel());
         }
 
-        if (!frame) toolbar.createDiv({ cls: 'drawing-toolbar-label', text: 'Drawing mode' });
+        toolbar.createDiv({ cls: 'drawing-toolbar-label', text: 'Drawing mode' });
         this.updateToolbarUI();
     }
 
@@ -1978,8 +1857,6 @@ export class GardenView extends View {
         const btns = this.drawingToolbarEl?.querySelectorAll('.drawing-toolbar-btn');
         btns?.[0]?.toggleClass('is-active', !this.selectedToolEraser);
         btns?.[1]?.toggleClass('is-active', this.selectedToolEraser);
-        btns?.[0]?.setAttribute('aria-pressed', String(!this.selectedToolEraser));
-        btns?.[1]?.setAttribute('aria-pressed', String(this.selectedToolEraser));
         this.setToolbarLabel();
         this.viewport?.toggleClass('is-erasing', this.selectedToolEraser);
     }
@@ -2113,7 +1990,7 @@ export class GardenView extends View {
     // gives the zoom and the horizon back when it ends: what stays is how far
     // it was panned.
 
-    private readonly panView: Pick<PanView, 'active' | 'exit'>;
+    private readonly panView: PanView;
     /** The camera and the board's scroll from before pan view, to give back after it. */
     private _panReturn: { zoom: number; ratio: number | null; scroll: ReturnType<GardenView['saveScrollPositions']> } | null = null;
     /** The world x in the middle of the pane, carried across a move. */
@@ -2367,26 +2244,6 @@ export class GardenView extends View {
 
 
 
-    /** A common landing point for a two-finger tap and the keyboard's 0 key. */
-    fitGarden() {
-        const viewport = this.viewport;
-        const world = this.world;
-        if (!viewport || !world || !viewport.offsetWidth || !viewport.offsetHeight) return;
-        this.cancelSettle();
-        this.hidePeek();
-        this.zoom = this.minZoomFor(world, viewport);
-        if (this.example) {
-            const plants = this.shownPlants().length;
-            const width = plants === 1 ? world.offsetWidth : plants * PLANT_SPACING + 80;
-            this.zoom = Math.min(viewport.offsetWidth / width, viewport.offsetHeight / world.offsetHeight * VOID_FIT);
-        }
-        this.currentTranslateX = (viewport.offsetWidth - world.offsetWidth * this.zoom) / 2;
-        this.currentTranslateY = (viewport.offsetHeight - world.offsetHeight * this.zoom) / 2;
-        this.applyWorldTransform(world, viewport);
-        this.settleCamera(false);
-        this.scheduleViewStateSave();
-    }
-
     /**
      * Aim the camera at one plant so it fills the viewport: as wide as one
      * plant slot, or smaller when the plant is tall or deep. Used by the popup;
@@ -2411,15 +2268,14 @@ export class GardenView extends View {
         const above = extents.aboveHeight + margin;
         const below = Math.max(extents.undergroundDepth, 40) + margin;
         // Width: the sprite itself (renderPlantSprite leaves it on the wrapper) plus room on each side.
-        const wrapper = Array.from(this.contentEl.querySelectorAll<HTMLElement>('.garden-plant-wrapper'))
-            .find(el => el.dataset.projectId === project.id);
+        const wrapper = this.contentEl.querySelector<HTMLElement>(`.garden-plant-wrapper[data-project-id="${project.id}"]`);
         const spriteWidth = Number(wrapper?.dataset.width) || STEM_ORIGIN_WIDTH * PIXEL_SCALE;
         const widthBasis = Math.max(spriteWidth + 2 * margin, 300);
         const fit = Math.min(vw / widthBasis, (vh * horizon) / above, (vh * (1 - horizon)) / below);
         // A little breathing room after fitting keeps the focused plant contextual.
         const comfortableFit = fit * 0.84;
         this.zoom = Math.max(this.zoomMin, Math.min(this.zoomMax, 0.9, comfortableFit));
-        this.currentTranslateX = vw / 2 - (plantCentre(i) + this.exampleInset) * this.zoom;
+        this.currentTranslateX = vw / 2 - plantCentre(i) * this.zoom;
         this.currentTranslateY = vh * horizon - this._dynamicGroundLineY * this.zoom;
         this.applyWorldTransform(world, viewport);
         this.settleCamera(false);
@@ -2675,7 +2531,7 @@ export class GardenView extends View {
         const viewport = this.viewport;
         if (!viewport) return null;
         const rect = viewport.getBoundingClientRect();
-        const wx = (clientX - rect.left - this.currentTranslateX) / this.zoom - this.exampleInset;
+        const wx = (clientX - rect.left - this.currentTranslateX) / this.zoom;
         const wy = (clientY - rect.top - this.currentTranslateY) / this.zoom;
         const index = Math.round((wx - WORLD_PADDING - PLANT_SPACING / 2) / PLANT_SPACING);
         const project = this.shownPlants()[index];
@@ -2710,22 +2566,13 @@ export class GardenView extends View {
         return itemId && projectId ? { itemId, projectId } : null;
     }
 
-    removePressedPlant(id: string) {
-        if (this._peek?.projectId === id) this.hidePeek();
-        for (const part of Array.from(this.contentEl.querySelectorAll<HTMLElement>('.garden-plant-wrapper, .project-column'))) {
-            if (part.dataset.projectId === id) part.remove();
-        }
-    }
-
     /**
      * A part of the garden in `viewport`, found by its cell's id: on its plant,
      * or on another one when a sync has moved the cell there.
      */
     private findPart(viewport: HTMLElement, itemId: string, projectId: string): HTMLElement | null {
         const parts = Array.from(viewport.querySelectorAll<HTMLElement>(PART)).filter(el => el.dataset.itemId === itemId);
-        const own = parts.find(el => this.partIds(el)?.projectId === projectId);
-        if (!own && this.app.pressedPage(projectId, itemId)) return null;
-        return own ?? parts[0] ?? null;
+        return parts.find(el => this.partIds(el)?.projectId === projectId) ?? parts[0] ?? null;
     }
 
     /** What a part's cell holds: its item and zone, or for the seed its plant's name. */
@@ -2805,7 +2652,6 @@ export class GardenView extends View {
         chip.addEventListener('keydown', (e) => {
             if (!chip.hasClass('is-editing')) return;
             e.stopPropagation();
-            if (isComposing(e) || e.defaultPrevented) return;
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 this.finishPeekEdit(true);
@@ -2831,7 +2677,6 @@ export class GardenView extends View {
         const text = chip.createSpan({ cls: 'garden-peek-text' });
         if (cell.item) drawTitle(text, cell.item);
         else text.setText(cell.text);
-        if (EXTRAS) showDates(text, cell.item ?? cell.project);
         if (cell.zone && cell.item?.id === this._peekDraft) text.dataset.placeholder = ZONE_PLACEHOLDERS[cell.zone];
         // The seed wears its plant's hue, as on the board.
         if (!cell.zone) text.style.filter = `hue-rotate(${cell.project.hue ?? 0}deg)`;
@@ -3284,10 +3129,6 @@ export class GardenView extends View {
         win.requestAnimationFrame(() => win.requestAnimationFrame(apply));
     }
 
-    private lastFocus: string | null = null;
-    private beforeFocus: { key: string; zoom: number; x: number; ratio: number | null;
-        scroll: ReturnType<GardenView['saveScrollPositions']> } | null = null;
-
     async renderGarden(container: HTMLElement) {
 
         container.empty();
@@ -3298,15 +3139,6 @@ export class GardenView extends View {
         canvasParent.setCssProps({ '--garden-canvas-flex': `0 0 ${this._splitRatio * 100}%` });
         await this.renderGardenCanvas(canvasParent);
         if (this.closed) return;
-        if (EXTRAS && this.app.focusId) {
-            const p = this.app.visibleProjects[0];
-            const task = p?.minerals.find(item => item.id === this.app.focusTask);
-            const exit = canvasParent.createEl('button', {
-                type: 'button', cls: 'review-focus', text: 'Exit Focus · ' + (task?.content || p?.seed || 'Project'),
-                attr: { 'aria-label': 'Exit focus' },
-            });
-            exit.onclick = () => this.app.setFocus();
-        }
 
         const resizer = splitContainer.createDiv("garden-resizer");
         const bottomHalf = splitContainer.createDiv("garden-bottom-half");
@@ -3321,38 +3153,23 @@ export class GardenView extends View {
             const win = doc.defaultView || window;
             const previousCursor = doc.body.style.cursor;
             const previousSelection = doc.body.style.userSelect;
-            const originalRatio = this._splitRatio;
             resizer.addClass('is-dragging');
             doc.body.setCssStyles({ cursor: 'row-resize', userSelect: 'none' });
 
-            const resize = (ratio: number) => {
-                this._splitRatio = ratio;
-                canvasParent.setCssProps({ '--garden-canvas-flex': `0 0 ${ratio * 100}%` });
-            };
             const onMouseMove = (ev: MouseEvent) => {
                 const rect = splitContainer.getBoundingClientRect();
                 if (!splitContainer.isConnected || rect.height <= 0) return;
                 const y = splitHeight(rect.height, resizer.getBoundingClientRect().height, ev.clientY - rect.top);
-                resize(y / rect.height);
+                this._splitRatio = y / rect.height;
+                canvasParent.setCssProps({ '--garden-canvas-flex': `0 0 ${this._splitRatio * 100}%` });
             };
-            const finish = (ev?: Event) => {
+            const finish = () => {
                 resizer.removeClass('is-dragging');
                 doc.body.setCssStyles({ cursor: previousCursor, userSelect: previousSelection });
                 win.removeEventListener('mousemove', onMouseMove);
                 win.removeEventListener('mouseup', finish);
                 win.removeEventListener('blur', finish);
                 this._resizeCleanup = null;
-                if (!canvasGestures || !splitContainer.isConnected) return;
-                if (!(ev instanceof MouseEvent) || ev.defaultPrevented || ev.button !== 0) {
-                    resize(originalRatio);
-                    return;
-                }
-                if (ev.clientY - e.clientY < 48 || ev.clientY < splitContainer.getBoundingClientRect().bottom - 56) return;
-                const toggle = doc.querySelector<HTMLButtonElement>('.garden-board-toggle');
-                if (toggle && !this.boardHidden()) {
-                    resize(originalRatio);
-                    toggle.click();
-                }
             };
             this._resizeCleanup = finish;
             win.addEventListener('mousemove', onMouseMove);
@@ -3466,10 +3283,6 @@ export class GardenView extends View {
     }
 
 
-    private get exampleInset() {
-        return this.example ? Math.max(0, 3 - this.shownPlants().length) * PLANT_SPACING / 2 : 0;
-    }
-
     private async renderGardenCanvas(parent: HTMLElement) {
         // The old pane's watcher would fire as it leaves, against this world half built.
         this._viewportObserver?.disconnect();
@@ -3478,7 +3291,6 @@ export class GardenView extends View {
         const world = viewport.createDiv("garden-world");
 
         const shown = this.shownPlants();
-        const inset = this.openCell ? Math.max(0, 3 - shown.length) * PLANT_SPACING / 2 : this.exampleInset;
         const calculatedWidth = Math.max(3, shown.length) * PLANT_SPACING + WORLD_PADDING * 2;
         world.style.width = `${calculatedWidth}px`;
 
@@ -3513,8 +3325,7 @@ export class GardenView extends View {
         world.style.setProperty('--ground', `${groundHeight}px`);
 
         const drawnOn = new Date();
-        const weather = (date: Date) => EXTRAS ? seasonalWeather(date, window.location.search) : { ...weatherAt(date), rain: false, peak: false };
-        const { snow, frost, rain, peak } = weather(drawnOn);
+        const { snow, frost } = weatherAt(drawnOn);
         world.toggleClass('is-snowing', snow);
         world.toggleClass('is-frosty', frost);
         const skyColorLayer = world.createDiv("garden-sky-color-layer");
@@ -3536,7 +3347,6 @@ export class GardenView extends View {
         const starsLayer = world.createDiv("garden-stars-layer");
         const starsImg = await loadImage(starsPatternUrl);
         starsLayer.style.backgroundImage = `url(${starsPatternUrl})`;
-        const orbit = EXTRAS && this.app.settings.skyMode === 'cycle' ? world.createDiv('garden-daylight') : null;
         starsLayer.style.backgroundSize = `${Math.round(starsImg.naturalWidth * PIXEL_SCALE)}px ${Math.round(starsImg.naturalHeight * PIXEL_SCALE)}px`;
 
         const mountainsImg = await loadImage(mountainsUrl);
@@ -3583,14 +3393,9 @@ export class GardenView extends View {
                 spriteSize: (url) => this.getImageDimensions(url),
                 onDrag: (item) => { this._itemDrag = item; },
             });
-            const shelterX = plantCentre(0) - PLANT_SPACING;
-            drawShelter(world, this.app, shelterX, drawnOn);
-            const pets = renderGardenPets(world, {
-                app: this.app, shelterX,
+            const pets = renderGardenPets(world, this.app.settings, {
                 width: calculatedWidth,
-                // The snow tile's walking surface is four art pixels above the soil.
-                horizon: skyHeight - 4 * PIXEL_SCALE,
-                plants: shown.map((_, i) => plantCentre(i) + inset),
+                horizon: skyHeight,
                 view: () => this.visibleSlice(),
                 reducedMotion,
             }, this._petSpots);
@@ -3619,9 +3424,8 @@ export class GardenView extends View {
 
         if (snow && !reducedMotion) {
             world.createEl('canvas', { cls: 'garden-snow-back-layer' });
-            world.createEl('canvas', { cls: 'garden-snow-layer' }).toggleClass('peak-snow', peak);
+            world.createEl('canvas', { cls: 'garden-snow-layer' });
         }
-        if (rain && !reducedMotion) world.createDiv('garden-rain');
 
         const plantsLayer = world.createDiv("garden-plants-layer");
         // The insects sleep through frost. The worm stays underground for drawing.
@@ -3643,15 +3447,6 @@ export class GardenView extends View {
         // running on a world nobody sees.
         const updateSky = () => {
             const { skyColor, starOpacity } = this.getDayNightState();
-            if (orbit) {
-                const now = new Date();
-                const hour = now.getHours() + now.getMinutes() / 60;
-                const night = hour < 6 || hour >= 20;
-                const fraction = night ? ((hour + 4) % 24) / 10 : (hour - 6) / 14;
-                orbit.toggleClass('is-night', night);
-                orbit.style.left = (10 + 80 * fraction) + '%';
-                orbit.style.bottom = 'calc(var(--ground) + ' + Math.round(210 + 315 * Math.sin(fraction * Math.PI)) + 'px)';
-            }
             skyColorLayer.style.backgroundColor = skyColor;
             starsLayer.style.opacity = String(starOpacity);
             light.style.backgroundColor = skyColor;
@@ -3664,12 +3459,7 @@ export class GardenView extends View {
         updateSky();
         this.updateSky = () => {
             const now = new Date();
-            if (EXTRAS) {
-                for (const el of this.contentEl.querySelectorAll<HTMLElement>('[data-due]')) {
-                    if (el.dataset.due) markDue(el, el.dataset.due, now);
-                }
-            }
-            const next = weather(now);
+            const next = weatherAt(now);
             const newDay = EXTRAS && now.toDateString() !== drawnOn.toDateString();
             if (newDay || next.snow !== snow || next.frost !== frost) this.scheduleRender();
             else updateSky();
@@ -3684,12 +3474,12 @@ export class GardenView extends View {
         const drawn = shown.map((project, i) => {
             const wrapper = plantsLayer.createDiv("garden-plant-wrapper");
             wrapper.dataset.projectId = project.id;
+            const inset = this.openCell ? Math.max(0, 3 - shown.length) * PLANT_SPACING / 2 : 0;
             wrapper.style.left = `${plantCentre(i) + inset}px`;
             wrapper.style.top = `${skyHeight}px`;
             return this.renderPlantSprite(wrapper, project);
         });
         this._plantsDrawn.set(viewport, Promise.allSettled(drawn));
-        if (EXTRAS && !this.openCell) drawLinks(plantsLayer, this.app, shown, i => plantCentre(i) + inset);
 
 
         // --- The borders between your plants and your friends' ---
@@ -3715,19 +3505,9 @@ export class GardenView extends View {
         }
         // A divider drag, side-panel open/close, phone rotation or window resize
         // keeps the same horizon ratio instead of reusing stale pixel translateY.
-        let hidden = this.boardHidden();
         this._viewportObserver = new ResizeObserver(() => {
             if (!viewport.isConnected) return;
-            // The board covers the lower scene. Keep the camera in screen pixels
-            // on toggle, while real resizes and divider drags still reframe it.
-            const toggled = hidden !== this.boardHidden();
-            hidden = this.boardHidden();
-            if (EXTRAS && toggled && viewport.offsetWidth === this._lastViewportSize?.width) {
-                this._lastViewportSize.height = viewport.offsetHeight;
-                this.applyWorldTransform(world, viewport);
-            } else {
-                this.resizeCameraToViewport(viewport, world);
-            }
+            this.resizeCameraToViewport(viewport, world);
             // The board shown again (its toggle, or B) takes the chip away; otherwise it keeps to its part.
             this.followPeek();
         });
@@ -3760,9 +3540,7 @@ export class GardenView extends View {
     // Pre-calculate above-ground height and underground depth for a project
     private calculateProjectExtents(project: ProjectData): { aboveHeight: number; undergroundDepth: number } {
         const defaultStep = (STEM_ORIGIN_HEIGHT - STEM_OVERLAP_ORIGIN) * PIXEL_SCALE;
-        let aboveCount = project.stem.length + this.app.canvasFlowers(project).length;
-        if (this.example) aboveCount = exampleShoots(aboveCount, this.shownPlants().length === 1)
-            .reduce((height, part) => Math.max(height, part.row + 1), 0);
+        const aboveCount = project.stem.length + project.flowers.length;
         const undergroundCount = 1 + project.roots.length + project.minerals.length; // +1 for seed
         return {
             aboveHeight: aboveCount * defaultStep,
@@ -3854,13 +3632,8 @@ export class GardenView extends View {
             const project = (target.plantId ? this.app.gardenData.find(p => p.sharedPlantId === target.plantId) : undefined)
                 ?? this.app.gardenData.find(p => p.id === target.projectId);
             const there = !!project && (['flowers', 'stem', 'roots', 'minerals'] as const).some(z => project[z].some(i => i.id === target.itemId));
-            if (EXTRAS && project && there && this.app.isArchived(project)) {
-                openProjectHistory(this.app, project);
-                return true;
-            }
-            if (project && there && this.app.focusId && project.id !== this.app.focusId) this.app.setFocus();
             // A cell asked for by name is shown, even on a plant whose tag is hidden here.
-            if (project && there && !this.app.focusId && isHidden(project, this.app.hiddenTags, this.app.soloTag)) {
+            if (project && there && isHidden(project, this.app.hiddenTags, this.app.soloTag)) {
                 if (this.app.soloTag) this.app.setSoloTag('');
                 for (const tag of tagsOf(project)) this.app.setTagHidden(tag, false);
             }
@@ -3875,34 +3648,10 @@ export class GardenView extends View {
         if (this.boardHidden()) {
             const viewport = this.viewport;
             const part = viewport ? this.findPart(viewport, itemId, projectId) : null;
-            if (!part && this.app.pressedPage(projectId, itemId)) {
-                if (EXTRAS) {
-                    const project = this.app.gardenData.find(p => p.id === projectId);
-                    const flower = project?.flowers.find(f => f.id === itemId);
-                    if (!project || !flower) return false;
-                    pressFlower(this.app, project, flower);
-                    return true;
-                }
-                // A notification still leads to the result card after its bloom went into the book.
-                this.containerEl.ownerDocument.querySelector<HTMLElement>('.garden-board-toggle')?.click();
-                return false;
-            }
             if (!part || !viewport) return false;
             const frame = viewport.getBoundingClientRect();
             const box = worldRect(part);
             if (box.right > frame.left && box.left < frame.right && box.bottom > frame.top && box.top < frame.bottom) {
-                this.showPeek(part, true);
-                return true;
-            }
-            // Keep the board closed even for a pinned note or a link to a distant plant.
-            if (EXTRAS) {
-                const world = this.world;
-                if (!world) return false;
-                this.currentTranslateX += frame.left + frame.width / 2 - (box.left + box.width / 2);
-                this.currentTranslateY += frame.top + frame.height / 2 - (box.top + box.height / 2);
-                this.applyWorldTransform(world, viewport);
-                this.settleCamera(false);
-                this.scheduleViewStateSave();
                 this.showPeek(part, true);
                 return true;
             }
@@ -3944,8 +3693,6 @@ export class GardenView extends View {
      * from the one before it, so a taller sprite simply overlaps further.
      */
     private async renderPlantSprite(parent: HTMLElement, project: ProjectData) {
-        if (EXTRAS && this.app.focusId === project.id && project.standby) project = { ...project, standby: false };
-        else if (EXTRAS && this.app.isResting(project)) project = { ...project, standby: true };
         const assets = this.app.assetManager;
         // Every cell in a sprite of this plant's own, however its data came here (cell-sprites.ts).
         const cells = assets.fitPlant(project);
@@ -4012,14 +3759,10 @@ export class GardenView extends View {
         // Above ground, nearest the horizon first: stems, then flowers on top.
         const above = [
             ...[...cells.stem].reverse().map(s => ({ type: 'stem' as const, item: s })),
-            ...[...this.app.canvasFlowers(cells)].reverse().map(f => ({ type: 'flower' as const, item: f })),
+            ...[...cells.flowers].reverse().map(f => ({ type: 'flower' as const, item: f })),
         ];
-        const shoots = this.example ? exampleShoots(above.length, this.shownPlants().length === 1) : undefined;
         for (const [i, block] of above.entries()) {
-            const shoot = shoots?.[i];
-            const row = shoot?.row ?? i;
-            const el = await part(block.type, block.item, height => -(row * FIXED_STACK_STEP + height), shoot?.flipped ?? i % 2 !== 0);
-            if (shoot?.offset) el.style.marginLeft = `${shoot.offset * PIXEL_SCALE}px`;
+            await part(block.type, block.item, (height) => -(i * FIXED_STACK_STEP + height), i % 2 !== 0);
         }
 
         await part('seed', { id: project.id, imagePath: project.seedImagePath }, () => 0, false);
@@ -4095,7 +3838,8 @@ export class GardenView extends View {
      * place on screen is its index here, not in the garden.
      */
     private shownPlants(): ProjectData[] {
-        return this.app.visibleProjects;
+        const { hiddenTags, soloTag, gardenData } = this.app;
+        return hiddenTags.size || soloTag ? gardenData.filter(p => !isHidden(p, hiddenTags, soloTag)) : gardenData;
     }
 
     private liveItem(itemId: string): LayerItem | null {
@@ -4142,7 +3886,6 @@ export class GardenView extends View {
     private shortcutsBlocked(target: EventTarget | null, leavingPan = false): boolean {
         if (document.documentElement.dataset.context === 'popup') return true;
         if (document.querySelector('.modal-container')) return true;
-        if (EXTRAS && document.querySelector('.garden-context-menu, .garden-notifications-panel, dialog[open], .sortable-ghost, .sortable-column-ghost')) return true;
         const el = target as HTMLElement | null;
         if (!el || !el.closest) return false;
         // Pin controls keep board shortcuts out, but Escape can still leave
@@ -4208,7 +3951,6 @@ export class GardenView extends View {
 
     private handleCopy = (e: ClipboardEvent) => {
         if (!systemClipboard || this.shortcutsBlocked(e.target)) return;
-        if (EXTRAS && (this.peeking() || !window.getSelection()?.isCollapsed)) return;
         const locs = this.selectedLocations();
         if (locs.length === 0) return;
         e.preventDefault();
@@ -4218,7 +3960,6 @@ export class GardenView extends View {
 
     private handleCut = (e: ClipboardEvent) => {
         if (!systemClipboard || this.shortcutsBlocked(e.target)) return;
-        if (EXTRAS && (this.peeking() || !window.getSelection()?.isCollapsed)) return;
         if (this.selectedLocations().length === 0) return;
         this.handleCopy(e);
         void this.deleteSelectedCells();
@@ -4226,7 +3967,6 @@ export class GardenView extends View {
 
     private handlePaste = (e: ClipboardEvent) => {
         if (!systemClipboard || this.shortcutsBlocked(e.target)) return;
-        if (EXTRAS && this.peeking()) return;
         if (this.selectedLocations().length === 0) return;
         const text = e.clipboardData?.getData('text/plain') ?? '';
         const ours = this._clipboardItems.map(i => i.content).join('\n');
@@ -4248,52 +3988,34 @@ export class GardenView extends View {
     };
 
     /** Move the selection to the next cell up or down its zone, or across to the next plant. */
-    private moveSelection(key: string, extend = false) {
-        const focused = EXTRAS && document.activeElement instanceof HTMLElement && document.activeElement.matches('.garden-item[data-id]')
-            ? document.activeElement : null;
-        const current = focused ?? this.selectedCells[this.selectedCells.length - 1];
+    private moveSelection(key: string) {
+        const current = this.selectedCells[this.selectedCells.length - 1];
         const all = Array.from(this.contentEl.querySelectorAll<HTMLElement>('.garden-item[data-id]'));
         if (all.length === 0) return;
         if (!current || !current.isConnected) {
-            const column = EXTRAS ? document.activeElement?.closest('.project-column') : null;
-            const candidates = column ? all.filter(el => column.contains(el)) : all;
-            const first = (key === 'End' ? candidates.at(-1) : candidates[0]) ?? all[0];
-            this.selectSingleCell(first);
-            first.focus();
+            this.selectSingleCell(all[0]);
+            all[0].focus();
             return;
         }
         let next: HTMLElement | undefined;
-        if (key === 'ArrowUp' || key === 'ArrowDown' || key === 'Home' || key === 'End') {
+        if (key === 'ArrowUp' || key === 'ArrowDown') {
             const column = current.closest('.project-column');
             const inColumn = all.filter(el => el.closest('.project-column') === column);
             const i = inColumn.indexOf(current);
-            next = key === 'Home' ? inColumn[0] : key === 'End' ? inColumn.at(-1) : inColumn[key === 'ArrowUp' ? i - 1 : i + 1];
+            next = inColumn[key === 'ArrowUp' ? i - 1 : i + 1];
         } else {
             const columns = Array.from(this.contentEl.querySelectorAll('.project-column'));
             const col = columns.indexOf(current.closest('.project-column')!);
             const zone = current.parentElement?.dataset.array;
-            const row = current.parentElement ? Array.from(current.parentElement.children).indexOf(current) : 0;
             for (let c = col + (key === 'ArrowLeft' ? -1 : 1); c >= 0 && c < columns.length; c += key === 'ArrowLeft' ? -1 : 1) {
                 const cells = Array.from(columns[c].querySelectorAll<HTMLElement>('.garden-item[data-id]'));
-                const siblings = cells.filter(el => el.parentElement?.dataset.array === zone);
-                next = siblings[EXTRAS ? Math.min(row, siblings.length - 1) : 0] ?? cells[0];
+                next = cells.find(el => el.parentElement?.dataset.array === zone) ?? cells[0];
                 if (next) break;
             }
         }
         if (!next) return;
-        if (extend) {
-            if (next.parentElement !== current.parentElement) return;
-            const anchor = this.selectedCells.includes(current) ? this.selectedCells[0] : current;
-            const from = all.indexOf(anchor.parentElement === current.parentElement ? anchor : current);
-            const to = all.indexOf(next);
-            this.clearSelection();
-            const range = all.slice(Math.min(from, to), Math.max(from, to) + 1);
-            next.focus({ preventScroll: true });
-            for (const cell of from > to ? range.reverse() : range) this.select(cell);
-        } else {
-            this.selectSingleCell(next);
-            next.focus({ preventScroll: true });
-        }
+        this.selectSingleCell(next);
+        next.focus();
         next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
 
@@ -4301,228 +4023,15 @@ export class GardenView extends View {
     private shortcutProject(): ProjectData | undefined {
         // With the board hidden nothing on it is selected: the plant whose part is pinned.
         const pinned = this._peekPinned ? this._peek?.projectId : undefined;
-        if (EXTRAS) {
-            const visible = this.shownPlants();
-            const selected = this.boardHidden() ? pinned
-                : document.activeElement?.closest<HTMLElement>('.project-column')?.dataset.projectId
-                  ?? this.selectedLocations().pop()?.project.id
-                  ?? this.contentEl.querySelector<HTMLElement>('.seed-content.is-selected')?.dataset.id;
-            return visible.find(p => p.id === selected) ?? visible[0];
-        }
         return this.selectedLocations().pop()?.project
             ?? this.app.gardenData.find(p => p.id === pinned)
             ?? this.shownPlants()[0];
     }
 
-    async flyPip(projectId: string | undefined, signal: AbortSignal, seed?: string) {
-        if (!projectId) {
-            if (this.app.focusId) this.app.setFocus();
-            if (this.app.soloTag) this.app.setSoloTag('');
-        }
-        const deadline = performance.now() + 1800;
-        while (this.renderPending() && !signal.aborted && performance.now() < deadline) {
-            await new Promise(resolve => window.setTimeout(resolve, 40));
-        }
-        if (signal.aborted || this.closed) return false;
-        const shown = this.shownPlants();
-        const slot = projectId ? shown.findIndex(p => p.id === projectId)
-            : shown.findIndex(p => this.app.sectionOf(p) === 'right');
-        if (projectId && slot < 0) return false;
-        const world = this.world, viewport = this.viewport;
-        const perform = world && this._pets.get(world)?.perform;
-        if (!world || !viewport || !perform || this.motionPreference.matches) return true;
-        const target = plantCentre(slot < 0 ? shown.length : slot) + this.exampleInset;
-        this.cancelSettle();
-        this.hidePeek();
-        const start = performance.now();
-        const zoom = this.zoom, left = this.currentTranslateX, top = this.currentTranslateY;
-        const follow = (x: number) => {
-            const t = 1 - (1 - Math.min(1, (performance.now() - start) / 520)) ** 3;
-            const bounds = this.cameraBounds(world, viewport);
-            const aim = viewport.offsetWidth / 2 - (x + 8 * PIXEL_SCALE) * zoom;
-            const ground = viewport.offsetHeight * .64 - this._dynamicGroundLineY * zoom;
-            this.currentTranslateX = Math.max(bounds.x.min, Math.min(bounds.x.max, left + (aim - left) * t));
-            this.currentTranslateY = Math.max(bounds.y.min, Math.min(bounds.y.max, top + (ground - top) * t));
-            this.applyWorldTransform(world, viewport);
-        };
-        const arrived = await perform(target, follow, signal, seed && this.app.assetManager.getImageUrlSync(seed) || undefined);
-        if (arrived && projectId) this.kanbanCell(projectId, projectId)?.scrollIntoView({ block: 'nearest', inline: 'center' });
-        return arrived;
-    }
-
-    async showPipProject(projectId: string) {
-        const store = this.app.store;
-        const deadline = performance.now() + 1800;
-        while (this.renderPending() && performance.now() < deadline) {
-            await new Promise(resolve => window.setTimeout(resolve, 40));
-        }
-        if (this.closed || this.app.store !== store) return;
-        const cell = this.kanbanCell(projectId, projectId);
-        cell?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: this.motionPreference.matches ? 'instant' : 'smooth' });
-        if (this.motionPreference.matches) this.focusProject(this.app.gardenData.findIndex(p => p.id === projectId));
-        else if (cell) this.focusKanbanCell(projectId, projectId);
-        this.scheduleViewStateSave();
-    }
-
-    private jumpTo(projectId: string, itemId?: string) {
-        const project = this.shownPlants().find(p => p.id === projectId);
-        if (!project) return;
-        this.hidePeek();
-        this.focusProject(this.app.gardenData.indexOf(project));
-        if (this.boardHidden()) {
-            if (itemId) void this.revealCell({ projectId, itemId });
-            return;
-        }
-        const cell = this.kanbanCell(itemId ?? projectId, projectId);
-        if (!cell) return;
-        if (itemId) this.selectSingleCell(cell);
-        else this.selectCell(cell);
-        cell.focus({ preventScroll: true });
-        cell.scrollIntoView({ block: 'nearest', inline: 'center', behavior: this.motionPreference.matches ? 'instant' : 'smooth' });
-    }
-
-    /** The palette and the direct keys share the same target and actions.
-     * Resolve IDs again on activation in case the board synced while searching. */
-    gardenActions(): QuickAction[] {
-        const app = this.app;
-        const current = this.shortcutProject();
-        const target = this.boardHidden() ? (this._peekPinned ? this._peek?.itemId : undefined)
-            : document.activeElement?.closest<HTMLElement>('.garden-item')?.dataset.id ?? this.selectedLocations().pop()?.item.id;
-        const actions: QuickAction[] = [
-            { label: 'Ask Pip', key: 'P', run: () => openPip(app, this.shownPlants().find(p => p.id === current?.id)) },
-            { label: 'Logbook', key: 'L', run: () => openLogbook(app) },
-            { label: 'Shortcuts & gestures', key: '?', run: () => new ShortcutsModal().open() },
-        ];
-        if (current) {
-            const projectAction = (label: string, key: string, run: (project: ProjectData, item?: LayerItem) => void) => {
-                actions.push({ label, key, detail: current.seed || current.name, run: () => {
-                    const project = this.shownPlants().find(p => p.id === current.id);
-                    if (!project) return;
-                    const item = target && (['stem', 'roots', 'flowers', 'minerals'] as const)
-                        .map(zone => project[zone].find(i => i.id === target)).find(Boolean);
-                    run(project, item || undefined);
-                } });
-            };
-            projectAction('Jump to plant', 'J', p => this.jumpTo(p.id));
-            if (!app.isResting(current)) {
-                projectAction(app.focusId ? 'Leave focus' : 'Focus', 'Shift F', (p, item) => {
-                    if (app.focusId) app.setFocus();
-                    else if (!app.isResting(p)) app.setFocus(p, item);
-                });
-            }
-            projectAction('Press flower', 'Shift P', (p, item) => pressFlower(app, p, item && p.flowers.includes(item) ? item : undefined));
-            for (const [zone, name, key] of [
-                ['flowers', 'flower', 'F'], ['stem', 'stem', 'S'], ['roots', 'root', 'R'], ['minerals', 'mineral', 'M'],
-            ] as const) projectAction('New ' + name, key, p => this.newCell(p, zone));
-        }
-        actions.push(
-            { label: 'New plant', key: 'N', run: () => void this.createNewProject('right') },
-            { label: 'Seeds and drafts', run: () => openIdea(app) },
-            { label: 'Project archive', run: () => openArchive(app) },
-            { label: this.boardHidden() ? 'Show board' : 'Hide board', key: 'B', run: () => {
-                if (this.isDrawingMode) this.exitDrawingMode();
-                document.querySelector<HTMLElement>('.garden-board-toggle')?.click();
-            } },
-            { label: 'Fit garden', key: '0', run: () => this.fitGarden() },
-            { label: 'Drawing mode', key: 'D', run: () => { this.enterDrawingMode(); this.selectTool(false); } },
-            { label: 'Eraser', key: 'E', run: () => { this.enterDrawingMode(); this.selectTool(true); } },
-        );
-        return actions;
-    }
-
-    openQuickActions() {
-        if (!EXTRAS || this.closed || !privateReady(this.app) || document.querySelector('.modal-container')) return;
-        const projects: QuickAction[] = [], cells: QuickAction[] = [];
-        for (const project of this.shownPlants()) {
-            const { id } = project;
-            const name = project.seed || project.name;
-            projects.push({ label: name, detail: 'Project', run: () => this.jumpTo(id) });
-            for (const zone of ['flowers', 'stem', 'roots', 'minerals'] as const) {
-                for (const item of project[zone]) {
-                    if (item.content.trim()) cells.push({ label: item.content, detail: name, run: () => this.jumpTo(id, item.id) });
-                }
-            }
-        }
-        new QuickActions(this.app, this.gardenActions(), projects, cells).open();
-    }
-
-    private moveCamera(key: string) {
-        if (key === '0') return this.fitGarden();
-        const viewport = this.viewport, world = this.world;
-        if (!viewport || !world) return;
-        this.hidePeek();
-        if (key.startsWith('Arrow')) {
-            const step = Math.min(96, Math.min(viewport.clientWidth, viewport.clientHeight) / 4);
-            if (key === 'ArrowLeft') this.currentTranslateX += step;
-            if (key === 'ArrowRight') this.currentTranslateX -= step;
-            if (key === 'ArrowUp') this.currentTranslateY += step;
-            if (key === 'ArrowDown') this.currentTranslateY -= step;
-        } else {
-            const next = Math.max(this.minZoomFor(world, viewport), Math.min(this.zoomMax, this.zoom * (key === '-' ? 0.8 : 1.25)));
-            const x = viewport.clientWidth / 2, y = viewport.clientHeight / 2;
-            this.currentTranslateX = x - (x - this.currentTranslateX) * next / this.zoom;
-            this.currentTranslateY = y - (y - this.currentTranslateY) * next / this.zoom;
-            this.zoom = next;
-        }
-        this.applyWorldTransform(world, viewport);
-        this.settleCamera(false);
-        this.scheduleViewStateSave();
-    }
-
     private handleShortcut = (e: KeyboardEvent) => {
-        if (e.defaultPrevented || isComposing(e)) return;
         if (this.shortcutsBlocked(e.target, this.panView.active && e.key === 'Escape')) return;
         const mod = e.ctrlKey || e.metaKey;
         const key = e.key;
-        if (EXTRAS) {
-            if (!privateReady(this.app) || e.altKey || key === 'Dead') return;
-            const lower = key.toLowerCase();
-            const enabled = singleKeys();
-            if (!mod && key === 'Escape' && this.isDrawingMode) {
-                e.preventDefault();
-                if (!e.repeat) this.exitDrawingMode();
-                return;
-            }
-            if (!mod && ((this.peeking() && key.startsWith('Arrow')) || (enabled && ['+', '=', '-', '0'].includes(key)))) {
-                e.preventDefault();
-                this.moveCamera(key);
-                return;
-            }
-            if (!this.panView.active) {
-                if ((mod && !e.shiftKey && lower === 'k') || (!mod && enabled && key === '/')) {
-                    e.preventDefault();
-                    if (!e.repeat) this.openQuickActions();
-                    return;
-                }
-                if (!mod && (key === 'ContextMenu' || (e.shiftKey && key === 'F10'))) {
-                    const cell = (e.target instanceof HTMLElement && e.target.closest<HTMLElement>('.garden-item, .seed-content'))
-                        || this.selectedCells.at(-1);
-                    if (!cell?.isConnected || this.boardHidden()) return;
-                    e.preventDefault();
-                    if (e.repeat) return;
-                    const box = cell.getBoundingClientRect();
-                    this.forwardMenu(cell, box.left + 12, box.bottom);
-                    document.querySelector<HTMLElement>('.garden-context-menu button:not(:disabled)')?.focus({ preventScroll: true });
-                    return;
-                }
-                if (!mod && !this.boardHidden() && (key === 'Home' || key === 'End' || key.startsWith('Arrow'))) {
-                    e.preventDefault();
-                    this.moveSelection(key, e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown'));
-                    return;
-                }
-                if (!mod && key.length === 1) {
-                    if (!enabled || e.repeat) return;
-                    const chord = key === '?' ? key : (e.shiftKey ? 'Shift ' : '') + key.toUpperCase();
-                    const action = this.gardenActions().find(a => a.key === chord);
-                    if (action) {
-                        e.preventDefault();
-                        action.run();
-                        return;
-                    }
-                    if (chord !== 'Shift D' || this.boardHidden()) return;
-                }
-            }
-        }
 
         // Pan view shows the garden alone: Escape leaves it, and the board's
         // shortcuts wait until the board is back on screen.
@@ -4542,7 +4051,6 @@ export class GardenView extends View {
             return;
         }
         if (mod && key.toLowerCase() === 'a') {
-            if (EXTRAS && (this.boardHidden() || e.shiftKey)) return;
             const current = this.selectedCells[this.selectedCells.length - 1];
             const list = current?.parentElement;
             if (!list) return;
@@ -4606,7 +4114,6 @@ export class GardenView extends View {
     private selectedCells: HTMLElement[] = [];
 
     private clearSelection() {
-        if (EXTRAS) this.contentEl.querySelector('.seed-content.is-selected')?.removeClass('is-selected');
         this.selectedCells.forEach(c => {
             c.removeClass("is-selected");
             const itemId = c.dataset.id;
@@ -4656,7 +4163,6 @@ export class GardenView extends View {
 
     /** Select the seed's cell: the board's own cells go through selectSingleCell. */
     private selectCell(el: HTMLElement) {
-        if (EXTRAS) this.clearSelection();
         if (this._highlightedItemId) this.unhighlightPlantPart(this._highlightedItemId);
         this.containerEl.querySelectorAll('.garden-item.is-selected').forEach(s => s.removeClass('is-selected'));
         el.addClass('is-selected');
@@ -4675,7 +4181,6 @@ export class GardenView extends View {
 
     private startEditing(el: HTMLElement) {
         if (el.hasClass('is-editing')) return;
-        if (EXTRAS) this.clearSelection();
         el.removeClass('is-selected');
         // Only the text is written in: the pictures of its people wait outside until it is kept.
         el.querySelector(':scope > .garden-assignees')?.remove();
@@ -4699,10 +4204,10 @@ export class GardenView extends View {
         });
     }
 
-    private stopEditing(el: HTMLElement, item: LayerItem, keep = true) {
+    private stopEditing(el: HTMLElement, item: LayerItem) {
         el.removeClass('is-editing');
         el.contentEditable = "false";
-        if (keep) this.keepText(item, readTitle(el));
+        this.keepText(item, readTitle(el));
         const live = this.liveItem(item.id) ?? item;
         drawTitle(el, live);
         this.paintAssignees(el, live);
@@ -4762,13 +4267,14 @@ export class GardenView extends View {
      * The Assign row of a cell's menu: everyone who can see the cell, each a
      * row that assigns them to the whole selection, or takes them off it again.
      * Saved at once, and the people just added are told. A build without
-     * accounts has no row.
+     * accounts has no row; when nobody else can see the cell, the row says so.
      */
     private assignMenuItem(project: ProjectData, itemIds: string[]): MenuItem | null {
         if (!this.app.accounts) return null;
         const account = this.app.account;
         if (!account) return { label: 'Assign', sub: 'Sign in to assign', disabled: true };
         const known = account.peopleFor(project);
+        if (known && known.length < 2) return { label: 'Assign', sub: 'Share to assign', disabled: true };
         const one = itemIds.length === 1 ? this.liveItem(itemIds[0]) : null;
         const count = one ? assigneesOf(one).length : 0;
         return {
@@ -4805,6 +4311,7 @@ export class GardenView extends View {
             const key = people.map(p => `${p.id}:${p.name}:${p.avatar}`).join('|');
             if (key === shown) return;
             shown = key;
+            if (people.length < 2) return note('Share this garden or plant to assign.');
             panel.empty();
             for (const person of people) {
                 const row = menuRow(
@@ -4882,14 +4389,6 @@ export class GardenView extends View {
 private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
 
-    openPlantMenu(project: ProjectData) {
-        const anchor = this.kanbanCell(project.id, project.id)?.getBoundingClientRect();
-        this.showSeedContextMenu(new MouseEvent('contextmenu', {
-            clientX: anchor?.width ? anchor.left + anchor.width / 2 : window.innerWidth / 2,
-            clientY: anchor?.height ? anchor.bottom : window.innerHeight / 2,
-        }), project);
-    }
-
     /**
      * A plant's menu, from its dots or a right-click or hold on its seed. Plant
      * type, seed and hue open their lists in the menu itself, under their rows.
@@ -4930,7 +4429,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             },
         );
 
-        if (EXTRAS) items.push(...projectMenu(this.app, live));
         if (PLANT_TYPES.length > 1) {
             items.push({
                 label: 'Plant type',
@@ -5125,7 +4623,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
         openMenu([
             ...grow,
-            ...(EXTRAS && !multi ? ideaMenu(this.app, one.project, one.item, one.arrayName) : []),
             ...multi ? [] : [{
                 label: this.notes.has(one.project.id, one.item.id) ? 'Unpin from garden' : 'Pin to garden',
                 onClick: () => this.togglePin(one.project.id, one.item.id),
@@ -5224,7 +4721,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             const index = this.app.gardenData.findIndex(p => p.id === project.id);
             if (index === -1) return;
             this.app.gardenData.splice(index, 1);
-            if (this.app.focusId === project.id) this.app.setFocus();
             await this.save();
         }).open();
     }
@@ -5234,11 +4730,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
      * its menu brings them back, a tag at a time or all at once.
      */
     private createHiddenNote(parent: HTMLElement) {
-        if (this.app.focusId) return;
-        if (EXTRAS && this.app.gardenData.some(p => this.app.isArchived(p))) {
-            const archived = parent.createEl('button', { type: 'button', cls: 'kanban-hidden-note', text: 'Project archive' });
-            archived.onclick = () => openArchive(this.app);
-        }
         if (this.app.soloTag) {
             const note = parent.createEl('button', {
                 cls: 'kanban-hidden-note', text: 'Exit solo',
@@ -5247,7 +4738,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             note.onclick = () => this.app.setSoloTag('');
             return;
         }
-        const hidden = this.app.gardenData.filter(p => !this.app.isArchived(p) && isHidden(p, this.app.hiddenTags));
+        const hidden = this.app.gardenData.filter(p => isHidden(p, this.app.hiddenTags));
         if (hidden.length === 0) return;
         const tags = gardenTags(hidden).filter(tag => this.app.hiddenTags.has(tagKey(tag)));
         const note = parent.createEl('button', {
@@ -5423,10 +4914,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         if (hasTag(live, tag) === on) return true;
         setTag(live, tag, on);
         if (live !== project) setTag(project, tag, on);
-        if (EXTRAS) {
-            const layer = this.world?.querySelector<HTMLElement>('.garden-plants-layer');
-            if (layer) drawLinks(layer, this.app, this.shownPlants(), i => plantCentre(i) + this.exampleInset);
-        }
         if (isHidden(live, this.app.hiddenTags, this.app.soloTag)) {
             this._activeSeedId = null;
             this.afterSeedPress(() => void this.save());
@@ -5598,7 +5085,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
                 else this.afterSeedPress(swap);
             };
             field.addEventListener('keydown', (e) => {
-                if (isComposing(e) || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+                if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
                 e.preventDefault();
                 e.stopPropagation();
                 close(e.key === 'Enter', true);
@@ -5701,7 +5188,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
                 suggest();
             };
             field.addEventListener('keydown', (e) => {
-                if (isComposing(e)) return;
+                if (e.isComposing) return;
                 if (e.key === 'Enter') {
                     e.preventDefault();
                     e.stopPropagation();
@@ -5773,7 +5260,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         seedCell.createDiv({ cls: "column-drag-handle", text: "⠿" });
         const seedContent = seedCell.createDiv({ text: project.seed, cls: "seed-content draggable-cell", attr: { tabindex: "0" } });
         seedContent.dataset.id = project.id;
-        if (EXTRAS) showDates(seedContent, project);
         seedContent.contentEditable = "false";
         
         // Apply Hue Filter
@@ -5807,17 +5293,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         });
 
         seedContent.addEventListener("keydown", (e: KeyboardEvent) => {
-            if (e.defaultPrevented || isComposing(e) || e.repeat) return;
-            if (EXTRAS && e.key === 'Escape' && seedContent.hasClass('is-editing')) {
-                e.preventDefault();
-                seedContent.removeClass('is-editing');
-                seedContent.contentEditable = 'false';
-                seedContent.setText(this.live(project).seed);
-                this.selectCell(seedContent);
-                return;
-            }
             if (e.key !== "Enter") return;
-            if (EXTRAS && !seedContent.hasClass('is-editing')) this.selectCell(seedContent);
             if (seedContent.hasClass("is-editing")) {
                 e.preventDefault();
                 seedContent.blur();
@@ -5845,9 +5321,8 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         const menuBtn = seedCell.createEl('button', { cls: 'seed-context-btn', attr: { type: 'button' } });
         const updateMenuBtn = () => {
             setIcon(menuBtn, project.standby ? ICONS.eyeClosed : ICONS.dots);
-            menuBtn.setAttribute('aria-label', (project.standby ? 'Wake up ' : 'Project menu for ') + project.seed);
             menuBtn.toggleClass('is-standby-eye', !!project.standby);
-            column.toggleClass('is-standby', this.app.focusId !== project.id && (!!project.standby || this.app.isResting(project)));
+            column.toggleClass('is-standby', !!project.standby);
         };
 
         // Clicking the eye toggles standby off. Clicking the dots opens the menu.
@@ -5879,11 +5354,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         });
 
         updateMenuBtn(); // Set initial state
-        if (EXTRAS && this.app.isResting(project)) {
-            const rest = seedCell.createEl('button', { type: 'button', cls: 'review-state', attr: { 'aria-label': 'Resume ' + project.seed } });
-            rest.createEl('img', { attr: { src: restUrl, alt: 'Resting' } });
-            rest.onclick = () => openProjectHistory(this.app, this.live(project));
-        }
 
         // --- The description and tags under the name, and when the cell is active ---
         this.createSeedMeta(seedCell, project);
@@ -5902,7 +5372,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         });
         // Escape on the name puts the cell back as it was; the shortcut lets go of the focus.
         seedCell.addEventListener('keydown', (e) => {
-            if (e.defaultPrevented || isComposing(e)) return;
             if (e.key === 'Escape' && e.target === seedContent && !seedContent.hasClass('is-editing')) this.deactivateSeed();
         });
 
@@ -5932,9 +5401,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         project[arrayName].forEach(item => {
             const el = listContainer.createDiv({ cls: "garden-item draggable-cell", attr: { tabindex: "0" } });
             el.dataset.id = item.id;
-            if (EXTRAS && item.id === this.app.focusTask && project.id === this.app.focusId) el.addClass('garden-item-highlighted');
             drawTitle(el, item);
-            if (EXTRAS) showDates(el, item);
             this.paintAssignees(el, item);
             if (item.highlighted) {
                 el.addClass('garden-item-highlighted');
@@ -5985,35 +5452,25 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
             el.addEventListener("blur", () => {
                 if (el.hasClass("is-editing")) this.stopEditing(el, item);
-                else if (!EXTRAS || !this.selectedCells.includes(el)) this.deselectCell(el);
+                else this.deselectCell(el);
             });
 
             el.addEventListener("keydown", (e: KeyboardEvent) => {
-                if (e.defaultPrevented || isComposing(e)) return;
                 if (el.isContentEditable && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
                     // Let the editor format its selection without triggering a host shortcut.
                     e.stopPropagation();
                     return;
                 }
-                if (EXTRAS && e.key === 'Escape' && el.hasClass('is-editing')) {
-                    e.preventDefault();
-                    this.stopEditing(el, item, false);
-                    this.selectSingleCell(el);
-                    return;
-                }
                 const erase = e.key === "Backspace" || e.key === "Delete";
                 if (e.key !== "Enter" && !erase) return;
                 const editing = el.hasClass("is-editing");
-                if (EXTRAS && !editing && e.repeat) return;
-                if (EXTRAS && !editing && !erase && !el.hasClass('is-selected')) this.selectSingleCell(el);
                 if (!editing && !el.hasClass("is-selected")) return;
 
                 if (e.key === "Enter") {
                     e.preventDefault();
                     if (!editing) return this.startEditing(el);
                     this.stopEditing(el, item);
-                    if (EXTRAS) this.selectSingleCell(el);
-                    else el.blur();
+                    el.blur();
                     return;
                 }
                 // Backspace in an emptied cell deletes it, as it does on the board.
@@ -6144,11 +5601,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
     }
 
      async createNewProject(position: 'left' | 'right' = 'right') {
-        if (this.app.requirePlantSignIn?.()) return;
-        const store = this.app.store;
         new CreateProjectModal(async (seed) => {
-            if (store !== this.app.store || this.app.requirePlantSignIn?.()) return;
-            if (this.app.focusId) this.app.setFocus();
             const seedImagePath = this.app.assetManager.assignRandomImage('seeds'); 
 
              const newProject: ProjectData = {
@@ -6226,7 +5679,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
         draft.addEventListener('keydown', (e) => {
             e.stopPropagation();
-            if (isComposing(e) || e.defaultPrevented) return;
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 void finish(true);

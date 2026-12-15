@@ -76,7 +76,7 @@ The local garden opens in your browser and uses your signed-in [Notion CLI](http
 3. Use a database with a title called **Task name** and a checkbox called **Done**. Run `ntn datasources resolve <database-id>` and copy the hyphenated data source ID.
 4. From the repository root, run `npm run notion:desktop -- --data-source <data-source-id> --open`. Omit `--open` to print the local URL instead.
 
-The garden refreshes when you return to its window and every 20 seconds while visible. Use **Refresh** to read changes sooner. It loads 100 rows at a time, up to 999. Each check or uncheck changes only **Done** on that row. The garden checks that the row still belongs to the source before writing.
+Tap a cell to open its page and change **Done** in Notion. The garden refreshes when you return to its window and every 20 seconds while visible. To read changes sooner, open the garden menu and choose **Refresh**. Use **Show more plants** to load 100 more rows at a time, up to 999.
 
 The server listens on this computer only. The CLI keeps the sign-in outside the browser. The browser receives task titles, completion states and IDs for links. Keep the local URL private. Stop the process with Ctrl+C or close the tab and the server exits after an hour without requests.
 

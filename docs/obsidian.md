@@ -34,6 +34,8 @@ Run **cells.garden: Open tutorial garden**. The reading list is a separate pract
 4. Add a **Flower** for a result you want to remember. Use **Roots** for the reasons behind your project.
 5. Select **Back to my garden**. Your practice changes stay separate from the garden you use for your work.
 
+Tap the paper to write. Start a line with `- [ ] ` to add a checkbox or `- ` to add a bullet. Select **Done** to save. You can tick a checkbox directly on the note. Tap the blank strip below the paper to edit a full checklist.
+
 To stack pinned notes, drag a tab by its left grip. Line up the left edges and bring it just above or below another note. Release when the tabs line up. Select a title to fold the note, or drag its grip away to separate it. Pinching the garden scales the whole stack.
 
 Right-click or press and hold a pinned title to rename its cell on the board and in the garden. You can also focus the title and press **F2**. Press **Enter** to save or **Escape** to cancel. A blank title leaves the old one in place. The pin on the right takes you to the original cell.

@@ -21,7 +21,9 @@ The seed holds your project's name or goal. Around it, four layers give your wor
 
 Drag cells between layers as your project moves forward. The plant changes with them. Use the layers your own way, from a small personal checklist to a shared project with many moving parts.
 
-Choose **Pin to garden** to keep a note on the canvas. Drag its left corner just above or below another note and line up their left edges to snap them together. Click the title to fold a note. Right-click or hold the title to rename the cell everywhere. Drag its grip away to separate it. Pinned notes zoom with the garden.
+Choose **Pin to garden** to keep a note on the canvas. Tap the paper to write and the title to fold or unfold it. Right-click or hold the title to rename the cell everywhere. The green pin takes you back to the cell.
+
+To stack notes, drag the left grip just above or below another note and line up their left edges. Drag the grip away to separate them. Pinned notes zoom with the garden.
 
 Expand **Gardens** to switch gardens or create a space. Each garden’s **⋯** menu holds its own actions. Find **Friends** under **Profile** on the web.
 

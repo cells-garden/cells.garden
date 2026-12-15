@@ -12,6 +12,8 @@
 
 Open [cells.garden for Notion](https://dev.cells.garden/notion/) to try the sample or connect a database. Checking off a sample task changes only the preview.
 
+On a phone, open the garden in Safari or Chrome. You can save the link as a bookmark on a Notion page. [Notion mobile cannot sign in to an embedded website](https://www.notion.com/help/embed-and-connect-other-apps). Use the same browser when you return to your connected garden.
+
 1. Select **Connect Notion** and choose the workspace. Share the task database itself. Selecting a parent page also grants access to its children.
 2. Pick the database and its completion checkbox. If it has no checkbox, add one in Notion and select **Refresh databases**.
 3. Select **Open garden**. Open a row from its title or plant part. The checkbox changes the original row, including for people who share it. The list refreshes when the window regains focus and every 30 seconds while visible.
@@ -23,7 +25,7 @@ The browser connection runs without a Worker or a separate garden account. One p
 
 The [public connection](https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview) uses OAuth with read and update content capabilities. Its registered callback is `https://dev.cells.garden/api/notion/callback`. The server entry point accepts only the `dev` preview on that host. Set `NOTION_CLIENT_ID` and the private `NOTION_CLIENT_SECRET` and `NOTION_SESSION_KEY` values on that branch. The session key is 32 random bytes encoded in hexadecimal. Use Vercel’s Secret type for both private values. Never expose them through a browser environment variable. Rotating the session key signs browsers out.
 
-Run `npm ci`, `npm run build:connection`, `npx playwright install chromium` and `npm run test:connection` from the repository root. Tests use the real callback and encrypted cookies on loopback with a simulated Notion API. They require no credentials. `npm run build:web` also builds the connection into `dist/notion`. The Notion app and the regular garden have separate builds and neither precaches Notion task data.
+Run `npm ci`, `npm run build:connection`, `npx playwright install chromium webkit` and `npm run test:connection` from the repository root. Tests use the real callback and encrypted cookies on loopback with a simulated Notion API. They require no credentials. `npm run build:web` also builds the connection into `dist/notion`. The Notion app and the regular garden have separate builds and neither precaches Notion task data.
 
 ## Native block
 

@@ -46,6 +46,9 @@ const task = (value: unknown): value is Task => record(value) && typeof value.id
 async function send(action: string, input: object = {}) {
     const response = await window.fetch('/api/notion/' + action, {
         method: 'POST', credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store',
+        // WebKit sends Origin: null under the page's no-referrer policy.
+        // Send only the origin to our API, never a page path or query.
+        referrerPolicy: 'strict-origin',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
     });
     const data: unknown = await response.json();

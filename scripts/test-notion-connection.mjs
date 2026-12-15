@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { testConnection, source, box } from './notion-test-server.mjs';
 
 const shots = process.env.SCREENSHOTS;
@@ -54,6 +54,7 @@ test('sign-in, isolated task reads, constrained writes, renewal and revocation',
     assert.equal((await request('session', {})).data.connected, true);
     assert.equal((await request('session', {}, { cookie: cookie.slice(0, -6) + 'broken' })).data.connected, false);
     assert.equal((await request('session', {}, { origin: 'https://example.test' })).status, 403);
+    assert.equal((await request('session', {}, { origin: 'null' })).status, 403);
     assert.equal((await request('sources')).status, 405);
     assert.equal((await request('tasks', { text: 'a'.repeat(4100) })).status, 413);
     assert.equal((await request('sources', {})).data.sources.length, 2);
@@ -101,6 +102,28 @@ test('sign-in, isolated task reads, constrained writes, renewal and revocation',
     assert.equal((await request('tasks', query)).status, 401);
     settings.secret = undefined;
     assert.equal((await request('session', {})).status, 503);
+});
+
+test('mobile WebKit can start the Notion connection without disclosing the page URL', async t => {
+    const { settings, close, events } = await testConnection();
+    t.after(close);
+    const browser = await webkit.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    page.setDefaultTimeout(10000);
+    const session = page.waitForResponse(settings.origin + '/api/notion/session');
+    await page.goto(settings.origin + '/notion/?result=connected');
+    const response = await session;
+    assert.equal(response.status(), 200);
+    const headers = await response.request().allHeaders();
+    assert.equal(headers.origin, settings.origin);
+    assert.equal(headers.referer, settings.origin + '/');
+    const connect = page.getByRole('link', { name: 'Connect Notion' });
+    await connect.waitFor();
+    assert.equal(await connect.getAttribute('href'), '/api/notion/start');
+    await page.getByRole('checkbox', { name: 'Water the seedlings' }).tap();
+    await page.getByText('4 of 6 done').waitFor();
+    assert.equal(events.writes, 0);
 });
 
 test('open a shared database, switch a checkbox, reload and disconnect in the web garden', { timeout: 65000 }, async t => {

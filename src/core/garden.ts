@@ -1424,7 +1424,11 @@ export class GardenView extends View {
     private updateSky?: () => void;
     private motionPreference = (this.contentEl.ownerDocument.defaultView ?? window).matchMedia('(prefers-reduced-motion: reduce)');
     private motionChanged = () => {
-        if (EXTRAS || this.fireflyState.length || this.world?.classList.contains('is-snowing')) this.scheduleRender();
+        // A redraw gives every firefly a new position. Pause in place and
+        // only rebuild the scene when the snow canvases need to change.
+        if (this.motionPreference.matches) this.stopFireflies();
+        else if (this.sceneRunning) this.startFireflies();
+        if (this.world?.classList.contains('is-snowing')) this.scheduleRender();
     };
 
     private stopWindowWatch?: () => void;

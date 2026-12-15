@@ -91,8 +91,11 @@ try {
 
 async function checkMovingPin(page) {
     // Sample the soil beside the same tutorial note before and after each drag.
-    // The worm can wander through the sample while the note is moving.
-    const soil = clip => page.screenshot({ clip, style: '.garden-worm-layer { visibility: hidden }' });
+    // Both the moving worm and its independently painted tunnels can show
+    // through the paper. Keep the note and its surroundings pixel-exact.
+    const soil = clip => page.screenshot({
+        clip, style: '.garden-worm-layer, .garden-worm-trail-layer { visibility: hidden }',
+    });
     const beside = { x: 65, y: 708, width: 25, height: 140 };
     const under = { x: 90, y: 708, width: 240, height: 225 };
     const plainEdge = await soil(beside);

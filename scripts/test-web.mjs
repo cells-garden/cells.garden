@@ -702,11 +702,17 @@ async function snowScenario(browser, errors) {
     const later = await skyMotion();
     assert.notEqual(later.clouds, summer.clouds, 'clouds move in lite mode');
     assert.notDeepEqual(later.flies, summer.flies, 'fireflies move in lite mode');
+    const summerFly = await mobileFlies.first().elementHandle();
     await litePage.emulateMedia({ reducedMotion: 'reduce' });
     await litePage.waitForFunction(() => window.garden.view.fireflyRAF === null);
     const quiet = await skyMotion();
     await litePage.waitForTimeout(450);
     assert.deepEqual(await skyMotion(), quiet, 'clouds and fireflies respect reduced motion');
+    await litePage.emulateMedia({ reducedMotion: 'no-preference' });
+    await litePage.waitForFunction(() => window.garden.view.fireflyRAF !== null);
+    await litePage.waitForFunction(before => [...document.querySelectorAll('.garden-firefly')]
+        .some((fly, i) => fly.style.transform !== before[i]), quiet.flies);
+    assert(await summerFly.evaluate(fly => fly.isConnected), 'fireflies pause and resume without being replaced');
     await lite.close();
     for (const [url, options, why] of [
         [`${BASE}?snow=0`, {}, '?snow=0 turns it off'],

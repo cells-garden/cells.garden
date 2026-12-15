@@ -882,6 +882,19 @@ async function skyScenario(browser, errors) {
     assert.equal((await times())[2], '12:00');
     await page.getByRole('button', { name: 'Reset sky', exact: true }).click();
     assert.deepEqual(await times(), ['02:30', '04:00', '06:00', '18:00', '20:00', '22:00']);
+    for (const width of [390, 290]) {
+        await page.setViewportSize({ width, height: 844 });
+        const readable = await page.locator('.garden-sky-node').evaluateAll(rows => rows.map(row => {
+            const label = row.querySelector('.setting-item-name').getBoundingClientRect();
+            const color = row.querySelector('input[type=color]').getBoundingClientRect();
+            const time = row.querySelector('input[type=time]');
+            // A native clock needs space for hours, minutes, AM/PM and the picker.
+            return (label.right <= color.left || label.bottom <= color.top)
+                && time.offsetWidth >= 7.5 * parseFloat(getComputedStyle(time).fontSize)
+                && row.scrollWidth <= row.clientWidth;
+        }));
+        assert(readable.length === 6 && readable.every(Boolean), 'readable sky times and labels at ' + width);
+    }
     await ctx.close();
 }
 

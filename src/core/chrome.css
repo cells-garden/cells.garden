@@ -402,9 +402,31 @@
 .garden-sky-marks {
     position: relative;
 }
-.garden-sky-node input[type=time] {
+/* Keep the AM/PM marker visible. On narrow screens the controls can wrap
+   below their label as a group without covering the node number. */
+.garden-sky-node {
+    flex-wrap: wrap;
+    row-gap: 4px;
+}
+.garden-sky-node .setting-item-info {
+    flex: none;
+}
+.garden-sky-node .setting-item-control {
+    flex-basis: 13.5em;
+    min-width: 0;
+}
+.garden-sky-node .setting-item-control input[type=time] {
     width: 8.5em;
     min-width: 0;
+}
+.garden-sky-node .setting-item-control input[type=time]:last-child {
+    /* Node 1 has no delete button, even when it sorts into the middle. */
+    margin-inline-end: 32px;
+}
+.garden-sky-node .setting-item-control input.is-hex-color {
+    flex: none;
+    width: 5.75em;
+    font: inherit;
 }
 .garden-sky-mark {
     position: absolute;

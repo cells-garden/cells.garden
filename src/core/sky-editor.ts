@@ -61,7 +61,15 @@ export function skyEditor(details: HTMLDetailsElement, preview: HTMLElement, set
         row.settingEl.toggleClass('is-dimmed', dim);
         row.addColorPicker(c => {
             c.colorPickerEl.setAttribute('aria-label', name + ' color');
-            c.setValue(node.color).onChange(color => update(i, { color }));
+            // Some WebKit hosts fall back to a text field for type=color.
+            if (c.colorPickerEl.type === 'text') {
+                c.colorPickerEl.addClass('is-hex-color');
+                c.colorPickerEl.placeholder = '#rrggbb';
+            }
+            c.setValue(node.color).onChange(color => {
+                if (/^#[0-9a-f]{6}$/i.test(color)) update(i, { color });
+                else c.setValue(nodes[i].color);
+            });
         });
         row.addText(t => {
             t.inputEl.type = 'time';

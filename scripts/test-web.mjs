@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { loadEnv } from 'vite';
+import { publicConfig } from './public-config.mjs';
 import { collectChangelog } from './changelog.mjs';
 import { checkPinStacks } from './test-pins.mjs';
 import { checkAppearance } from './test-appearance.mjs';
@@ -2814,8 +2814,7 @@ const SPACE = '5d1e2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5d';
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 
 function supabaseUrl() {
-    const env = loadEnv('production', ROOT, '');
-    return env.VITE_SUPABASE_URL ?? env.SUPABASE_URL ?? JSON.parse(readFileSync(join(ROOT, 'config/public-supabase.json'), 'utf8')).url;
+    return publicConfig('production', ROOT).url;
 }
 
 function accountGarden() {

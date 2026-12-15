@@ -299,6 +299,9 @@ try {
     await page.getByRole('button', { name: 'Back to my garden' }).click();
     await page.locator('.auth-pill-label:text-is("Sign in")').waitFor({ timeout: 5000 });
     assert.equal(await welcome.count(), 0, 'returning from practice skips onboarding');
+    const firstBoard = await page.locator('.garden-bottom-half').elementHandle();
+    assert(await firstBoard.evaluate(board => !!board.querySelector('.seed-share-btn')),
+        'the first board already includes sharing controls');
     // Obsidian moves the same DOM into a new window. The old document must
     // release its keyboard listeners, even after switching out of practice.
     const windows = await page.evaluate(() => {
@@ -336,6 +339,7 @@ try {
     ` });
     await page.evaluate(() => document.body.classList.add('theme-dark'));
     assert.equal(await page.locator('.garden-bottom-half').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(20, 33, 27)');
+    assert(await firstBoard.evaluate(board => board.isConnected), 'setting up sign-in must not replace the board');
     await page.locator('.add-column-btn-inner').last().click();
     const seedDialog = page.locator('.garden-seed-modal');
     assert.deepEqual(await seedDialog.evaluate(el => {

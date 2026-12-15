@@ -54,7 +54,7 @@ import {
     readJson,
     writeJson,
 } from './store';
-import { createSupabase, SupabaseStore } from './supabase';
+import { createSupabase, supabaseConfig, SupabaseStore } from './supabase';
 import { installTouchAdapter } from './touch';
 import { BoardToggleButton, GardenFilesButton, openGardenFiles } from './transfer';
 import { forgetDevice, listenForOpenedCells, setAppBadge, syncPush } from './web-push';
@@ -146,6 +146,10 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     // Always start local so the garden shows instantly, signed in or not.
     const anonymous = new LocalStore(LOCAL_KEY, tutorialGarden);
     const app = new GardenApp(anonymous);
+    // Include sharing controls in the first board. Replacing the whole garden
+    // after sign-in initializes can interrupt a gesture or a window move.
+    const config = supabaseConfig();
+    app.accounts = !!config;
 
     // Apply the stored board state before the camera measures its first frame.
     const board = new BoardToggleButton(host);
@@ -167,7 +171,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     installTouchAdapter(host);
 
     // M1: when the build has Supabase config, offer sign-in and sync.
-    const supabase = createSupabase();
+    const supabase = createSupabase(config);
     if (!supabase) {
         // No pill menu to hold export and import, so they keep a button.
         new GardenFilesButton(app, host);
@@ -184,7 +188,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     const pill = new AuthPill(supabase, host, options);
     let offline: LocalStore | null = null;
     app.onSyncState = state => pill.setSyncState(state === 'local' && app.store === offline ? 'error' : state);
-    app.accounts = true;
 
     let currentUser: string | null = null;
     /** The shared garden on screen, or null for the user's own. */
@@ -448,7 +451,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         }
         new SharePlantModal(supabase, uid, app, plants, projectId).open();
     };
-    app.view?.scheduleRender();
 
     /** Use a waiting plant invite: the plant is added to the user's own garden. */
     const joinPendingPlant = async (uid: string, sync: PlantSync) => {

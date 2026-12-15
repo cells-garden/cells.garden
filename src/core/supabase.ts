@@ -18,10 +18,16 @@ import type { Garden } from './model';
 import { local } from './local';
 import { GardenGoneError, gardenFrom, readJson, snapshot, writeJson, LOCAL_KEY, type GardenStore } from './store';
 
-/** null when the build has no Supabase config: the app then stays local-only. */
-export function createSupabase(): SupabaseClient | null {
+/** Check which controls to render before starting any account work. */
+export function supabaseConfig() {
     const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined ?? '').trim();
     const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined ?? '').trim();
+    return url && key ? { url, key } : null;
+}
+
+/** A build without Supabase config stays local-only. */
+export function createSupabase(config = supabaseConfig()): SupabaseClient | null {
+    if (!config) return null;
     // Keep the auth session in the same host-provided device storage as the garden.
     // In Obsidian that means Plugin.loadData/saveData rather than Web Storage.
     const authStorage = {
@@ -33,7 +39,7 @@ export function createSupabase(): SupabaseClient | null {
             local.remove(`cells.garden/auth/${storageKey}`);
         },
     };
-    return url && key ? createClient(url, key, { auth: { flowType: 'pkce', storage: authStorage } }) : null;
+    return createClient(config.url, config.key, { auth: { flowType: 'pkce', storage: authStorage } });
 }
 
 interface GardenRow {

@@ -5261,7 +5261,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         });
 
         // --- Share: only where sharing is possible ---
-        if (this.app.onSharePlant) {
+        if (this.app.accounts) {
             const shareBtn = seedCell.createEl('button', {
                 cls: 'seed-context-btn seed-share-btn',
                 attr: { type: 'button', title: 'Share this plant', 'aria-label': 'Share this plant' },

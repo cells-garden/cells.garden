@@ -323,6 +323,8 @@
    is shifted left by half its width (from renderPlantSprite) to centre them. */
 .garden-stem-container {
     position: relative;
+    /* WebKit can skip mirrored sprites when their filtered parent has zero height. */
+    min-height: 1px;
     image-rendering: pixelated;
 }
 

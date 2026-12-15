@@ -75,6 +75,9 @@ try {
         });
     }, { image: 'data:image/png;base64,' + png.toString('base64'), gap });
     assert(rows.every(Boolean), 'every row through the bottom of the screen must show textured soil');
+    const flipped = page.locator('.garden-stem-part[data-flipped]').first();
+    assert(await flipped.evaluate(part => part.parentElement.offsetHeight > 0),
+        'WebKit needs a measurable filter box to paint the mirrored stems');
     for (const expanded of ['true', 'false']) {
         await board.tap();
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

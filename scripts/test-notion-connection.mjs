@@ -135,9 +135,15 @@ test('open a shared database, switch a checkbox, reload and disconnect in the we
         await page.locator('.garden-seed-part').first().waitFor();
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     };
+    const checkHidden = async () => {
+        const visible = await page.locator('#root [hidden], nav [hidden], #notice:empty').evaluateAll(elements =>
+            elements.filter(el => getComputedStyle(el).display !== 'none').map(el => el.id || el.className));
+        assert.deepEqual(visible, [], 'hidden controls must stay out of the layout');
+    };
     await page.goto(origin + '/notion/');
     await page.locator('#connect').waitFor();
     await settle();
+    await checkHidden();
     await shot('sample');
     const task = page.getByRole('checkbox', { name: 'Water the seedlings' });
     await task.check();
@@ -150,6 +156,7 @@ test('open a shared database, switch a checkbox, reload and disconnect in the we
     await page.locator('#field-help').filter({ hasText: 'Add a checkbox property' }).waitFor();
     await page.locator('#source').selectOption(source);
     await page.locator('#field').selectOption(box);
+    await checkHidden();
     await shot('choose');
     await page.locator('#open').click();
     await task.waitFor();
@@ -157,6 +164,7 @@ test('open a shared database, switch a checkbox, reload and disconnect in the we
     assert.equal(await page.locator('#task-source').innerText(), 'Windowsill herbs');
     assert.equal(await page.evaluate(() => document.cookie), '');
     await settle();
+    await checkHidden();
     await shot('connected');
     await task.check();
     await page.getByText('4 of 6 done').waitFor();
@@ -169,6 +177,7 @@ test('open a shared database, switch a checkbox, reload and disconnect in the we
     await page.emulateMedia({ colorScheme: 'light' });
     await page.locator('html[data-display-mode=light]').waitFor();
     await settle();
+    await checkHidden();
     await shot('mobile');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     const seedX = async () => {
@@ -193,6 +202,7 @@ test('open a shared database, switch a checkbox, reload and disconnect in the we
     await page.locator('#disconnect').click();
     await page.locator('#confirm button[value=disconnect]').click();
     await page.locator('#intro').waitFor();
+    await checkHidden();
     assert.equal(events.revocations, 1);
     assert.equal(await page.locator('#task-source').innerText(), 'Sample garden');
     assert.deepEqual(errors, []);

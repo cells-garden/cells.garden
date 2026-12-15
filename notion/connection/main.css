@@ -6,7 +6,7 @@ body {
     display: flex;
     flex-direction: column;
 }
-[hidden], #notice:empty { display: none !important; }
+#root [hidden], nav [hidden], #notice:empty { display: none; }
 nav, footer, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
 nav, footer { padding: 12px var(--edge); font-size: 14px; }
 nav { padding-top: max(12px, env(safe-area-inset-top)); }

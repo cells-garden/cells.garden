@@ -18,7 +18,7 @@ const styles = execFileSync('git', ['ls-files', '-z', '*.css'], { encoding: 'utf
 assert(styles.includes('obsidian-plugin/styles.css'));
 for (const file of styles) {
     const css = read(file).replace(/\/\*[^]*?\*\//g, '');
-    const hit = /:has\s*\(|\b(?:column-gap|clip-path|text-decoration-thickness)\s*:/i.exec(css);
+    const hit = /!\s*important\b|:has\s*\(|\b(?:column-gap|clip-path|text-decoration-thickness)\s*:/i.exec(css);
     assert(!hit, file + ' uses ' + hit?.[0]);
 }
 const plugin = read('obsidian-plugin/styles.css');

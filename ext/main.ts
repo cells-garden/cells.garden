@@ -30,6 +30,8 @@ export const inExtension = typeof chrome !== 'undefined' && !!chrome.runtime?.id
 declare global {
     interface Window {
         gardenDesktop?: {
+            readonly dev: boolean;
+            onCapture(callback: () => void): void;
             openGarden(): void;
             resize(height: number): void;
             dismiss(): void;
@@ -138,7 +140,7 @@ export const ready = bootGarden(appHost, inExtension ? {
     },
     onClient: (client) => { authClient = client; },
 } : desktop ? {
-    redirectTo: 'https://cells.garden/desktop/return/',
+    redirectTo: desktop.dev ? 'https://dev.cells.garden/desktop/return/' : 'https://cells.garden/desktop/return/',
     desktopReturn: true,
     openOAuth: url => { window.open(url, '_blank', 'noopener,noreferrer'); },
 } : {});

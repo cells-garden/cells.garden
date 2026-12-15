@@ -150,8 +150,11 @@ void ready.then((app) => {
         openGarden.onclick = () => host.openGarden();
         const resize = new ResizeObserver(() => host.resize(document.body.offsetHeight));
         resize.observe(document.body);
-        window.addEventListener('focus', () => {
-            if (document.activeElement === document.body) footer.querySelector('input')?.focus();
+        // The taskbar can reopen the same window with a layer menu or a
+        // board button still focused. Make the saved draft ready for typing.
+        host.onCapture(() => {
+            if (document.querySelector('.modal, .garden-context-menu')) return;
+            footer.querySelector<HTMLInputElement>('.popup-capture input')?.focus({ preventScroll: true });
         });
         window.addEventListener('keydown', event => {
             if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('.modal, .garden-context-menu')) {

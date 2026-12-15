@@ -1,27 +1,32 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { _electron as electron } from 'playwright';
 import { popupBounds } from './position.cjs';
+import { dev, productName as name } from './channel.cjs';
 
 assert.deepEqual(popupBounds({ x: -40, y: 1040, width: 20, height: 20 },
     { x: -1920, y: 0, width: 1920, height: 1040 }, 400), { x: -320, y: 634, width: 320, height: 400 });
 assert.deepEqual(popupBounds({ x: 0, y: 0, width: 16, height: 20 },
     { x: 0, y: 24, width: 800, height: 500 }, 600), { x: 0, y: 24, width: 320, height: 500 });
 
-const name = 'cells.garden';
-const folder = resolve('dist-desktop', name + '-' + process.platform + '-' + process.arch);
+const folder = resolve(process.env.DESKTOP_PACKAGE_DIR || 'dist-desktop', name + '-' + process.platform + '-' + process.arch);
 const executablePath = join(folder, process.platform === 'win32' ? name + '.exe' :
     process.platform === 'darwin' ? name + '.app/Contents/MacOS/' + name : name);
 const profile = await mkdtemp(join(tmpdir(), 'garden-desktop-test-'));
 const errors = [];
+const profileArg = '--user-data-dir=' + profile;
+const env = { ...process.env };
+delete env.ELECTRON_RUN_AS_NODE;
+const shots = process.env.SCREENSHOTS;
+if (shots) await mkdir(shots, { recursive: true });
 let instance;
-async function launch() {
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    instance = await electron.launch({ executablePath, env, args: ['--user-data-dir=' + profile] });
+async function launch(quick = false) {
+    instance = await electron.launch({ executablePath, env, args: quick ? [profileArg, '--quick-add'] : [profileArg] });
     const context = instance.context();
     context.setDefaultTimeout(12000);
     context.on('weberror', err => errors.push(err.error().message));
@@ -36,11 +41,14 @@ async function launch() {
         return page;
     };
     await instance.firstWindow();
-    if (instance.windows().length < 2) await instance.waitForEvent('window', { timeout: 12000 });
+    if (!quick && instance.windows().length < 2) await instance.waitForEvent('window', { timeout: 12000 });
     await instance.evaluate(async ({ app }) => { await app.whenReady(); });
-    const garden = await view('newtab.html');
+    assert.equal(await instance.evaluate(({ app }) => app.getName()), name);
+    assert.equal(resolve(await instance.evaluate(({ app }) => app.getPath('userData'))), resolve(profile));
+    const garden = quick ? null : await view('newtab.html');
     const popup = await view('popup.html');
-    return { garden, popup };
+    assert.equal(await popup.evaluate(() => window.gardenDesktop.dev), dev);
+    return { garden, popup, view };
 }
 async function trayClick() {
     await instance.evaluate(({ app }) => {
@@ -79,7 +87,7 @@ try {
     const code = garden.getByPlaceholder('Desktop code');
     await code.waitFor();
     assert.equal(otp.email, 'garden-test@example.invalid');
-    assert.equal(otp.redirect, 'https://cells.garden/desktop/return/');
+    assert.equal(otp.redirect, dev ? 'https://dev.cells.garden/desktop/return/' : 'https://cells.garden/desktop/return/');
     assert.match(otp.challenge, /^[\w-]{43}$/);
     await code.fill('https://example.invalid');
     await code.press('Enter');
@@ -92,6 +100,7 @@ try {
     assert.deepEqual(exchange, { code: example, challenge: otp.challenge });
     await code.press('Escape');
     await garden.locator('.modal').waitFor({ state: 'hidden' });
+    if (shots) await garden.screenshot({ path: join(shots, 'windows-garden.png') });
     const mainWindow = await instance.browserWindow(garden);
     await mainWindow.evaluate(win => win.close());
     assert.equal(await mainWindow.evaluate(win => win.isVisible()), false);
@@ -99,11 +108,13 @@ try {
     await field.fill(task);
     await popup.waitForFunction(() => innerHeight === 400);
     await popup.getByLabel('Task layer').selectOption('stem');
+    if (shots) await popup.screenshot({ path: join(shots, 'windows-widget.png') });
     await field.press('Enter');
     await garden.locator('[data-array="stem"] .garden-item').filter({ hasText: task }).first().waitFor({ state: 'attached' });
     await popup.getByLabel('Show Kanban').click();
     await popup.waitForFunction(() => innerHeight === 600);
     await popup.locator('.popup-kanban-body').getByText(task, { exact: true }).waitFor();
+    if (shots) await popup.screenshot({ path: join(shots, 'windows-kanban.png') });
     await field.fill('Resume after restart');
     await popup.getByLabel('Open full garden').click();
     await garden.waitForFunction(() => document.visibilityState === 'visible');
@@ -114,7 +125,13 @@ try {
     assert.equal(await reopened.garden.getByText(task, { exact: true }).count(), 1);
     const compact = await instance.browserWindow(reopened.popup);
     assert.equal(await compact.evaluate(win => win.isVisible()), true);
-    await reopened.popup.getByLabel('New task').press('Escape');
+    await reopened.popup.getByLabel('Task layer').focus();
+    // The popup is hidden by the keydown handler. Send the keystroke through
+    // Electron so waiting for a renderer input acknowledgement cannot race it.
+    await compact.evaluate(win => {
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+        win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+    });
     await compact.evaluate(win => {
         if (!win.isVisible()) return;
         return new Promise((resolve, reject) => {
@@ -123,6 +140,26 @@ try {
         });
     });
     assert.equal(await compact.evaluate(win => win.isVisible()), false);
+    if (process.platform === 'win32') {
+        // The Windows taskbar invokes the installed executable with this switch.
+        // Check a second invocation and a cold start against the same test profile.
+        await promisify(execFile)(executablePath, [profileArg, '--quick-add'], { env, windowsHide: true, timeout: 15000 });
+        await reopened.popup.waitForFunction(() => document.visibilityState === 'visible');
+        await reopened.popup.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'New task');
+        assert.equal(await compact.evaluate(win => win.isVisible()), true);
+        assert.equal(instance.windows().length, 2);
+        await instance.close();
+        const quick = await launch(true);
+        assert.equal(instance.windows().length, 1, 'widget launch does not open a second garden window');
+        assert.equal(await quick.popup.getByLabel('New task').inputValue(), 'Resume after restart');
+        await quick.popup.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'New task');
+        const opening = instance.waitForEvent('window', { timeout: 12000 });
+        await quick.popup.getByLabel('Open full garden').click();
+        await opening;
+        const full = await quick.view('newtab.html');
+        await full.getByText(task, { exact: true }).first().waitFor();
+        console.log('Windows taskbar passed. Quick add resumes a draft on both warm and cold starts.');
+    }
     assert.deepEqual(errors, []);
     console.log('Packaged desktop passed: tray, capture, shared board, draft, restart, window sizing, isolation and Escape.');
 } finally {

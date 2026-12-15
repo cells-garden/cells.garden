@@ -195,6 +195,8 @@ jobs:
           node -e "require('node:assert/strict').deepEqual(require(process.env.RUNNER_TEMP + '/manifest.json'), require('./manifest.json'))"
 
   desktop:
+    env:
+      CELLS_DESKTOP_CHANNEL: ${{ github.ref == 'refs/heads/dev' && 'dev' || 'stable' }}
     permissions:
       contents: read
     strategy:
@@ -218,7 +220,8 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
-            app="$PWD/dist-desktop/cells.garden-linux-x64/cells.garden"
+            name=$(node -p "require('./desktop/channel.cjs').productName")
+            app="$PWD/dist-desktop/$name-linux-x64/$name"
             ldd "$app"
             # Ubuntu 24.04 requires an application profile for Chromium's user
             # namespace sandbox. Limit it to this executable on this runner.
@@ -233,10 +236,11 @@ jobs:
         shell: bash
         working-directory: dist-desktop
         run: |
-          app="cells.garden-$(node -p "process.platform + '-' + process.arch")"
+          name=$(node -p "require('../desktop/channel.cjs').productName")
+          app="$name-$(node -p "process.platform + '-' + process.arch")"
           case "$RUNNER_OS" in
             Windows) 7z a -tzip "$app.zip" "$app" ;;
-            macOS) ditto -c -k --keepParent "$app/cells.garden.app" "$app.zip" ;;
+            macOS) ditto -c -k --keepParent "$app/$name.app" "$app.zip" ;;
             Linux) tar czf "$app.tar.gz" "$app" ;;
           esac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

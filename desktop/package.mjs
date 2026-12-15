@@ -2,6 +2,7 @@ import { packager } from '@electron/packager';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { dev, productName, appId } from './channel.cjs';
 
 const source = resolve('dist-ext');
 const output = resolve('dist-desktop');
@@ -50,17 +51,20 @@ async function bundleIcon() {
 await mkdir(output, { recursive: true });
 const stage = await mkdtemp(join(tmpdir(), 'garden-package-'));
 try {
-    for (const file of ['main.cjs', 'position.cjs', 'preload.cjs', 'package.json']) {
+    for (const file of ['main.cjs', 'position.cjs', 'preload.cjs']) {
         await cp(join('desktop', file), join(stage, file));
     }
+    await writeFile(join(stage, 'package.json'), JSON.stringify({
+        ...pkg, name: dev ? pkg.name + '-dev' : pkg.name, productName, appId, dev,
+    }));
     await cp('LICENSE', join(stage, 'LICENSE'));
     for (const file of ['newtab.html', 'popup.html', 'assets', 'icons']) {
         await cp(join(source, file), join(stage, 'ui', file), { recursive: true });
     }
     await writeFile(join(stage, 'ui', 'csp.txt'), manifest.content_security_policy.extension_pages);
     const folders = await packager({
-        dir: stage, out: output, name: pkg.productName, appVersion: pkg.version,
-        appBundleId: 'garden.cells.desktop', icon: await bundleIcon(),
+        dir: stage, out: output, name: productName, appVersion: pkg.version,
+        appBundleId: appId, icon: await bundleIcon(),
         electronVersion: pkg.devDependencies.electron, asar: true, prune: false, overwrite: true,
     });
     console.log(folders.join('\n'));

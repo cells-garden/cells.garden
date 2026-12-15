@@ -29,7 +29,9 @@ Also run `npm run test:ext` when you touch `ext/`, and `npm run test:obsidian` w
 
 Install the packaging tools separately with `npm ci --prefix desktop --ignore-scripts`. Use `npm run dev:desktop` to open the tray app or `npm run build:desktop` to package it in `dist-desktop/`. Run `npm run test:desktop` on the built application. The test uses a temporary profile, exercises the native tray click handler and checks that a submitted task and a draft survive a restart.
 
-The app loads the extension’s popup and full board from a local origin. The packaging script only stages the required UI and runtime files. Keep the desktop package version in step with the root package. The release workflow tests the packaged app separately on Windows, macOS and Linux and attaches successful builds to the matching GitHub release.
+For a separate dev profile, use `npm run build:desktop -- --dev` and `npm run test:desktop -- --dev`. On Windows, `cells.garden-dev.exe --quick-add` opens the taskbar widget, even when the app is closed. The Windows test exercises both startup paths.
+
+The app loads the extension’s popup and full board from a local origin. The packaging script only stages the required UI and runtime files. Keep the desktop package version in step with the root package. The workflow tests the packaged app separately on Windows, macOS and Linux. It builds previews on `dev` and publishes desktop archives with the other apps on release.
 
 ## Where things live
 

@@ -35,6 +35,8 @@ Choose a plant shape, change its colours and make the garden your own. Click a p
 
 The window and popup share a local garden. Sign in with an existing password, Google or an email link to sync it with other devices. With Google or email, copy the one-time desktop code from your browser back into the app. Each plant keeps its own unfinished draft here.
 
+In the Windows dev build, right-click the app on the taskbar and choose **Add a task** to open the widget directly. **Escape** hides the widget and keeps your draft. The dev build has its own local garden and sign-in. If you connect both builds to the same online garden, edits sync between them.
+
 ## Start in Obsidian
 
 1. Open **Settings → Community plugins → Browse**, search for **cells.garden**, then install and enable it.

@@ -106,12 +106,14 @@ export class NotificationCenter {
 
     private readonly client: SupabaseClient;
     private readonly userId: string;
+    private readonly host?: HTMLElement;
     private readonly arrived: (notification: GardenNotification) => void;
 
-    constructor(client: SupabaseClient, userId: string, arrived: (notification: GardenNotification) => void, private readonly host?: HTMLElement) {
+    constructor(client: SupabaseClient, userId: string, arrived: (notification: GardenNotification) => void, host?: HTMLElement) {
         this.client = client;
         this.userId = userId;
         this.arrived = arrived;
+        this.host = host;
     }
 
     get unread(): number {

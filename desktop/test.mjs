@@ -155,9 +155,24 @@ try {
         assert.equal(instance.windows().length, 1, 'widget launch does not open a second garden window');
         assert.equal(await quick.popup.getByLabel('New task').inputValue(), 'Resume after restart');
         await quick.popup.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'New task');
+        // Opening the garden hides the widget immediately. As with Escape,
+        // verify the button is actionable, then send the click through Electron
+        // so the test never waits on the hidden renderer to acknowledge it.
+        const open = quick.popup.getByLabel('Open full garden');
+        await open.click({ trial: true });
+        const point = await open.evaluate(button => {
+            const rect = button.getBoundingClientRect();
+            return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+        });
+        const widget = await instance.browserWindow(quick.popup);
         const opening = instance.waitForEvent('window', { timeout: 12000 });
-        await quick.popup.getByLabel('Open full garden').click();
+        await widget.evaluate((win, at) => {
+            const click = { ...at, button: 'left', clickCount: 1 };
+            win.webContents.sendInputEvent({ type: 'mouseDown', ...click });
+            win.webContents.sendInputEvent({ type: 'mouseUp', ...click });
+        }, point);
         await opening;
+        assert.equal(await widget.evaluate(win => win.isVisible()), false);
         const full = await quick.view('newtab.html');
         await full.getByText(task, { exact: true }).first().waitFor();
         console.log('Windows taskbar passed. Quick add resumes a draft on both warm and cold starts.');

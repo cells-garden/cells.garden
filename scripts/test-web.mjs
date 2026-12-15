@@ -2824,15 +2824,24 @@ async function scenario(browser, errors) {
     await touch('touchMove', gx + 12, gy - 60);
     await followsFinger(12, -60);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    const dragging = mpage.locator('.garden-pin-stack.is-dragging');
+    await dragging.waitFor({ state: 'detached' });
     assert.deepEqual(await pinFrame(mpage), beforePin, 'canceling a drag restores its original position');
     await touch('touchStart', gx, gy);
     await touch('touchMove', gx + 20, gy - 80);
     await followsFinger(20, -80);
+    const heldWorld = await mpage.locator('.garden-world').elementHandle();
     await mpage.evaluate(() => window.garden.view.scheduleRender());
     await mpage.waitForTimeout(140);
     await followsFinger(20, -80);
     await shot(mpage, '04g-mobile-drag.png');
     await touch('touchEnd', gx + 20, gy - 80);
+    // The queued render replaces the pin after release. Measuring a detached
+    // node between locator resolution and evaluation returns a zero rectangle.
+    await dragging.waitFor({ state: 'detached' });
+    await mpage.waitForFunction(world => !world.isConnected, heldWorld);
+    await heldWorld.dispose();
+    await gardenSettled(mpage);
     const droppedFrame = await pinFrame(mpage);
     samePoint(droppedFrame.slice(0, 2), [beforePin[0] + 20, beforePin[1] - 80], 'the rounded grip moves the panel');
     assert.deepEqual(await camera(), still, 'dragging a note leaves the garden in place');

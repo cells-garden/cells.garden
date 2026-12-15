@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
@@ -44,7 +44,9 @@ async function launch(quick = false) {
     if (!quick && instance.windows().length < 2) await instance.waitForEvent('window', { timeout: 12000 });
     await instance.evaluate(async ({ app }) => { await app.whenReady(); });
     assert.equal(await instance.evaluate(({ app }) => app.getName()), name);
-    assert.equal(resolve(await instance.evaluate(({ app }) => app.getPath('userData'))), resolve(profile));
+    // macOS resolves /var into /private/var when Electron opens the profile.
+    const userData = await instance.evaluate(({ app }) => app.getPath('userData'));
+    assert.equal(await realpath(userData), await realpath(profile));
     const garden = quick ? null : await view('newtab.html');
     const popup = await view('popup.html');
     assert.equal(await popup.evaluate(() => window.gardenDesktop.dev), dev);

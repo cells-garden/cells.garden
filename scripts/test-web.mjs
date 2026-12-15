@@ -603,9 +603,17 @@ async function snowScenario(browser, errors) {
     assert(caps.kinds.length && caps.kinds.every(k => k === 'garden-stem-part' || k === 'garden-flower-part'), `snow lies only on what grows above ground: ${caps.kinds}`);
     assert.match(caps.image, /^url\("data:image\/png/, 'the snow on a part is drawn from its own pixels');
     assert.equal(caps.events, 'none', 'the snow on a part is never in the way of a click');
-    const grassOf = (page) => page.evaluate(() => getComputedStyle(document.querySelector('.garden-grass-layer')).backgroundImage);
-    const snowyGrass = await grassOf(falling.page);
-    assert.match(snowyGrass, /^url\("[^"]+"\)$/, 'the winter grass artwork already includes snow');
+    const grass = readFileSync(join(ROOT, 'src/assets/grass.png')).toString('base64');
+    const checkGrass = async page => {
+        const layer = page.locator('.garden-grass-layer');
+        assert.equal(await layer.count(), 1, 'one strip of grass along the horizon');
+        const bare = await layer.evaluate((el, png) =>
+            getComputedStyle(el).backgroundImage === `url("data:image/png;base64,${png}")`
+            && !el.matches('.has-snow, .has-snow-cap')
+            && getComputedStyle(el, '::after').backgroundImage === 'none', grass);
+        assert(bare, 'the grass shows the native artwork without a snow cap');
+    };
+    await checkGrass(falling.page);
     await shot(falling.page, '22-snow.png');
     await falling.page.emulateMedia({ reducedMotion: 'reduce' });
     await falling.snow.waitFor({ state: 'detached' });
@@ -630,6 +638,7 @@ async function snowScenario(browser, errors) {
     assert.match(launchStyle, /html,\s*body,\s*#app\s*\{[^}]*height:\s*100vh/, 'the installed document must request the large viewport before scripts run');
     assert.equal(await litePage.evaluate(() => document.documentElement.dataset.lite), 'true', 'an iPhone runs the garden light');
     assert.equal(await litePage.evaluate(() => getComputedStyle(document.querySelector('.garden-snow-layer')).display), 'block', 'the snow falls in lite mode');
+    await checkGrass(litePage);
     const bottom = selector => litePage.locator(selector).evaluate(el => el.getBoundingClientRect().bottom);
     async function fillsScreen(label, height = 844) {
         for (const selector of ['html', 'body', '#app', '.garden-canvas-viewport']) {
@@ -731,11 +740,11 @@ async function snowScenario(browser, errors) {
         assert.equal(await still.snow.count(), 0, why);
         assert.equal(await still.page.locator('.garden-snow-back-layer').count(), 0, why);
         await still.page.waitForSelector('.garden-plants-layer .garden-part');
+        await checkGrass(still.page);
         const capped = await still.page.locator('.garden-part.has-snow-cap').count();
         if (options.reducedMotion) assert(capped > 0, 'snow still lies on the plants without the falling');
         else {
             assert.equal(capped, 0, '?snow=0 leaves the plants bare');
-            assert.equal(await grassOf(still.page), snowyGrass, 'snowfall leaves the grass artwork untouched');
             assert.equal(await still.page.locator('.garden-ant, .garden-firefly').count(), 0, 'insects sleep even on clear winter days');
             await still.page.clock.setFixedTime(new Date('2027-03-01T00:00:00Z'));
             await still.page.reload({ waitUntil: 'networkidle' });

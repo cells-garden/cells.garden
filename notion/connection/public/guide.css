@@ -1,0 +1,11 @@
+html { color-scheme: light dark; }
+body { margin: 0; font: 16px/1.6 system-ui, sans-serif; }
+main { max-width: 680px; padding: 32px 22px; margin: auto; }
+a { color: inherit; text-underline-offset: 3px; }
+.brand { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; text-decoration: none; }
+.brand img { image-rendering: pixelated; }
+h1 { margin: 40px 0 0; font-size: 32px; }
+h1 + p { font-size: 14px; margin-top: 2px; }
+h2 { font-size: 20px; margin-top: 32px; }
+footer { margin-top: 40px; font-size: 14px; }
+@media (prefers-color-scheme: dark) { body { background: #191919; color: #eee; } }

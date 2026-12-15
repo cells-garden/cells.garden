@@ -1,0 +1,77 @@
+html { color-scheme: light dark; }
+body {
+    --edge: max(20px, (100% - 1040px) / 2);
+    font-size: 15px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+[hidden], #notice:empty { display: none !important; }
+nav, footer, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
+nav, footer { padding: 12px var(--edge); font-size: 14px; }
+nav { padding-top: max(12px, env(safe-area-inset-top)); }
+.brand { display: inline-flex; align-items: center; font-weight: 650; margin-right: auto; gap: 6px; }
+.brand img { margin-right: 4px; image-rendering: pixelated; }
+.brand span, footer, #task-count, .hint, #tools { color: var(--content-secondary); font-size: 14px; font-weight: 400; }
+main { flex: 1; }
+.garden-scene { height: clamp(256px, 42vh, 550px); }
+.workspace { display: flex; align-items: flex-start; gap: 7%; margin: 32px var(--edge) 24px; }
+#intro { flex: 0 1 43%; }
+#setup, .task-panel { flex: 1; min-width: 0; max-width: 750px; padding: 0; margin: 0 auto; }
+#setup { max-width: 500px; }
+h1, h2, p { margin: 0; }
+h1 { font: 400 clamp(31px, 3.2vw, 46px)/1.08 'Pixelgarden Proportional', system-ui, sans-serif; text-wrap: balance; }
+h2 { font-size: 18px; font-weight: 620; }
+#intro p, #setup p, dialog p { margin: 12px 0 16px; }
+p, h2, li { overflow-wrap: anywhere; }
+#tools { gap: 5px 16px; margin-bottom: 8px; }
+#tools button, #reload { padding: 0; color: inherit; }
+button, select, a { color: inherit; font: inherit; }
+button, a { cursor: pointer; border: 0; padding: 0; background: none; text-underline-offset: 3px; }
+button:disabled { cursor: default; opacity: .58; }
+nav a, nav button, footer a, .primary { text-decoration: none; }
+a:hover, button:not(:disabled):hover { text-decoration: underline; }
+.brand:hover, .primary:not(:disabled):hover, #task-list button:hover { text-decoration: none; }
+.primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 18px;
+    box-sizing: border-box;
+    min-height: 42px;
+    border-radius: 7px;
+    background: var(--content-primary);
+    color: var(--bg-base);
+    font-weight: 600;
+}
+.primary:not(:disabled):hover { opacity: .86; }
+#task-list { overflow: visible; max-height: none; }
+#task-list li { min-height: 43px; }
+#task-count { margin-left: auto; }
+#task-status, #task-error { color: var(--content-secondary); }
+#notice, #retry { max-width: 750px; margin: 12px auto; padding: 0 20px; text-align: center; }
+#retry { display: block; text-decoration: underline; }
+dialog { background: var(--bg-base); color: var(--content-primary); padding: 24px; border: 1px solid var(--border-primary); border-radius: 12px; width: min(440px, 80vw); }
+dialog::backdrop { background: rgb(0 0 0 / 46%); }
+dialog li { margin-bottom: 10px; }
+dialog .actions { justify-content: flex-end; }
+#choose label { display: block; margin-top: 16px; font-weight: 550; }
+#choose select { width: 100%; margin-top: 5px; background: var(--bg-base); border: 1px solid var(--border-primary); padding: 9px; border-radius: 6px; }
+#choose .actions { margin-top: 18px; }
+footer { border-top: 1px solid var(--border-primary); padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+@media (max-width: 740px) {
+    body { font-size: 14px; }
+    nav, footer { gap: 12px; }
+    nav button, footer a { min-height: 32px; display: inline-flex; align-items: center; }
+    .garden-scene { height: clamp(210px, 34vh, 360px); }
+    .workspace { flex-direction: column; margin-top: 22px; gap: 12px; }
+    .workspace > section { width: 100%; }
+    .brand img { width: 20px; height: 20px; }
+    .hint { font-size: 13px; }
+    #intro p { margin: 10px 0; }
+    #task-list li { min-height: 48px; }
+    select { font-size: 16px; }
+}
+@media (max-width: 405px) {
+    nav:where(.connected) .brand span { display: none; }
+}

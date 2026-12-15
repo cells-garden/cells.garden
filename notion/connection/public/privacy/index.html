@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Privacy · cells.garden for Notion</title>
+    <link rel="icon" href="/icon-192.png">
+    <link rel="stylesheet" href="/notion/guide.css">
+</head>
+<body>
+<main>
+    <a class="brand" href="/notion/"><img src="/icon-192.png" width="24" height="24" alt=""> cells.garden for Notion</a>
+    <h1>Privacy</h1>
+    <p>Updated December 15, 2026</p>
+    <p>This policy covers the cells.garden connection for Notion on dev.cells.garden. The sample garden runs locally and uses fictional tasks.</p>
+    <h2>What the connection uses</h2>
+    <p>When you authorize the connection in Notion, you choose which pages or databases it can access. Sharing a parent page also grants access to its children. Share just the task database when possible.</p>
+    <p>To show the picker, we request the names and identifiers of shared data sources and inspect the chosen database’s property definitions. To build your garden, we request task titles and the selected checkbox. We also use page identifiers, modification times and parent information to match tasks and check for changes. We do not request page bodies, comments, email addresses or member profiles.</p>
+    <p>Checking or unchecking a task sends the new value to that row in Notion. The connection checks the row and its property before saving. Notion may include other metadata and properties in its API responses. The garden uses only the information needed for the connection.</p>
+    <h2>Where information goes</h2>
+    <p>Notion stores your tasks. Server functions hosted by <a href="https://vercel.com/legal/privacy-notice">Vercel</a> exchange sign-in codes and process requests to Notion. The browser receives the task list and renders it in memory. The connection does not copy your tasks into a cells.garden account or a separate task database. No analytics, advertising, tracking pixels or sale of user data.</p>
+    <p>Vercel processes ordinary request data such as network addresses, request paths and times to deliver and secure the service. We do not write task content, codes or credentials to application logs. <a href="https://www.notion.com/privacy">Notion’s privacy policy</a> applies to its services.</p>
+    <h2>Sign-in and removal</h2>
+    <p>A secure, encrypted, HTTP-only cookie keeps your Notion authorization and current database settings for up to seven days. A separate sign-in cookie expires after ten minutes. The browser does not need a cells.garden account.</p>
+    <p>Choose <strong>Disconnect</strong> in the garden to revoke this authorization and clear its cookies. You can also <a href="https://www.notion.com/help/add-and-manage-connections-with-the-api">remove access in Notion</a> under Settings → Connections. Clearing this site’s cookies signs out the browser. To revoke access after clearing cookies or changing devices, use Notion’s settings. Your tasks remain in Notion, where you can edit or delete them.</p>
+    <h2>Support</h2>
+    <p>For help, open a <a href="https://github.com/cells-garden/cells.garden/issues">project issue</a>. Issues are public. Keep personal details, task content and credentials out of them.</p>
+    <footer><a href="/notion/">Return to your garden</a> · <a href="/notion/privacy/">Privacy</a> · <a href="/notion/terms/">Terms of use</a></footer>
+</main>
+</body>
+</html>

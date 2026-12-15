@@ -200,8 +200,8 @@ function buildFiles() {
 }
 
 const secretPatterns = [
-    [/\bntn_[A-Za-z0-9_-]{30,}/, 'a Notion integration token'],
-    [/^\s*(?:export\s+)?(?:VITE_)?NOTION_(?:API_KEY|TOKEN|ACCESS_TOKEN)\s*=\s*\S+/m, 'a Notion credential assignment'],
+    [/\b(?:ntn|nrt)_[A-Za-z0-9_-]{30,}/, 'a Notion integration token'],
+    [/^\s*(?:export\s+)?(?:VITE_)?NOTION_(?:API_KEY|TOKEN|ACCESS_TOKEN|REFRESH_TOKEN|CLIENT_SECRET|SESSION_KEY)\s*=\s*\S+/m, 'a Notion credential assignment'],
     [/-----BEGIN (?:EC |ENCRYPTED )?PRIVATE KEY-----/, 'a PEM private key'],
     [/"d"\s*:\s*"[A-Za-z0-9_-]{43}"/, 'a JWK private key'],
     [/VAPID_PRIVATE_KEY\s*[=:]\s*["']?[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/, 'the VAPID private key'],
@@ -222,6 +222,8 @@ function hasServiceRoleJwt(source) {
 // The exact private key, when the one checking has it at hand (VAPID_PRIVATE_KEY, or a file named by VAPID_PRIVATE_KEY_FILE).
 const knownSecret = (process.env.VAPID_PRIVATE_KEY
     || (process.env.VAPID_PRIVATE_KEY_FILE && existsSync(process.env.VAPID_PRIVATE_KEY_FILE) ? readFileSync(process.env.VAPID_PRIVATE_KEY_FILE, 'utf8') : '')).trim();
+const privateNotionValues = [process.env.NOTION_CLIENT_SECRET, process.env.NOTION_SESSION_KEY]
+    .filter(value => value && value.length >= 16);
 
 const scanned = [...new Set([...repoFiles(), ...buildFiles()])].filter((path) => !BINARY.test(path) && existsSync(join(ROOT, path)) && statSync(join(ROOT, path)).isFile());
 for (const path of scanned) {
@@ -229,6 +231,7 @@ for (const path of scanned) {
     for (const [pattern, label] of secretPatterns) assert(!pattern.test(source), `${path}: ${label}`);
     assert(!hasServiceRoleJwt(source), `${path}: a service role key`);
     if (knownSecret.length >= 32) assert(!source.includes(knownSecret), `${path}: the VAPID private key`);
+    for (const value of privateNotionValues) assert(!source.includes(value), `${path}: a private Notion value`);
 }
 
 for (const name of readdirSync(join(ROOT,'.github','workflows')).filter((n) => /\.ya?ml$/.test(n))) {

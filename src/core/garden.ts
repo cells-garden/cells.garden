@@ -593,6 +593,7 @@ export class GardenView extends View {
     private _viewStateKey = 'cells.garden/view/' + (this.contentEl.ownerDocument.documentElement.dataset.context || 'web');
 
     private saveViewState() {
+        if (this.openCell) return; // A Notion block has its own size and task source.
         const scrollContainer = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
         const viewport = this.viewport;
         const ratio = viewport ? this.groundScreenRatio(viewport) : null;
@@ -622,6 +623,7 @@ export class GardenView extends View {
         this.saveViewState();
     }
     private loadViewState(): ViewState | null {
+        if (this.openCell) return null;
         try {
             const raw = local.get(this._viewStateKey);
             if (!raw) return null;
@@ -1574,6 +1576,7 @@ export class GardenView extends View {
             // Save canvas/camera anchors before DOM is destroyed.
             const oldGroundLineY = this._dynamicGroundLineY;
             const oldViewport = this.viewport;
+            const oldSceneWidth = this.openCell ? this.world?.offsetWidth : undefined;
             const oldGroundRatio = oldViewport ? this.groundScreenRatio(oldViewport) : null;
 
             const container = this.contentEl;
@@ -1611,6 +1614,12 @@ export class GardenView extends View {
             }
             while (stage.firstChild) container.appendChild(stage.firstChild);
             stage.remove();
+            if (oldSceneWidth && this.world && this.viewport) {
+                // A Notion pane can change width before its next data refresh.
+                // Keep its centred task columns at their current screen position.
+                this.currentTranslateX += (oldSceneWidth - this.world.offsetWidth) * this.zoom / 2;
+                this.applyWorldTransform(this.world, this.viewport);
+            }
             this.settleCamera(false);
             if (!this.openCell) this.drawPins();
             this.restorePeek();
@@ -1648,7 +1657,7 @@ export class GardenView extends View {
                     // New saves carry groundRatio. Legacy saves only carry pixel
                     // translateY, so reject visibly stale top/bottom placements.
                     const currentRatio = this.groundScreenRatio(viewport);
-                    const wantedRatio = persistedState?.groundRatio ?? currentRatio;
+                    const wantedRatio = this.openCell ? DEFAULT_GROUND_SCREEN_RATIO : persistedState?.groundRatio ?? currentRatio;
                     const fullScreen = this.fitPhoneGarden(viewport, world);
                     this.anchorGroundToRatio(viewport, world, this.openingGroundRatio(wantedRatio), !savedCameraVisible || fullScreen);
                     this._lastViewportSize = this.viewportSize(viewport);
@@ -3252,7 +3261,12 @@ export class GardenView extends View {
         const world = viewport.createDiv("garden-world");
 
         const shown = this.shownPlants();
-        const calculatedWidth = Math.max(3, shown.length) * PLANT_SPACING + WORLD_PADDING * 2;
+        // A wide, shallow Notion block needs extra scenery on both sides.
+        // Filling it by zooming a three-slot garden crops the sky and minerals.
+        const baseWidth = Math.max(3, shown.length) * PLANT_SPACING + WORLD_PADDING * 2;
+        const sceneScale = Math.max(DEFAULT_GARDEN_ZOOM, viewport.clientHeight / 760);
+        const wide = Math.ceil(viewport.clientWidth / sceneScale / PIXEL_SCALE) * PIXEL_SCALE;
+        const calculatedWidth = this.openCell ? Math.max(baseWidth, Math.min(4800, wide)) : baseWidth;
         world.style.width = `${calculatedWidth}px`;
 
         // The backdrops are measured before they are laid out: each is drawn at its
@@ -3426,7 +3440,7 @@ export class GardenView extends View {
         const drawn = shown.map((project, i) => {
             const wrapper = plantsLayer.createDiv("garden-plant-wrapper");
             wrapper.dataset.projectId = project.id;
-            const inset = this.openCell ? Math.max(0, 3 - shown.length) * PLANT_SPACING / 2 : 0;
+            const inset = this.openCell ? (calculatedWidth - WORLD_PADDING * 2 - shown.length * PLANT_SPACING) / 2 : 0;
             wrapper.style.left = `${plantCentre(i) + inset}px`;
             wrapper.style.top = `${skyHeight}px`;
             return this.renderPlantSprite(wrapper, project);

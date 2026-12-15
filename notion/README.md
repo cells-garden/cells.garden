@@ -2,10 +2,28 @@
 
 | Goal | Start here |
 | --- | --- |
+| Connect a task database from your browser | [Notion connection](#notion-connection) |
 | Grow a live garden inside a Notion page and check off tasks there | [Native block](#native-block) |
 | Work with live tasks on a computer without publishing a Worker | [Local garden](#local-garden) |
 | Copy Notion tasks into a garden in the web app, extension or Obsidian | [File import](#file-import) |
 | Try a sample without signing in | [Example file](fixtures/tasks.notion.json) |
+
+## Notion connection
+
+Open [cells.garden for Notion](https://dev.cells.garden/notion/) to try the sample or connect a database. Checking off a sample task changes only the preview.
+
+1. Select **Connect Notion** and choose the workspace. Share the task database itself. Selecting a parent page also grants access to its children.
+2. Pick the database and its completion checkbox. If it has no checkbox, add one in Notion and select **Refresh databases**.
+3. Select **Open garden**. Open a row from its title or plant part. The checkbox changes the original row, including for people who share it. The list refreshes when the window regains focus and every 30 seconds while visible.
+4. Choose **Change database** to switch sources. Use **Disconnect** to revoke this authorization and clear its cookies. You can also manage access in Notion under **Settings → Connections**.
+
+The browser connection runs without a Worker or a separate garden account. One plant holds up to ten tasks. Use **Show more tasks** to load up to 999 rows. See the [privacy policy](https://dev.cells.garden/notion/privacy/) and [terms of use](https://dev.cells.garden/notion/terms/).
+
+### Connection development
+
+The [public connection](https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview) uses OAuth with read and update content capabilities. Its registered callback is `https://dev.cells.garden/api/notion/callback`. The server entry point accepts only the `dev` preview on that host. Set `NOTION_CLIENT_ID` and the private `NOTION_CLIENT_SECRET` and `NOTION_SESSION_KEY` values on that branch. The session key is 32 random bytes encoded in hexadecimal. Use Vercel’s Secret type for both private values. Never expose them through a browser environment variable. Rotating the session key signs browsers out.
+
+Run `npm ci`, `npm run build:connection`, `npx playwright install chromium` and `npm run test:connection` from the repository root. Tests use the real callback and encrypted cookies on loopback with a simulated Notion API. They require no credentials. `npm run build:web` also builds the connection into `dist/notion`. The Notion app and the regular garden have separate builds and neither precaches Notion task data.
 
 ## Native block
 

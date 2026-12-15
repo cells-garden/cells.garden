@@ -67,6 +67,8 @@ jobs:
         run: npm run test:lifecycle
       - name: Notion connector and custom block
         run: npm run test:notion
+      - name: Notion Marketplace connection
+        run: npm run test:connection
       - name: Chrome extension smoke
         run: npm run test:ext
       - name: Obsidian plugin smoke

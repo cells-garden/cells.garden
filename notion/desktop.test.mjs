@@ -36,25 +36,19 @@ function fixture() {
     return { tasks, writes, row };
 }
 
-test('the local garden checks source membership again before changing only Done', async () => {
+test('the companion reads the bound source without editing any page', async () => {
     const { tasks, writes, row } = fixture();
-    const update = { id, previous: false, done: true };
-    await assert.rejects(tasks.change(update), RangeError);
     const snapshot = await tasks.list(100);
     assert.deepEqual(snapshot, { tasks: [{ id, title, isComplete: false }], hasMore: false, databaseId: database });
-    await assert.rejects(tasks.change({ ...update, id: database }), RangeError);
     row.parent.data_source_id = database;
-    await assert.rejects(tasks.change(update), /moved/);
+    await assert.rejects(tasks.list(100), /moved/);
     row.parent.data_source_id = source;
     row.in_trash = true;
-    await assert.rejects(tasks.change(update), /unavailable/);
-    row.in_trash = false;
-    await tasks.change(update);
-    await tasks.change(update);
-    assert.deepEqual(writes, [{ properties: { Done: { checkbox: true } } }]);
+    await assert.rejects(tasks.list(100), /unavailable/);
+    assert.deepEqual(writes, []);
 });
 
-test('the local window loads only its assets and uses the signed-in connection for task edits', async t => {
+test('the local window loads only its assets and follows edits from the signed-in connection', async t => {
     const { tasks, row, writes } = fixture();
     const { server, url } = await serve(tasks);
     t.after(() => server.close());
@@ -73,20 +67,20 @@ test('the local window loads only its assets and uses the signed-in connection f
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(url);
-    const checkbox = page.getByRole('checkbox', { name: title });
-    await page.getByText('0 of 1 done').waitFor();
-    await page.locator('.garden-part').first().waitFor();
+    const cell = page.getByRole('link', { name: title });
+    await cell.waitFor();
+    assert.equal(await page.locator('input[type=checkbox], #task-list, #task-count').count(), 0);
+    assert.equal((await fetch(url + 'done', {
+        method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}',
+    })).status, 404);
+    await page.locator('summary').click();
     assert.equal(await page.getByRole('link', { name: 'Open in Notion' }).getAttribute('href'),
         'https://app.notion.com/p/' + database.replaceAll('-', ''));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.displayMode), 'dark');
-    await checkbox.check();
-    await page.getByText('1 of 1 done').waitFor();
-    assert.equal(writes.length, 1);
-    row.properties.Done.checkbox = false;
+    row.properties.Done.checkbox = true;
     await page.getByRole('button', { name: 'Refresh' }).click();
-    await page.getByText('0 of 1 done').waitFor();
-    assert.equal(await checkbox.isChecked(), false);
-    assert.equal(writes.length, 1, 'a refresh never writes a checkbox');
+    await page.locator('.garden-stem-part').first().waitFor();
+    assert.equal(writes.length, 0);
     assert.deepEqual(errors, []);
 });

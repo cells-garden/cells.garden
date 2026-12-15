@@ -8,7 +8,7 @@ import { testConnection, source, box } from './notion-test-server.mjs';
 const shots = process.env.SCREENSHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-test('sign-in, isolated task reads, constrained writes, renewal and revocation', async t => {
+test('sign-in, isolated page reads, rejected writes, renewal and revocation', async t => {
     const { settings, events, rows, close } = await testConnection();
     t.after(close);
     const origin = settings.origin;
@@ -70,23 +70,12 @@ test('sign-in, isolated task reads, constrained writes, renewal and revocation',
     const list = (await request('tasks', query)).data;
     assert.equal(list.tasks.length, 6);
     assert.equal(list.tasks[0].title, 'Choose a sunny window');
-    const { id, receipt } = list.tasks[0];
-    const write = { ...selection, id, receipt, done: false };
-    assert.equal((await request('done', { ...write, id: rows[1].id })).status, 409);
-    assert.equal((await request('done', { ...write, receipt: 'unseen' })).status, 409);
-    rows[0].last_edited_time = '2026-03-02T00:00:00Z';
-    assert.equal((await request('done', write)).status, 409);
-    rows[0].last_edited_time = '2026-01-01T00:00:00Z';
-    rows[0].in_trash = true;
-    assert.equal((await request('done', write)).status, 409);
-    rows[0].in_trash = false;
-    rows[0].parent.data_source_id = rows[1].id;
-    assert.equal((await request('done', write)).status, 409);
-    rows[0].parent.data_source_id = source;
+    assert.deepEqual(Object.keys(list.tasks[0]).sort(), ['id', 'isComplete', 'title']);
+    assert.equal((await request('done', { ...selection, id: rows[0].id, done: false })).status, 404);
     assert.equal(events.writes, 0);
-    assert.equal((await request('done', write)).status, 200);
-    assert.equal(rows[0].properties.Finished.checkbox, false);
-    assert.equal(events.writes, 1);
+    rows[0].parent.data_source_id = rows[1].id;
+    assert.equal((await request('tasks', query)).status, 409);
+    rows[0].parent.data_source_id = source;
     events.deny = true;
     assert.equal((await request('tasks', query)).status, 403);
     events.deny = false;
@@ -121,12 +110,14 @@ test('mobile WebKit can start the Notion connection without disclosing the page 
     const connect = page.getByRole('link', { name: 'Connect Notion' });
     await connect.waitFor();
     assert.equal(await connect.getAttribute('href'), '/api/notion/start');
-    await page.getByRole('checkbox', { name: 'Water the seedlings' }).tap();
-    await page.getByText('4 of 6 done').waitFor();
+    const sample = page.getByRole('link', { name: 'Water the seedlings' });
+    await sample.tap();
+    await page.locator('#notice').filter({ hasText: 'Water the seedlings' }).waitFor();
+    assert.equal(await page.locator('input[type=checkbox], #task-list, #task-count').count(), 0);
     assert.equal(events.writes, 0);
 });
 
-test('open a shared database, switch a checkbox, reload and disconnect in the web garden', { timeout: 65000 }, async t => {
+test('open Notion pages from garden cells and follow edits made in Notion', { timeout: 65000 }, async t => {
     const { settings, rows, events, close } = await testConnection();
     const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     t.after(async () => { await browser.close(); await close(); });
@@ -168,9 +159,9 @@ test('open a shared database, switch a checkbox, reload and disconnect in the we
     await settle();
     await checkHidden();
     await shot('sample');
-    const task = page.getByRole('checkbox', { name: 'Water the seedlings' });
-    await task.check();
-    await page.locator('.garden-stem-part').nth(3).waitFor();
+    const task = page.getByRole('link', { name: 'Water the seedlings' });
+    await task.press('Enter');
+    assert.equal(await page.locator('#notice').innerText(), 'Water the seedlings');
     assert.equal(events.writes, 0);
     await page.locator('#connect').click();
     await page.locator('#source option[value="' + source + '"]').waitFor({ state: 'attached' });
@@ -183,18 +174,29 @@ test('open a shared database, switch a checkbox, reload and disconnect in the we
     await shot('choose');
     await page.locator('#open').click();
     await task.waitFor();
-    assert.equal(await task.isChecked(), false);
+    assert.equal(await page.locator('input[type=checkbox], #task-list, #task-count').count(), 0);
     assert.equal(await page.locator('#task-source').innerText(), 'Windowsill herbs');
     assert.equal(await page.evaluate(() => document.cookie), '');
     await settle();
     await checkHidden();
     await shot('connected');
-    await task.check();
-    await page.getByText('4 of 6 done').waitFor();
-    assert.equal(rows[4].properties.Finished.checkbox, true);
+    const opened = [];
+    await page.context().route('https://app.notion.com/**', async route => {
+        opened.push(route.request().url());
+        await route.fulfill({ contentType: 'text/html', body: '<title>Original page</title>' });
+    });
+    const checkPage = async action => {
+        const popup = page.context().waitForEvent('page', { timeout: 8000 });
+        await action();
+        const original = await popup;
+        await original.waitForLoadState();
+        assert.equal(opened.at(-1), 'https://app.notion.com/p/' + rows[4].id.replaceAll('-', ''));
+        await original.close();
+    };
+    await checkPage(() => task.press('Enter'));
+    rows[4].properties.Finished.checkbox = true;
     await page.reload();
-    await task.waitFor();
-    assert(await task.isChecked());
+    await page.locator('.garden-stem-part[data-item-id="' + rows[4].id + '"]').waitFor();
     await settle();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: 'light' });
@@ -203,6 +205,8 @@ test('open a shared database, switch a checkbox, reload and disconnect in the we
     await checkHidden();
     await shot('mobile');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    assert.equal(await page.locator('.garden-scene').evaluate(el => el.clientHeight), 844);
+    await checkPage(() => task.tap());
     const seedX = async () => {
         const seed = await page.locator('.garden-seed-part').first().boundingBox();
         return seed.x + seed.width / 2;
@@ -211,20 +215,19 @@ test('open a shared database, switch a checkbox, reload and disconnect in the we
     assert(Math.abs(middle - 195) < 3, 'a narrower viewport keeps the same plant in view');
     const before = await page.locator('.garden-world').elementHandle();
     rows[0].properties.Finished.checkbox = false;
+    await page.locator('.garden-options summary').click();
     await page.locator('#refresh').click();
     await page.waitForFunction(old => !old.isConnected, before);
     await before.dispose();
     await settle();
     const after = await seedX();
     assert(Math.abs(after - middle) < 3, 'refresh after resizing shifted the plant from ' + middle + ' to ' + after);
-    rows[4].last_edited_time = '2026-02-02T00:00:00Z';
-    await task.uncheck();
-    await page.getByText(/The task changed in Notion/).waitFor();
-    assert.equal(events.writes, 1);
-    assert(await task.isChecked());
+    await page.locator('.garden-mineral-part[data-item-id="' + rows[0].id + '"]').waitFor();
+    assert.equal(events.writes, 0);
+    await page.locator('.garden-options summary').click();
     await page.locator('#disconnect').click();
     await page.locator('#confirm button[value=disconnect]').click();
-    await page.locator('#intro').waitFor();
+    await page.locator('#connect').waitFor();
     await checkHidden();
     assert.equal(events.revocations, 1);
     assert.equal(await page.locator('#task-source').innerText(), 'Sample garden');

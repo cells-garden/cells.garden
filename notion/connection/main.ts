@@ -1,20 +1,20 @@
 import { currentDocument } from '../../src/core/host-document';
-import { taskView } from '../block/blocks/garden/src/view';
+import { gardenView } from '../block/blocks/garden/src/view';
 import type { GardenTask } from '../block/blocks/garden/src/scene';
 import sample from '../fixtures/worker_tasks.json';
 import './main.css';
 
 type Choice = { id: string; name: string };
 type Binding = Choice & { field: string; label: string; database: string | null };
-type Task = GardenTask & { receipt: string };
+type Task = GardenTask;
 const doc = currentDocument();
 const el = <T extends HTMLElement = HTMLElement>(id: string) => doc.getElementById(id) as T;
 const source = el<HTMLSelectElement>('source'), field = el<HTMLSelectElement>('field');
-const notice = el('notice'), panel = doc.querySelector<HTMLElement>('.task-panel')!;
+const notice = el('notice'), menu = doc.querySelector<HTMLDetailsElement>('.garden-options')!;
 const openButton = el<HTMLButtonElement>('open'), refresh = el<HTMLButtonElement>('refresh');
 const database = el<HTMLAnchorElement>('notion');
 const confirmation = el<HTMLDialogElement>('confirm');
-const example: Task[] = sample.rows.map(row => ({ id: row.id, title: row.title, isComplete: row.done, receipt: '' }));
+const example: Task[] = sample.rows.map(row => ({ id: row.id, title: row.title, isComplete: row.done }));
 const scheme = window.matchMedia('(prefers-color-scheme: dark)');
 function applyScheme() {
     doc.documentElement.dataset.displayMode = scheme.matches ? 'dark' : 'light';
@@ -27,7 +27,6 @@ const errors: Record<string, string> = {
     access: 'Check your access in Notion or choose another database.',
     retry: 'Notion is busy. Please try again in a moment.',
     schema: 'A task field changed. Choose the database and checkbox again.',
-    changed: 'The task changed in Notion. Refresh before trying again.',
     switched: 'The database changed in another tab. Reload this page.',
     incomplete: 'Notion returned an incomplete list. Choose a smaller database.',
     unavailable: 'This preview is offline. You can still try the sample.',
@@ -41,7 +40,7 @@ const choice = (value: unknown): value is Choice => record(value) && typeof valu
 const binding = (value: unknown): value is Binding => record(value) && typeof value.field === 'string'
     && typeof value.label === 'string' && (value.database === null || typeof value.database === 'string') && choice(value);
 const task = (value: unknown): value is Task => record(value) && typeof value.id === 'string' && typeof value.title === 'string'
-    && typeof value.isComplete === 'boolean' && typeof value.receipt === 'string';
+    && typeof value.isComplete === 'boolean';
 
 async function send(action: string, input: object = {}) {
     const response = await window.fetch('/api/notion/' + action, {
@@ -64,7 +63,6 @@ let selected: Binding | null = null;
 let rows: Task[] = [];
 let hasMore = false;
 let limit = 100;
-let editing = 0;
 let reading = false;
 let generation = 0;
 let stage: 'sample' | 'tasks' | 'setup' = 'sample';
@@ -73,14 +71,13 @@ const notionUrl = (id: string) => 'https://app.notion.com/p/' + id.replaceAll('-
 function screen(next: typeof stage) {
     generation++;
     stage = next;
-    el('intro').hidden = next !== 'sample';
+    menu.open = false;
+    el('root').classList.toggle('in-sample', next === 'sample');
+    el('connect').hidden = next !== 'sample';
     el('setup').hidden = next !== 'setup';
     el('disconnect').hidden = next === 'sample';
-    el('tools').hidden = next !== 'tasks';
+    el('change').hidden = refresh.hidden = next !== 'tasks';
     el('retry').hidden = true;
-    panel.hidden = next === 'setup';
-    doc.querySelector('nav')?.classList.toggle('connected', next !== 'sample');
-    doc.querySelector<HTMLElement>('.garden-scene')!.hidden = next === 'setup';
     notice.textContent = '';
     el('task-error').textContent = '';
     if (next !== 'tasks') {
@@ -89,47 +86,19 @@ function screen(next: typeof stage) {
     }
 }
 
-const view = taskView<Task>(
-    row => {
-        if (stage === 'sample') {
-            row.isComplete = !row.isComplete;
-            render();
-        } else if (stage === 'tasks') {
-            window.open(notionUrl(row.id), '_blank', 'noopener,noreferrer');
-        }
-    },
-    async (row, done) => {
-        if (stage === 'sample') {
-            row.isComplete = done;
-            render();
-            return;
-        }
-        if (!selected || stage !== 'tasks') return;
-        const current = selected;
-        editing++;
-        try {
-            const result = await send('done', {
-                source: current.id, field: current.field, id: row.id, receipt: row.receipt, done,
-            });
-            if (typeof result.receipt !== 'string') throw new Error();
-            if (current !== selected || stage !== 'tasks') return;
-            row.receipt = result.receipt;
-            row.isComplete = done;
-            render();
-        } catch (error) {
-            if (stage === 'tasks') throw new Error(describe(error));
-            notice.textContent = describe(error);
-        } finally {
-            if (--editing === 0) void reload();
-        }
-    },
-);
+const view = gardenView<Task>(row => {
+    if (stage === 'tasks') {
+        window.open(notionUrl(row.id), '_blank', 'noopener,noreferrer');
+    } else if (stage === 'sample') {
+        // Sample cells have no real Notion page.
+        notice.textContent = notice.textContent === row.title ? '' : row.title;
+    }
+});
 
 function render() {
     const demo = stage === 'sample';
     const tasks = demo ? example : rows;
-    const message = demo ? 'Try checking off a task.' : !tasks.length ? 'Add a row in Notion to start growing.'
-        : hasMore ? 'Showing the first ' + tasks.length + ' tasks.' : '';
+    const message = !tasks.length ? 'Add a page in Notion to start growing.' : '';
     view.render({ tasks, source: demo ? 'Sample garden' : selected?.name ?? 'Tasks', message, hasMore: hasMore && limit < 999 });
 }
 
@@ -137,7 +106,7 @@ function clearTasks() {
     rows = [];
     hasMore = false;
     limit = 100;
-    view.render({ source: 'Tasks', tasks: [], message: '', hasMore: false });
+    view.render({ source: 'cells.garden', tasks: [], message: '', hasMore: false });
 }
 
 function showSample() {
@@ -150,13 +119,13 @@ function showSample() {
 }
 
 async function reload() {
-    if (!selected || stage !== 'tasks' || editing) return;
+    if (!selected || stage !== 'tasks') return;
     if (reading) { generation++; return; }
     reading = refresh.disabled = true;
     const run = ++generation;
     try {
         const result = await send('tasks', { source: selected.id, field: selected.field, limit });
-        if (run !== generation || editing) return;
+        if (run !== generation) return;
         if (!Array.isArray(result.tasks) || !result.tasks.every(task) || typeof result.hasMore !== 'boolean') throw new Error();
         rows = result.tasks;
         hasMore = result.hasMore;
@@ -168,7 +137,7 @@ async function reload() {
         notice.textContent = describe(error);
     } finally {
         reading = refresh.disabled = false;
-        if (run !== generation && !editing) void reload();
+        if (run !== generation) void reload();
     }
 }
 
@@ -178,7 +147,7 @@ async function showGarden(next: Binding) {
     screen('tasks');
     database.hidden = !next.database;
     if (next.database) database.href = notionUrl(next.database);
-    view.status.textContent = 'Loading tasks…';
+    view.status.textContent = 'Loading garden…';
     await reload();
 }
 
@@ -208,7 +177,7 @@ async function loadFields() {
         if (source.value === selected?.id && data.fields.some(c => c.id === selected?.field)) field.value = selected.field;
         field.disabled = false;
         openButton.disabled = !field.value;
-        help.textContent = 'Checking a task here updates this checkbox in Notion.';
+        help.textContent = 'Check this box in Notion to grow a stem.';
     } catch (error) {
         help.textContent = '';
         notice.textContent = describe(error);
@@ -272,6 +241,16 @@ el('more-sources').onclick = () => void setup(true);
 el('cancel').onclick = () => { if (selected) void showGarden(selected); };
 refresh.onclick = () => void reload();
 view.more.onclick = () => { limit = Math.min(999, limit + 100); void reload(); };
+doc.addEventListener('pointerdown', event => {
+    if (menu.open && !event.composedPath().includes(menu)) menu.open = false;
+});
+menu.querySelector('nav')?.addEventListener('click', () => { menu.open = false; });
+menu.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+        menu.open = false;
+        menu.querySelector('summary')?.focus();
+    }
+});
 el('help').onclick = () => el<HTMLDialogElement>('instructions').showModal();
 el('disconnect').onclick = () => { confirmation.returnValue = ''; confirmation.showModal(); };
 confirmation.onclose = async () => {

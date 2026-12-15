@@ -1,19 +1,13 @@
 import { initCustomBlock } from '@notionhq/custom-blocks';
 import { NotionDataSource } from '@notionhq/custom-blocks/data-sources';
 import { openPage } from '@notionhq/custom-blocks/navigation';
-import { setDone, watchTasks, type Task } from './tasks';
-import { taskView } from './view';
+import { watchTasks, type Task } from './tasks';
+import { gardenView } from './view';
 
-const view = taskView<Task>(
-    async task => {
-        const result = await openPage(task.page, { mode: 'side_peek' });
-        if (result.status === 'error') throw new Error(result.error.message);
-    },
-    async (task, done) => {
-        const result = await setDone(task, done);
-        if (result.status === 'error') throw new Error(result.error.message);
-    },
-);
+const view = gardenView<Task>(async task => {
+    const result = await openPage(task.page, { mode: 'side_peek' });
+    if (result.status === 'error') throw new Error(result.error.message);
+});
 
 async function start() {
     await initCustomBlock();

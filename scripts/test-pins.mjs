@@ -26,7 +26,8 @@ export async function checkPinTitles(page, shot) {
         ['text', 'Click the pin to find the cell. Click the title to fold.'],
         ['checklist', '- [ ] Divide the task\n- [x] Add checkboxes\n- [ ] Bullet points'],
     ]) {
-        await pin.locator('.garden-pin-edit').click();
+        assert.equal(await pin.locator('.garden-pin-edit').innerText(), '');
+        await pin.locator('.garden-pin-paper').click();
         await pin.locator('textarea').fill(body);
         if (view === 'checklist') {
             // Obsidian handles this shortcut at the window before it reaches
@@ -200,8 +201,8 @@ export async function checkPinStacks(page, shot) {
     await joined(lower, middle, 2 * scale);
     await cdp.detach();
 
-    // Two older floating previews, pinned at different zoom levels. One
-    // opens above its title. Snapping uses the outside edges of both notes.
+    // Restore legacy floating notes at different zoom levels. One stored
+    // the header below the paper. Neither may invert after a reload.
     await page.evaluate(() => {
         const key = 'cells.garden/v1/pins';
         const world = document.querySelector('.garden-world');
@@ -218,16 +219,20 @@ export async function checkPinStacks(page, shot) {
         localStorage.setItem(key, JSON.stringify(pins));
     });
     await page.reload({ waitUntil: 'networkidle' });
-    await page.locator('.garden-pins > .garden-pin.opens-above').waitFor();
+    await middle.waitFor();
+    assert.equal(await page.locator('.garden-pin.opens-above').count(), 0);
     const first = await lower.boundingBox(), lastTitle = await middle.boundingBox();
     const body = await lower.locator('.garden-pin-body').boundingBox();
-    const above = await middle.locator('.garden-pin-body').boundingBox();
-    near(above.y + above.height, lastTitle.y);
-    await drag(middle, first.x + 3, body.y + body.height + lastTitle.y - above.y + 3, async preview => {
-        const paper = await preview.locator('.garden-pin-body').boundingBox();
-        near(paper.x, body.x);
-        near(paper.y, body.y + body.height + 2);
-        near(paper.width, body.width);
+    const paper = await middle.locator('.garden-pin-body').boundingBox();
+    near(paper.y, lastTitle.y + lastTitle.height);
+    near(lastTitle.y, 262 - (204 - 50) / 1.2);
+    await drag(middle, first.x + 3, body.y + body.height + 3, async preview => {
+        const head = await preview.locator('.garden-pin-head').boundingBox();
+        const sheet = await preview.locator('.garden-pin-body').boundingBox();
+        near(sheet.x, body.x);
+        near(head.y, body.y + body.height + 2);
+        near(sheet.y, head.y + head.height);
+        near(sheet.width, body.width);
     });
     assert.equal(await stacks.count(), 1);
     await joined(lower, middle);
@@ -235,8 +240,8 @@ export async function checkPinStacks(page, shot) {
     assert.equal(await stacks.locator('.garden-pin-body:visible').count(), 2);
     await shot(page, '04f-joined-previews.png');
     await drag(middle, 430, 180);
-    assert.equal(await page.locator('.garden-pins > .garden-pin.opens-above').count(), 1);
+    assert.equal(await page.locator('.garden-pin.opens-above').count(), 0);
     const loose = await middle.boundingBox(), looseBody = await middle.locator('.garden-pin-body').boundingBox();
-    near(looseBody.y, 180);
-    near(looseBody.y + looseBody.height, loose.y);
+    near(loose.y, 180);
+    near(looseBody.y, loose.y + loose.height);
 }

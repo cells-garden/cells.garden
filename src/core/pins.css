@@ -124,8 +124,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     pointer-events: auto;
 }
 
-/* The four pinned note variants share their native artwork. The floating
-   preview keeps its measured frame, including when it opens above the tab. */
+/* Folded and expanded notes share a fixed title above the native paper. */
 @font-face {
     font-family: 'Pixelgarden Proportional';
     src: url('../fonts/PixelgardenProportional-Regular.ttf?inline') format('truetype');
@@ -157,7 +156,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 }
 
 .garden-pin-stack .garden-pin + .garden-pin { margin-top: var(--pin-gap); }
-.garden-pin-stack .garden-pin.opens-above { display: flex; flex-direction: column-reverse; }
 .garden-pin.is-moving { opacity: 0; }
 .garden-pin-stack.is-placed, .garden-pin-stack.is-dragging { top: 0; left: 0; }
 .garden-pin-stack.is-dragging {
@@ -184,11 +182,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     right: 0;
 }
 
-.garden-pins > .garden-pin.opens-above > .garden-pin-body {
-    top: auto;
-    bottom: 100%;
-}
-
 .garden-pin-head, .garden-pin .garden-pin-title, .garden-pin-paper label {
     display: flex;
     align-items: center;
@@ -203,6 +196,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     padding: 0 0 0 9px;
     color: var(--pin-label);
     font-size: 14px;
+    font-weight: 700;
     line-height: 24px;
 }
 
@@ -219,10 +213,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .garden-pin.is-folded .garden-pin-head::before {
     top: 0;
     background-image: url('../assets/pins/tab.svg');
-}
-.garden-pin.opens-above .garden-pin-body::before {
-    top: 0;
-    bottom: calc(-1 * var(--pin-height));
 }
 .garden-pin-head::after {
     content: '';
@@ -332,12 +322,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     position: relative;
     box-sizing: border-box;
     padding: 0 var(--paper-inset) 0 6px;
-    min-height: min(calc(204px - var(--pin-height)), 42vh);
+    min-height: min(173px, 42vh);
 }
 .garden-pin-paper {
     box-sizing: border-box;
-    min-height: min(var(--paper-height), 37vh);
-    max-height: min(37vh, 260px);
+    height: min(var(--paper-height), 37vh);
+    cursor: text;
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-width: thin;
@@ -378,10 +368,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     text-underline-offset: 3px;
     color: var(--pin-label);
 }
+.garden-pin-body .garden-pin-edit:empty {
+    width: calc(100% - 12px);
+    min-height: min(44px, 10vh);
+    margin-right: 12px;
+    cursor: text;
+}
 .garden-pin-body::after { content: ''; display: block; clear: both; }
 @media (hover: hover) {
     .garden-pin button:hover, .garden-peek-chip .garden-peek-pin:hover { background-color: var(--background-modifier-hover); }
-    .garden-pin:not(:hover, :focus-within) .garden-pin-edit.has-note { opacity: 0; }
+    .garden-pin .garden-pin-edit:empty:hover { background: transparent; }
 }
 .garden-pin-paper textarea {
     display: block;

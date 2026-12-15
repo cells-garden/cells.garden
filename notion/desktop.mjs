@@ -36,7 +36,6 @@ class Conflict extends Error {}
 
 export function taskSource(sourceId, api = notion) {
     if (!uuid.test(sourceId)) throw new Error('Use a hyphenated Notion data source ID.');
-    const known = new Set();
     let databaseId;
     function check(page) {
         if (typeof page.id !== 'string' || !uuid.test(page.id) || page.parent?.data_source_id !== sourceId || page.in_trash || page.archived
@@ -67,21 +66,7 @@ export function taskSource(sourceId, api = notion) {
                 cursor = batch.has_more && batch.next_cursor;
                 if (!batch.results.length) break;
             } while (cursor && tasks.length < limit);
-            known.clear();
-            for (const task of tasks) known.add(task.id);
             return { tasks, hasMore: Boolean(cursor), databaseId };
-        },
-        async change({ id, done, previous }) {
-            if (!known.has(id) || typeof done !== 'boolean' || typeof previous !== 'boolean') throw new RangeError();
-            // Recheck the parent and the last known value before writing.
-            const path = 'pages/' + id;
-            const page = await api('GET', path);
-            check(page);
-            if (page.properties.Done.checkbox === done) return;
-            if (page.properties.Done.checkbox !== previous) throw new Conflict('Task has changed.');
-            const updated = await api('PATCH', path, { properties: { Done: { checkbox: done } } });
-            check(updated);
-            if (updated.properties.Done.checkbox !== done) throw new Conflict('Checkbox update was not saved.');
         },
     };
 }
@@ -117,7 +102,7 @@ export async function serve(source) {
             const [type, bytes] = assets.get(route);
             return send(200, bytes, type);
         }
-        if (req.method !== 'POST' || !['tasks', 'done'].includes(route)) return send(404);
+        if (req.method !== 'POST' || route !== 'tasks') return send(404);
         if (req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json') return send(403);
         if (!(Number(req.headers['content-length']) <= 256)) return send(413);
         try {
@@ -126,9 +111,7 @@ export async function serve(source) {
             const input = JSON.parse(body);
             if (!input || typeof input !== 'object') return send(400);
             lastUse = Date.now();
-            if (route === 'tasks') return send(200, JSON.stringify(await source.list(input.limit)));
-            await source.change(input);
-            send(200, '{}');
+            send(200, JSON.stringify(await source.list(input.limit)));
         } catch (error) {
             // CLI diagnostics can contain details about the workspace.
             send(error instanceof Conflict ? 409 : error instanceof SyntaxError || error instanceof RangeError ? 400 : 502);

@@ -1,7 +1,6 @@
 import { currentDocument } from '../../../../../src/core/host-document';
 import type { GardenTask } from './scene';
-import { taskView } from './view';
-import './desktop.css';
+import { gardenView } from './view';
 
 type Snapshot = { tasks: GardenTask[]; hasMore: boolean; databaseId?: string };
 const scheme = window.matchMedia('(prefers-color-scheme: dark)');
@@ -15,39 +14,30 @@ function applyScheme() {
 applyScheme();
 scheme.addEventListener('change', applyScheme);
 
-const view = taskView<GardenTask>(
-    task => { window.open('https://app.notion.com/p/' + task.id.replaceAll('-', ''), '_blank', 'noopener,noreferrer'); },
-    async (task, done) => {
-        pending++;
-        try {
-            await send('done', { id: task.id, done, previous: task.isComplete });
-            task.isComplete = done;
-            render();
-        } finally {
-            if (--pending === 0) void refresh();
-        }
-    },
-);
+const view = gardenView<GardenTask>(task => {
+    window.open('https://app.notion.com/p/' + task.id.replaceAll('-', ''), '_blank', 'noopener,noreferrer');
+});
 
-const header = doc.querySelector<HTMLElement>('.task-panel header')!;
+const menu = doc.querySelector<HTMLDetailsElement>('.garden-options')!;
+menu.hidden = false;
+const header = doc.querySelector<HTMLElement>('.garden-options nav')!;
 const link = header.createEl('a', { text: 'Open in Notion' });
 link.target = '_blank';
 link.rel = 'noopener noreferrer';
 link.hidden = true;
 const reload = header.createEl('button', { type: 'button', text: 'Refresh' });
-reload.onclick = () => void refresh();
+reload.onclick = () => { menu.open = false; void refresh(); };
 doc.title = 'Cells.garden for Notion';
 
 let current: Snapshot = { tasks: [], hasMore: false };
 let limit = 100;
-let pending = 0;
 let reading = false;
 let generation = 0;
 
 /** This standalone browser companion only talks to its own local server. */
-async function send(route: 'tasks' | 'done', data: object): Promise<unknown> {
-    const response = await window.fetch(new URL(route, window.location.href), {
-        method: 'POST', mode: 'same-origin', redirect: 'error', credentials: 'omit',
+async function readGarden(data: object): Promise<unknown> {
+    const response = await window.fetch(new URL('tasks', window.location.href), {
+        method: 'POST', mode: 'same-origin', referrerPolicy: 'strict-origin', redirect: 'error', credentials: 'omit',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
     });
     if (!response.ok) throw new Error(response.status === 409
@@ -73,13 +63,11 @@ function isSnapshot(value: unknown): value is Snapshot {
 function render() {
     link.hidden = !current.databaseId;
     if (current.databaseId) link.href = 'https://app.notion.com/p/' + current.databaseId.replaceAll('-', '');
-    const message = current.tasks.length === 0 ? 'Add a task in Notion to start growing.'
-        : current.hasMore ? 'Showing the first ' + current.tasks.length + ' tasks.' : '';
-    view.render({ ...current, source: 'Notion tasks', message, hasMore: current.hasMore && limit < 999 });
+    const message = current.tasks.length ? '' : 'Add a page in Notion to start growing.';
+    view.render({ ...current, source: 'cells.garden', message, hasMore: current.hasMore && limit < 999 });
 }
 
 async function refresh() {
-    if (pending) return;
     if (reading) {
         generation++;
         return;
@@ -87,8 +75,8 @@ async function refresh() {
     const request = ++generation;
     reading = reload.disabled = true;
     try {
-        const next = await send('tasks', { limit });
-        if (generation !== request || pending) return;
+        const next = await readGarden({ limit });
+        if (generation !== request) return;
         if (!isSnapshot(next)) throw new Error('Invalid task list.');
         current = next;
         render();
@@ -96,7 +84,7 @@ async function refresh() {
         view.status.textContent = 'Could not refresh tasks. Check your connection or reopen cells.garden for Notion.';
     } finally {
         reading = reload.disabled = false;
-        if (request !== generation && !pending) void refresh();
+        if (request !== generation) void refresh();
     }
 }
 

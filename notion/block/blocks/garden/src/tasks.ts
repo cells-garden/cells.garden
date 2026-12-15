@@ -30,10 +30,6 @@ function readTask({ page, data }: DataSourceQueryItem): Task | null {
     };
 }
 
-export async function setDone(task: Task, value: boolean) {
-    return task.page.updateByKey({ properties: { done: { type: 'checkbox', checkbox: value } } });
-}
-
 /** Follow both bindings and rows. Never show an old source while another is loading. */
 export function watchTasks(source: NotionDataSource, render: (list: TaskList) => void) {
     let title = 'Tasks';

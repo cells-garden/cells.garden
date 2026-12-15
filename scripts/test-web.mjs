@@ -324,7 +324,16 @@ async function chipState(page) {
     });
 }
 
-// The note may open above or below the frame, which replaces the preview.
+// The title is the top edge of the note, even at the bottom of the screen.
+async function pinnedTitle(page, selector) {
+    return page.locator(selector).evaluate(el => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        const pane = el.parentElement.getBoundingClientRect();
+        const bar = 34 + Math.max(0, Math.floor((height - 4) / 24) - 1) * 24;
+        return [left, Math.max(pane.top, Math.min(top, pane.bottom - bar - 173 - 8)), width, bar];
+    });
+}
+
 async function pinFrame(page, selector = '.garden-pin') {
     return page.locator(selector).evaluate(el => {
         const { left, top, width, height } = el.getBoundingClientRect();
@@ -1940,12 +1949,12 @@ async function scenario(browser, errors) {
     // Two previews become independent notes, even via the context menu.
     const preview = '.garden-peek-chip.is-visible.is-selected';
     await page.mouse.click(deskFlower.x, deskFlower.y);
-    const firstFrame = await pinFrame(page, preview);
+    const firstFrame = await pinnedTitle(page, preview);
     await page.click('.garden-peek-pin');
     assert.deepEqual(await pinFrame(page), firstFrame, 'the first note opens in place');
     await page.click('.garden-pin-title');
     await page.mouse.click(deskStem.x, deskStem.y);
-    const secondFrame = await pinFrame(page, preview);
+    const secondFrame = await pinnedTitle(page, preview);
     await page.click(preview, { button: 'right' });
     await page.getByText('Pin to garden', { exact: true }).click();
     const flowerPin = `.garden-pin[data-id="${deskFlower.itemId}"]`;
@@ -2741,10 +2750,10 @@ async function scenario(browser, errors) {
     await pinChip();
     const pinnedId = (await chipState(mpage)).id;
     await shot(mpage, '04c-mobile-peek.png');
-    const phoneFrame = await pinFrame(mpage, '.garden-peek-chip.is-visible');
+    const phoneFrame = await pinnedTitle(mpage, '.garden-peek-chip.is-visible');
     await tapAt('.garden-peek-pin');
     await mpage.waitForSelector('.garden-pin');
-    assert.deepEqual(await pinFrame(mpage), phoneFrame, 'a tap pins the frame exactly where it was');
+    assert.deepEqual(await pinFrame(mpage), phoneFrame, 'a tap keeps the header on the preview and leaves space for paper');
     const anchor = await canvasPoint(mpage);
     const noteAnchor = await canvasPoint(mpage, '.garden-pin-body');
     await touch('touchStart', 340, 140);
@@ -2823,25 +2832,28 @@ async function scenario(browser, errors) {
     await mpage.waitForSelector('.garden-pin', { state: 'detached' });
     assert.equal(await mpage.locator(`.garden-item[data-id="${pinnedId}"]`).count(), 1, 'unpinning keeps the task');
 
-    // Reproduce a preview touching the lower edge. Wrapping the title in
-    // its new controls must not push the frame up when the note opens.
+    // Reproduce a preview touching the lower edge. Lift the entire sheet
+    // once, then keep the title above the paper during every interaction.
     await pinChip();
     const bottomFrame = '.garden-peek-chip.is-visible.is-selected';
     await mpage.locator(bottomFrame).evaluate(chip => {
         chip.style.top = (chip.parentElement.clientHeight - chip.offsetHeight - 8) + 'px';
     });
-    const beforePin = await pinFrame(mpage, bottomFrame);
+    const beforePin = await pinnedTitle(mpage, bottomFrame);
     await tapAt('.garden-peek-pin');
-    assert.deepEqual(await pinFrame(mpage), beforePin, 'a pin at the bottom edge stays put');
-    const bodyAbove = await pinFrame(mpage, '.garden-pin-body');
-    assert(bodyAbove[3] > 0 && bodyAbove[1] + bodyAbove[3] <= beforePin[1], 'the note opens above its title');
+    assert.deepEqual(await pinFrame(mpage), beforePin, 'the entire pin fits at the bottom');
+    const paperFrame = await pinFrame(mpage, '.garden-pin-body');
+    assert.equal(paperFrame[1], beforePin[1] + beforePin[3], 'paper starts below its title');
+    assert(paperFrame[1] + paperFrame[3] <= mpage.viewportSize().height, 'paper fits the screen');
+    assert.equal(await mpage.locator('.garden-pin-edit').innerText(), '');
+    await shot(mpage, '04f-bottom-pin.png');
     const [gx, gy] = await center('.garden-pin-remove');
     const still = await camera();
     const followsFinger = async (dx, dy) => {
         const head = await pinFrame(mpage, '.is-dragging .garden-pin-head');
         const note = await pinFrame(mpage, '.is-dragging .garden-pin-body');
         samePoint(head, [beforePin[0] + dx, beforePin[1] + dy, beforePin[2], beforePin[3]], 'the actual title follows the finger before release');
-        samePoint(note, [bodyAbove[0] + dx, bodyAbove[1] + dy, bodyAbove[2], bodyAbove[3]], 'the open note follows the title during a drag');
+        samePoint(note, [paperFrame[0] + dx, paperFrame[1] + dy, paperFrame[2], paperFrame[3]], 'the open note follows the title during a drag');
         assert(await mpage.locator('.is-dragging .garden-pin').evaluate(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })),
             'the dragged card stays visible while the source holds the pointer');
     };

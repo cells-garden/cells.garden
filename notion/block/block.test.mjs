@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from './src/index.ts';
-import { watchTasks, setDone } from './blocks/garden/src/tasks.ts';
+import { watchTasks } from './blocks/garden/src/tasks.ts';
 
-test('the Worker is scoped to reading and updating the bound task source', () => {
+test('the Worker can only read the bound source', () => {
     const [capability] = worker.capabilities;
     assert.equal(capability._tag, 'custom_block');
     assert.equal(capability.key, 'garden');
@@ -12,7 +12,6 @@ test('the Worker is scoped to reading and updating the bound task source', () =>
     const { manifest } = capability.config;
     assert.deepEqual(manifest.grants, [
         { action: 'page.read', resource: 'data_source:tasks' },
-        { action: 'page.update', resource: 'data_source:tasks' },
     ]);
     assert.deepEqual(manifest.dataSources.tasks.properties, {
         title: { name: 'Task name', type: 'title' },
@@ -81,7 +80,7 @@ function item(overrides = {}) {
     return { page, writes, data: { getPropertyByKey: key => properties[key] } };
 }
 
-test('updates use the exact task reference and write only the Done checkbox on demand', async () => {
+test('page references stay intact and changes in Notion update the garden without writes', async () => {
     const source = localSource();
     source.bind(binding);
     const task = item();
@@ -93,10 +92,9 @@ test('updates use the exact task reference and write only the Done checkbox on d
     assert.equal(source.view.source, 'Garden');
     assert.equal(source.queries.length, 1);
     assert.deepEqual(task.writes, []);
-    assert.equal((await setDone(source.view.tasks[0], true)).status, 'success');
-    assert.deepEqual(task.writes, [{ properties: { done: { type: 'checkbox', checkbox: true } } }]);
     query.onSnapshot({ status: 'success', items: [item({ done: { type: 'checkbox', checkbox: true } })], hasMore: false });
     assert.equal(source.view.tasks[0].isComplete, true);
+    assert.deepEqual(task.writes, []);
     source.watcher.destroy();
     assert.equal(query.stopped, true);
     assert.equal(source.active, false);

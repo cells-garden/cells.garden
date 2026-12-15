@@ -4,109 +4,86 @@ body {
     background-color: var(--bg-base);
     font: 14px/1.45 system-ui, sans-serif;
 }
-
 .garden-scene {
     position: relative;
-    height: 320px;
+    height: 100dvh;
     overflow: hidden;
 }
-
-.task-panel {
-    padding: var(--spacing-8, 8px);
-    overflow-wrap: anywhere;
+.garden-part[role=link] { cursor: pointer; }
+.garden-part[role=link]:focus-visible { outline: 1px solid white; }
+.garden-options, .garden-messages {
+    position: absolute;
+    z-index: 2;
+    left: max(12px, env(safe-area-inset-left));
 }
-
-.task-panel header {
+.garden-options { top: max(12px, env(safe-area-inset-top)); }
+.garden-options summary {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    padding: 4px 0;
-}
-
-.task-panel h1 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-}
-
-.task-panel p {
-    margin: 4px 0 8px;
-}
-
-.task-panel p:empty, .task-panel [hidden], .garden-scene[hidden] {
-    display: none;
-}
-
-#task-count, #task-status, #task-list input:checked + button {
-    color: var(--content-secondary, inherit);
-}
-
-#task-list {
-    max-height: 256px;
-    overflow: auto;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-#task-list li {
-    display: flex;
-    gap: 8px;
     align-items: center;
-    border-bottom: 1px solid var(--border-primary);
-}
-
-.task-panel input {
-    width: 18px;
-    height: 18px;
-    margin: 0 2px;
-    flex: none;
+    gap: 7px;
+    max-width: min(52vw, 320px);
+    min-height: 30px;
+    padding: 0 11px;
+    border-radius: 20px;
+    border: 1px solid #ffffff24;
+    background: #1e1e1ee6;
+    color: #eee;
+    font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
+    list-style: none;
+    width: fit-content;
 }
-
-.task-panel input:disabled {
-    cursor: progress;
+.garden-options summary::-webkit-details-marker { display: none; }
+.garden-options summary img { image-rendering: pixelated; }
+#task-source { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.garden-options nav {
+    display: grid;
+    gap: 1px;
+    width: min(215px, 85vw);
+    padding: 5px;
+    margin-top: 5px;
+    max-height: calc(100dvh - 84px);
+    overflow: auto;
+    border: 1px solid var(--border-primary);
+    border-radius: 6px;
+    background: var(--bg-base);
+    color: var(--content-primary);
 }
-
-.task-panel button {
-    min-height: 36px;
-    padding: 6px;
-    border: 0;
-    border-radius: var(--radius-4, 4px);
+.garden-options nav :is(a, button) {
+    display: block;
+    padding: 8px 10px;
     text-align: left;
+    text-decoration: none;
     font: inherit;
-    color: inherit;
+    border-radius: 4px;
     background: transparent;
+    border: 0;
+    color: inherit;
     cursor: pointer;
+}
+.garden-options nav :is(a, button):hover { background-color: var(--bg-hover); }
+.garden-messages {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    text-align: center;
+    pointer-events: none;
+}
+.garden-messages :is(p, button) {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
     overflow-wrap: anywhere;
+    padding: 7px 12px;
+    margin: 4px auto;
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+    color: var(--content-primary);
+    background: var(--bg-base);
 }
+.garden-messages button { pointer-events: auto; cursor: pointer; }
+.garden-messages p:empty, .garden-messages [hidden], .garden-options [hidden],
+.garden-options[hidden], .garden-scene[hidden] { display: none; }
 
-.task-panel button:hover {
-    background-color: var(--bg-hover);
-}
-
-.task-panel button:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: -2px;
-}
-
-#task-list button {
-    flex: 1;
-    min-width: 0;
-}
-
-#task-list input:checked + button {
-    text-decoration: line-through;
-}
-
-#task-more {
-    color: var(--content-interactive-primary);
-    margin-top: 6px;
-}
-
-@media (pointer: coarse) {
-    .task-panel button { min-height: 44px; }
-    .task-panel input { width: 22px; height: 22px; margin-inline: 8px; }
-}
+.garden-options nav a { text-underline-offset: 3px; }

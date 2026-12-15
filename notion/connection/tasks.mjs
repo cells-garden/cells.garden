@@ -1,5 +1,4 @@
-import { createHmac } from 'node:crypto';
-import { Problem, same } from './auth.mjs';
+import { Problem } from './auth.mjs';
 
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const active = item => item && !item.in_trash && !item.is_archived && !item.archived;
@@ -7,14 +6,6 @@ const plain = parts => Array.isArray(parts) ? parts.map(part => part.plain_text)
 const name = source => plain(source.title).slice(0, 100) || 'Untitled database';
 const props = item => Object.values(item.properties ?? {});
 const invalid = () => { throw new Problem(400, 'invalid'); };
-
-// A write needs a receipt for the exact task snapshot displayed in this
-// installation. Switching a checkbox or database invalidates prior receipts.
-function receipt(session, page, done) {
-    return createHmac('sha256', session.id).update(JSON.stringify([
-        session.binding.id, session.binding.field, page.id, page.last_edited_time, done,
-    ])).digest('base64url');
-}
 
 async function sources(request, input) {
     const { cursor, query = '' } = input;
@@ -75,7 +66,7 @@ async function list({ request, session }, input) {
             const title = props(page).find(p => p.type === 'title');
             if (done === undefined || !title) throw new Problem(409, 'schema');
             const label = plain(title.title).slice(0, 2000) || 'Untitled task';
-            tasks.push({ id: page.id, title: label, isComplete: done, receipt: receipt(session, page, done) });
+            tasks.push({ id: page.id, title: label, isComplete: done });
         }
         cursor = batch.has_more && batch.next_cursor;
         if (!batch.has_more) break;
@@ -85,23 +76,6 @@ async function list({ request, session }, input) {
     return { tasks, hasMore: Boolean(cursor) };
 }
 
-async function change({ request, session }, input) {
-    const { binding } = session;
-    if (!uuid(input.id) || typeof input.done !== 'boolean' || typeof input.receipt !== 'string') invalid();
-    const path = 'pages/' + input.id;
-    const filter = new URLSearchParams({ filter_properties: binding.field });
-    const page = await request('GET', path + '?' + filter);
-    const previous = checkbox(page, binding);
-    if (page.id !== input.id || previous === undefined || !same(input.receipt, receipt(session, page, previous))) {
-        throw new Problem(409, 'changed');
-    }
-    const updated = previous === input.done ? page : await request('PATCH', path, {
-        properties: { [binding.field]: { checkbox: input.done } },
-    });
-    if (updated.id !== input.id || checkbox(updated, binding) !== input.done) throw new Problem(409, 'changed');
-    return { receipt: receipt(session, updated, input.done) };
-}
-
 export async function tasks(action, auth, input) {
     if (!auth.session) throw new Problem(401, 'expired');
     if (action === 'sources') return sources(auth.request, input);
@@ -109,6 +83,5 @@ export async function tasks(action, auth, input) {
     const binding = auth.session.binding;
     if (!binding || input.source !== binding.id || input.field !== binding.field) throw new Problem(409, 'switched');
     if (action === 'tasks') return list(auth, input);
-    if (action === 'done') return change(auth, input);
     throw new Problem(404, 'unknown');
 }

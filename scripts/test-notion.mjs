@@ -40,6 +40,10 @@ function host({ manifest, fixture }) {
         ...(status === 'available' ? { dataSource } : {}),
     });
     const refresh = () => send({ type: 'queryDataSourceResult', status: 'success', subscriptionId, items: rows, hasMore: false });
+    window.completeInNotion = id => {
+        rows.find(row => row.id === id).properties[1].checkbox = true;
+        refresh();
+    };
     window.addEventListener('message', event => {
         if (event.source !== frame.contentWindow) return;
         const m = event.data;
@@ -66,26 +70,8 @@ function host({ manifest, fixture }) {
             case 'openPage':
                 reply();
                 break;
-            case 'updatePage': {
-                const page = rows.find(row => row.id === m.target.pageId);
-                if (window.deny) {
-                    reply({ status: 'error', error: { code: 'permission_denied', message: 'Read only', isRetryable: false } });
-                    break;
-                }
-                page.properties[1].checkbox = m.propertiesByKey.done.checkbox;
-                if (window.concurrentEdit) {
-                    // Report our change, then a later edit before confirming the request.
-                    refresh();
-                    const saved = structuredClone(page);
-                    page.properties[1].checkbox = !page.properties[1].checkbox;
-                    refresh();
-                    reply({ page: saved });
-                    break;
-                }
-                reply({ page });
-                refresh();
-                break;
-            }
+            case 'updatePage':
+                throw new Error('The garden cannot edit a Notion page');
         }
     });
     frame.src = '/block';
@@ -121,16 +107,17 @@ try {
     await page.evaluate(host, { manifest: worker.capabilities[0].config.manifest, fixture });
     await block.getByText('Open Data access', { exact: false }).waitFor();
     await page.evaluate(() => window.bind('available'));
-    await block.getByText('2 of 4 done').waitFor();
+    await block.getByRole('link', { name: fixture.tasks[0].title }).waitFor();
     await block.locator('.garden-stem-part').first().waitFor();
     await settle();
-    assert.equal(await block.getByRole('checkbox').count(), 4);
+    assert.equal(await block.locator('input[type=checkbox], #task-list, #task-count').count(), 0);
+    assert.equal(await block.getByRole('link').count(), 4);
     assert.equal(await block.locator('.garden-mineral-part').count(), 2);
     assert.equal(await block.locator('.kanban-scroll-container, .auth-pill').count(), 0);
     if (shots) await block.locator('#root').screenshot({ path: join(shots, 'notion-garden.png') });
 
     const opened = () => page.evaluate(() => window.messages.filter(m => m.type === 'openPage'));
-    await block.getByRole('button', { name: fixture.tasks[0].title }).click();
+    await block.getByRole('link', { name: fixture.tasks[0].title }).press('Enter');
     await page.waitForFunction(() => window.messages.some(m => m.type === 'openPage'));
     assert.equal((await opened())[0].target.pageId, fixture.tasks[0].id);
     const stem = block.locator('.garden-stem-part').first();
@@ -140,44 +127,22 @@ try {
     assert.equal((await opened())[1].target.pageId, id);
     assert.equal((await opened())[1].mode, 'side_peek');
 
-    const toggle = block.getByRole('checkbox', { name: fixture.tasks[0].title });
-    await toggle.check();
-    await block.getByText('3 of 4 done').waitFor();
+    await page.evaluate(id => window.completeInNotion(id), fixture.tasks[0].id);
     await block.locator('.garden-stem-part[data-item-id="' + fixture.tasks[0].id + '"]').waitFor();
-    const changes = await page.evaluate(() => window.messages.filter(m => m.type === 'updatePage'));
-    assert.equal(changes.length, 1);
-    assert.deepEqual(changes[0].propertiesByKey, { done: { type: 'checkbox', checkbox: true } });
-    assert.equal(changes[0].target.pageId, fixture.tasks[0].id);
-
-    const previousWorld = await block.locator('.garden-world').elementHandle();
-    await page.evaluate(() => { window.concurrentEdit = true; });
-    await toggle.click();
-    await page.waitForFunction(() => window.messages.filter(m => m.type === 'updatePage').length === 2);
-    await block.getByRole('checkbox', { name: fixture.tasks[0].title, disabled: false }).waitFor();
-    await block.getByText('3 of 4 done').waitFor();
-    assert.equal(await toggle.isChecked(), true, 'the latest live update wins during a pending save');
-    await page.evaluate(() => { window.concurrentEdit = false; });
-    // The checkbox updates immediately. The garden batches both snapshots
-    // into a redraw, so measure the replacement instead of the outgoing seed.
-    await previousWorld.waitForElementState('hidden');
-    await block.locator('.garden-seed-part').first().waitFor();
-
+    assert.equal(await page.evaluate(() => window.messages.some(m => m.type === 'updatePage')), false);
+    await settle();
+    if (shots) await block.locator('#root').screenshot({ path: join(shots, 'notion-checked.png') });
     await page.setViewportSize({ width: 320, height: 640 });
     await settle();
-    await block.locator('#task-list').evaluate(list => list.scrollTop = 0);
     assert.equal(await block.locator('#root').evaluate(root => root.scrollWidth <= root.clientWidth), true);
     const seed = await block.locator('.garden-seed-part').first().boundingBox();
     assert.ok(seed && Math.abs(seed.x + seed.width / 2 - 160) < 3, 'The plant stays centered after resize.');
     if (shots) await block.locator('#root').screenshot({ path: join(shots, 'notion-phone.png') });
-    await page.evaluate(() => { window.deny = true; });
-    await toggle.click();
-    await block.getByText('Could not update this task', { exact: false }).waitFor();
-    assert.equal(await toggle.isChecked(), true, 'a denied edit rolls back to the last snapshot');
     await page.evaluate(() => window.bind('unavailable'));
     await block.getByText('You need read access', { exact: false }).waitFor();
-    assert.equal(await block.locator('.garden-world, #task-list li').count(), 0);
+    assert.equal(await block.locator('.garden-world, .garden-part[role=link]').count(), 0);
     assert.deepEqual(errors, []);
-    console.log('Notion block passed. Confirmed binding, live rows, scene navigation, updates, mobile layout and denied access.');
+    console.log('Notion block passed. Confirmed binding, live rows, cell links, read-only refresh, mobile layout and denied access.');
 } catch (error) {
     console.error(errors, await page.evaluate(() => window.messages));
     throw error;

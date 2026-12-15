@@ -6,12 +6,16 @@ import '@fontsource-variable/pixelify-sans';
 import './pins.css';
 
 type Point = { x: number; y: number; placedAtZoom?: number; stackWidth?: number };
-type Frame = { width: number; height: number; above: boolean };
+type Frame = { width: number; height: number; above?: boolean };
 type Pin = { projectId: string; itemId: string; collapsed: boolean; anchor?: Point; frame?: Frame; detached?: boolean };
 type Cell = { project: ProjectData; item: LayerItem; zone: LayerName };
 const ZONES = ['flowers', 'stem', 'roots', 'minerals'] as const;
 const SNAP_DISTANCE = 8; // Screen pixels, independent of how far the garden is zoomed.
 const TAB_GAP = 2;
+const TITLE_HEIGHT = 34;
+const LINE_HEIGHT = 24;
+const PAPER_SPACE = 173;
+const titleHeight = (height: number) => TITLE_HEIGHT + Math.max(0, Math.floor((height - 4) / LINE_HEIGHT) - 1) * LINE_HEIGHT;
 
 interface SnapTarget {
     pins: Pin[];
@@ -30,7 +34,7 @@ function stackKey(point: Point) {
     return [point.x, point.y, point.placedAtZoom, point.stackWidth].join(',');
 }
 
-// A loose preview's body floats outside the title, sometimes above it.
+// A loose card anchors its title. Include the paper below it when snapping.
 function panelBounds(el: HTMLElement) {
     const { left, top, bottom } = el.getBoundingClientRect();
     const body = el.querySelector<HTMLElement>(':scope > .garden-pin-body:not([hidden])')?.getBoundingClientRect();
@@ -82,7 +86,7 @@ function isPin(pin: unknown): pin is Pin {
     if (!('frame' in pin)) return true;
     const frame = pin.frame;
     return !!frame && typeof frame === 'object'
-        && (('anchor' in pin && 'above' in frame && typeof frame.above === 'boolean') || isPoint(frame))
+        && (('anchor' in pin && (!('above' in frame) || typeof frame.above === 'boolean')) || isPoint(frame))
         && 'width' in frame && typeof frame.width === 'number' && Number.isFinite(frame.width) && frame.width > 0
         && 'height' in frame && typeof frame.height === 'number' && Number.isFinite(frame.height) && frame.height > 0;
 }
@@ -128,7 +132,7 @@ export class PinnedNotes {
         return { x: (x - this.left) / this.zoom, y: (y - this.horizon) / this.zoom, placedAtZoom };
     }
 
-    /** A new tab replaces the preview at exactly its size, then zooms with the plant. */
+    /** Anchor the whole note to the plant, including the space below its title. */
     move(left: number, horizon: number, zoom: number) {
         this.left = left;
         this.horizon = horizon;
@@ -158,11 +162,14 @@ export class PinnedNotes {
             const pin: Pin = { projectId, itemId, collapsed: false };
             if (preview?.offsetWidth) {
                 const style = getComputedStyle(preview);
-                const y = preview.offsetTop;
+                const height = titleHeight(parseFloat(style.height));
+                const pane = preview.parentElement?.clientHeight ?? 0;
+                // Lift the whole note near the lower edge. Its header always
+                // stays at the top, even after folding, dragging or stacking.
+                const lastTop = pane - height - PAPER_SPACE - 8;
+                const y = Math.max(0, Math.min(preview.offsetTop, lastTop));
                 pin.anchor = this.anchor(preview.offsetLeft, y);
-                const height = parseFloat(style.height);
-                const below = (preview.parentElement?.clientHeight ?? 0) - y - height;
-                pin.frame = { width: parseFloat(style.width), height, above: below < 316 && y > below };
+                pin.frame = { width: parseFloat(style.width), height };
             } else {
                 pin.anchor = this.visibleStack();
             }
@@ -233,6 +240,15 @@ export class PinnedNotes {
                     changed = true;
                 }
                 if (!pin.anchor) continue;
+                if (pin.frame.above !== undefined) {
+                    // Legacy upside-down notes stored the title at the foot of the
+                    // paper. Preserve the sheet's location when restoring them.
+                    if (pin.frame.above && !pin.collapsed) {
+                        pin.anchor.y -= (204 - pin.frame.height) / (pin.anchor.placedAtZoom ?? this.zoom);
+                    }
+                    pin.frame = { width: pin.frame.width, height: titleHeight(pin.frame.height) };
+                    changed = true;
+                }
                 const card = this.card(layer, cell, pin);
                 this.placed.set(card, pin.anchor);
                 front ??= card;
@@ -467,7 +483,6 @@ export class PinnedNotes {
         this.cards.set(card, pin);
         card.dataset.id = item.id;
         if (pin.frame) {
-            card.toggleClass('opens-above', pin.frame.above);
             card.addClass('has-frame');
             card.setCssProps({
                 '--pin-width': pin.frame.width + 'px',
@@ -544,8 +559,12 @@ export class PinnedNotes {
                 }
             }
             const edit = note ? 'Edit note' : 'Add a note';
-            const action = button(body, 'garden-pin-edit', edit, note ? 'Edit' : edit);
-            action.toggleClass('has-note', !!note);
+            const action = button(body, 'garden-pin-edit', edit);
+            paper.title = edit;
+            paper.onclick = event => {
+                if ((event.target as Element).closest('label, input') || paper.ownerDocument.getSelection()?.isCollapsed === false) return;
+                action.click();
+            };
             action.onclick = () => {
                 body.empty();
                 const field = body.createDiv('garden-pin-paper').createEl('textarea', {

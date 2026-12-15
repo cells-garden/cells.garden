@@ -3690,13 +3690,26 @@ export class GardenView extends View {
         /** Draw one cell's sprite at `top`, flipped on every other one of its kind. */
         const part = async (
             type: 'stem' | 'flower' | 'seed' | 'root' | 'mineral',
-            item: { id: string; imagePath?: string; highlighted?: boolean },
+            item: { id: string; imagePath?: string; highlighted?: boolean; content?: string },
             top: (height: number) => number,
             flipped: boolean,
         ) => {
             const el = stemContainer.createDiv(`garden-part garden-${type}-part`);
             el.dataset.itemId = item.id;
             this.attachPlantPartEvents(el);
+            // Embedded gardens use the cells themselves as page links. Parts
+            // finish loading individually, after the first scene render.
+            if (this.openCell && item.content) {
+                el.title = item.content;
+                el.setAttribute('role', 'link');
+                el.setAttribute('aria-label', item.content);
+                el.tabIndex = 0;
+                el.onkeydown = event => {
+                    if (event.key !== 'Enter' || event.repeat) return;
+                    event.preventDefault();
+                    this.openCell?.(item.id);
+                };
+            }
             el.toggleClass('garden-part-slow-pulse', !!item.highlighted && !project.standby);
 
             let url = item.imagePath ? assets.getImageUrlSync(item.imagePath) : null;

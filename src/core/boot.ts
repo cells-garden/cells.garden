@@ -539,22 +539,25 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             },
             onName: (name) => people?.updateMe({ name }),
         } : null;
+        const files = { label: 'Export or import', onClick: () => openGardenFiles(app) };
+        const profile = account && {
+            label: 'My profile',
+            onClick: () => {
+                if (routes) location.assign(userPath(account.userId));
+                else new SettingsModal(account).open();
+            },
+        };
+        const profileItems: MenuItem[] | null = routes && profile ? [profile, files] : null;
         const common: MenuItem[] = [
-            ...(account ? [{
-                label: 'My profile',
-                onClick: () => {
-                    if (routes) location.assign(userPath(account.userId));
-                    else new SettingsModal(account).open();
-                },
-            }] : []),
+            ...(profile ? [profileItems ? { label: 'Profile', group: profileItems } : profile] : []),
             ...(embedded && uid ? [{ label: 'Sync now', onClick: syncNow }] : []),
             ...(embedded ? [{ label: 'Tutorial garden', onClick: embedded.tutorial }]
                 : !uid ? [{ label: 'Add tutorial plant', onClick: () => app.addProject(tutorialPlant()) }] : []),
             ...itemsMenu,
             ...tagsMenu(app),
-            ...appearance,
-            { label: 'Settings', onClick: () => new SettingsModal(account, app).open() },
-            { label: 'Export or import', onClick: () => openGardenFiles(app) },
+            ...(profileItems ? [] : appearance),
+            { label: 'Settings', onClick: () => new SettingsModal(account, app, profileItems ? options.openAppearance : undefined).open() },
+            ...(profileItems ? [] : [files]),
             helpItem(openAbout),
         ];
         if (!uid || (embedded && (reconnect || !navigator.onLine)) || !(await sharingAvailable(supabase))) return common;
@@ -649,20 +652,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
         });
 
         const items: MenuItem[] = [{
-            label: 'Gardens',
-            heading: true,
-            button: {
-                text: '+',
-                label: 'New garden space',
-                onClick: () => new NewSpaceModal(async (name) => {
-                    try {
-                        await openGarden(uid, await createSpace(supabase, uid, name));
-                    } catch (e) {
-                        notify(host, `Could not make the space: ${(e as Error).message}`);
-                    }
-                }).open(),
-            },
-        }, {
             label: 'My garden',
             active: !shared,
             onClick: () => { openGarden(uid, null).catch(fail); },
@@ -691,12 +680,23 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
             });
         }
         items.push({
+            label: 'New garden space',
+            onClick: () => new NewSpaceModal(async (name) => {
+                try {
+                    await openGarden(uid, await createSpace(supabase, uid, name));
+                } catch (e) {
+                    notify(host, `Could not make the space: ${(e as Error).message}`);
+                }
+            }).open(),
+        });
+        const switcher: MenuItem[] = [{ label: 'Gardens', group: items }];
+        (profileItems ?? switcher).push({
             label: 'Friends',
             sub: offers.length ? `${offers.length} new` : undefined,
             onClick: () => new FriendsModal(supabase, uid, plantOffered,
                 routes ? (id) => location.assign(userPath(id)) : undefined).open(),
         });
-        return [...items, ...common];
+        return [...switcher, ...common];
     });
 
     let askedToSignIn = false;

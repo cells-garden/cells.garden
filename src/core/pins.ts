@@ -1,9 +1,7 @@
 import type { GardenApp } from './app';
-import { drawTitle } from './bold';
-import { ICONS, setIcon } from './icons';
+import { drawTitle, readTitle } from './bold';
 import type { LayerItem, LayerName, ProjectData } from './model';
 import { readJson, writeJson } from './store';
-import { zoneIcon } from './zone-icons';
 import '@fontsource-variable/pixelify-sans';
 import './pins.css';
 
@@ -61,6 +59,7 @@ interface PinActions {
     jump(cell: Cell): void;
     menu(cell: Cell, event: MouseEvent): void;
     unpin(cell: Cell): void;
+    rename(cell: Cell, title: ReturnType<typeof readTitle>): void;
 }
 
 function button(parent: HTMLElement, cls: string, label: string, text?: string) {
@@ -400,6 +399,68 @@ export class PinnedNotes {
         });
     }
 
+    /** A short press folds. A long press ends on release so a touch keyboard
+     * can open in the original gesture. A cancelled scroll never edits. */
+    private enableRename(button: HTMLButtonElement, cell: Cell) {
+        const store = this.app.store;
+        const edit = () => {
+            if (!button.isConnected || this.app.store !== store) return;
+            const editor = createDiv('garden-pin-title is-editing');
+            const field = editor.createSpan({
+                attr: { role: 'textbox', 'aria-label': 'Edit cell title', contenteditable: 'true', enterkeyhint: 'done' },
+            });
+            drawTitle(field, cell.item);
+            button.replaceWith(editor);
+            const original = readTitle(field);
+            let cancel = false;
+            field.onkeydown = event => {
+                event.stopPropagation();
+                if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
+                event.preventDefault();
+                cancel = event.key === 'Escape';
+                field.blur();
+                if (button.isConnected) button.focus({ preventScroll: true });
+            };
+            field.onblur = () => {
+                const next = readTitle(field);
+                editor.replaceWith(button);
+                if (!cancel && next.content && this.app.store === store &&
+                    (next.content !== original.content || JSON.stringify(next.bold) !== JSON.stringify(original.bold))) {
+                    this.actions.rename(cell, next);
+                }
+            };
+            field.focus({ preventScroll: true });
+            field.ownerDocument.getSelection()?.selectAllChildren(field);
+        };
+        button.title = cell.item.content + ' · Click to fold or expand · Right-click or hold to rename';
+        button.setAttribute('aria-keyshortcuts', 'F2');
+        button.onkeydown = event => {
+            if (event.key !== 'F2') return;
+            event.preventDefault();
+            edit();
+        };
+        button.oncontextmenu = event => {
+            event.preventDefault();
+            event.stopPropagation();
+            edit();
+        };
+        let press: PointerEvent | null = null;
+        button.onpointerdown = event => {
+            press = event.isPrimary && event.pointerType !== 'mouse' ? event : null;
+        };
+        button.onpointercancel = () => { press = null; };
+        button.onpointermove = event => {
+            if (press && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) > 8) press = null;
+        };
+        button.onpointerup = event => {
+            const start = press;
+            press = null;
+            if (!start || event.pointerId !== start.pointerId || event.timeStamp - start.timeStamp < 450) return;
+            event.preventDefault();
+            edit();
+        };
+    }
+
     private card(parent: HTMLElement, cell: Cell, pin: Pin) {
         const { item, project, zone } = cell;
         const card = parent.createEl('article', { cls: 'garden-pin' });
@@ -411,7 +472,7 @@ export class PinnedNotes {
             card.setCssProps({
                 '--pin-width': pin.frame.width + 'px',
                 '--pin-height': pin.frame.height + 'px',
-                '--pin-lines': String(Math.max(1, Math.floor((pin.frame.height - 6) / 18))),
+                '--pin-lines': String(Math.max(1, Math.floor((pin.frame.height - 4) / 24))),
             });
         }
         const head = card.createDiv('garden-pin-head');
@@ -423,16 +484,16 @@ export class PinnedNotes {
         close.addEventListener('touchmove', event => {
             if (event.cancelable && card.hasClass('is-moving')) event.preventDefault();
         }, { passive: false });
-        setIcon(close, ICONS.close);
-        zoneIcon(close, zone);
         close.onclick = () => this.actions.unpin(cell);
         const title = button(head, 'garden-pin-title', item.content);
         drawTitle(title.createSpan(), item);
+        this.enableRename(title, cell);
         const jump = button(head, 'garden-pin-jump', 'Show in board · ' + project.seed);
         jump.onclick = () => this.actions.jump(cell);
         const body = card.createDiv('garden-pin-body');
         const fold = () => {
             title.setAttribute('aria-expanded', String(!pin.collapsed));
+            card.toggleClass('is-folded', pin.collapsed);
             body.hidden = pin.collapsed;
         };
         fold();
@@ -442,7 +503,7 @@ export class PinnedNotes {
             this.save();
         };
         card.oncontextmenu = event => {
-            if ((event.target as Element).closest('textarea')) return;
+            if ((event.target as Element).closest('textarea, [contenteditable=true]')) return;
             event.preventDefault();
             this.actions.menu(cell, event);
         };
@@ -464,10 +525,12 @@ export class PinnedNotes {
         const show = () => {
             body.empty();
             const lines = note.split('\n');
+            card.toggleClass('is-checklist', lines.some(line => /^- \[[ xX]\] /.test(line)));
+            const paper = body.createDiv('garden-pin-paper');
             for (const [index, line] of lines.entries()) {
                 const task = /^- \[([ xX])\] (.*)$/.exec(line);
                 if (task) {
-                    const label = body.createEl('label');
+                    const label = paper.createEl('label');
                     const box = label.createEl('input', { type: 'checkbox' });
                     box.checked = task[1] !== ' ';
                     label.createSpan({ text: task[2] });
@@ -477,13 +540,15 @@ export class PinnedNotes {
                         save(note);
                     };
                 } else if (note) {
-                    body.createDiv({ text: line.replace(/^- /, '• ') || '\u00a0' });
+                    paper.createDiv({ text: line.replace(/^- /, '• ') || '\u00a0' });
                 }
             }
             const edit = note ? 'Edit note' : 'Add a note';
-            button(body, 'garden-pin-edit', edit, note ? 'Edit' : edit).onclick = () => {
+            const action = button(body, 'garden-pin-edit', edit, note ? 'Edit' : edit);
+            action.toggleClass('has-note', !!note);
+            action.onclick = () => {
                 body.empty();
-                const field = body.createEl('textarea', {
+                const field = body.createDiv('garden-pin-paper').createEl('textarea', {
                     cls: 'is-editing',
                     attr: { 'aria-label': 'Note for ' + item.content, placeholder: 'Write a note…\n- [ ] add a task\n- add a bullet' },
                 });

@@ -1,5 +1,70 @@
 import assert from 'node:assert/strict';
 
+/** Folding a note or changing its content must never move its controls. */
+export async function checkPinTitles(page, shot) {
+    const item = page.locator('.garden-item.draggable-cell').first();
+    const id = await item.getAttribute('data-id');
+    await item.click({ button: 'right' });
+    await page.getByText('Pin to garden', { exact: true }).click();
+    const pin = page.locator('.garden-pin').first();
+    const title = pin.locator('button.garden-pin-title');
+    const editor = pin.getByRole('textbox', { name: 'Edit cell title' });
+    await title.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const geometry = () => pin.evaluate(card =>
+        ['.garden-pin-remove', '.garden-pin-title span', '.garden-pin-jump'].map(selector => {
+            const box = card.querySelector(selector).getBoundingClientRect();
+            return [box.x, box.y, box.width, box.height];
+        }));
+    await title.click({ button: 'right' });
+    await editor.fill('Mineral name');
+    await editor.press('Enter');
+    assert.equal(await item.innerText(), 'Mineral name');
+    assert.equal(await page.locator('.garden-context-menu').count(), 0);
+    const original = await geometry();
+    for (const [view, body] of [
+        ['text', 'Click the pin to find the cell. Click the title to fold.'],
+        ['checklist', '- [ ] Divide the task\n- [x] Add checkboxes\n- [ ] Bullet points'],
+    ]) {
+        await pin.locator('.garden-pin-edit').click();
+        await pin.locator('textarea').fill(body);
+        await pin.locator('textarea').press('Control+Enter');
+        await page.mouse.move(350, 390);
+        assert.deepEqual(await geometry(), original, view + ' keeps the header in place');
+        await shot(page, 'note-' + view + '.png');
+        await title.click();
+        assert.deepEqual(await geometry(), original, view + ' folds in place');
+        assert.equal(await pin.locator('.garden-pin-body').isVisible(), false);
+        await shot(page, 'note-' + view + '-folded.png');
+        await title.click();
+        assert.deepEqual(await geometry(), original, view + ' reopens in place');
+    }
+    await title.press('F2');
+    await editor.fill('Discard this');
+    await editor.press('Escape');
+    assert.equal(await title.innerText(), 'Mineral name');
+    await title.click();
+    const cdp = await page.context().newCDPSession(page);
+    const r = await title.boundingBox();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 30, y: r.y + 12 }] });
+    await page.waitForTimeout(600);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    await editor.fill('Plant basil');
+    await editor.press('Enter');
+    assert.equal(await title.getAttribute('aria-expanded'), 'false', 'holding a title never toggles the note');
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.equal(await title.innerText(), 'Plant basil');
+    assert.equal(await item.getAttribute('data-id'), id);
+    assert.equal(await item.innerText(), 'Plant basil', 'the original cell keeps the new title');
+    await title.click();
+    assert(await pin.locator('input[type=checkbox]').nth(1).isChecked(), 'renaming preserves the note');
+    await pin.locator('.garden-pin-jump').click();
+    assert.equal(await page.locator('.garden-item.is-selected').first().getAttribute('data-id'), id);
+    await pin.locator('.garden-pin-remove').click();
+    await pin.waitFor({ state: 'detached' });
+}
+
 // Drag real notes by their grips. All tolerances are measured on screen,
 // independently of the stored anchors and the gesture implementation.
 export async function checkPinStacks(page, shot) {

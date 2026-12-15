@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { publicConfig } from './scripts/public-config.mjs';
+import { desktopDownloads } from './scripts/app-releases.mjs';
 import { changelogPlugin } from './scripts/changelog.mjs';
 
 /**
@@ -53,6 +54,15 @@ export default defineConfig(({ command, mode }) => {
             __CELLS_WEB_PUSH__: 'true',
         },
         plugins: [
+            {
+                name: 'desktop-downloads',
+                apply: 'build',
+                generateBundle() {
+                    const template = readFileSync(new URL('./public/desktop/index.html', import.meta.url), 'utf8');
+                    const manifest = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
+                    this.emitFile({ type: 'asset', fileName: 'desktop/index.html', source: desktopDownloads(template, manifest.version) });
+                },
+            },
             // Serve guide links like /guide/ before Vite falls back to the garden.
             {
                 name: 'public-directory-index',

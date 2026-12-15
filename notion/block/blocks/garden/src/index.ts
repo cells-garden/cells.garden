@@ -27,5 +27,5 @@ async function start() {
 }
 
 void start().catch(() => {
-    view.status.textContent = 'Open this block inside Notion or the local Notion preview to connect Tasks.';
+    view.status.textContent = 'Open this block in Notion or the local preview to connect your tasks.';
 });

@@ -46,14 +46,11 @@ export function taskView<Task extends GardenTask>(
     }
 
     function createRow(id: string) {
-        const item = document.createElement('li');
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
+        const item = list.createEl('li');
+        const checkbox = item.createEl('input', { type: 'checkbox' });
         checkbox.onchange = () => void changeDone(id, checkbox);
-        const button = document.createElement('button');
-        button.type = 'button';
+        const button = item.createEl('button', { type: 'button' });
         button.onclick = () => void openTask(id);
-        item.append(checkbox, button);
         return { item, checkbox, button };
     }
 

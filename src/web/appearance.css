@@ -4,7 +4,7 @@
 }
 
 .garden-appearance .setting-item-info { flex: 1 1 40%; }
-.garden-appearance .setting-item:has(select) .setting-item-control { flex: 1 1 60%; }
+.garden-appearance .appearance-choice .setting-item-control { flex: 1 1 60%; }
 .garden-appearance .setting-item-control {
     min-width: 0;
     align-items: center;
@@ -12,7 +12,7 @@
 }
 .garden-appearance .setting-item-heading .setting-item-info { flex-basis: 100%; }
 .garden-appearance .setting-item-heading .setting-item-control:empty,
-.garden-appearance .setting-item-info:has(.setting-item-name:empty) { display: none; }
+.garden-appearance .appearance-actions-info { display: none; }
 
 .garden-appearance select {
     width: 100%;
@@ -46,6 +46,6 @@
     .garden-appearance .setting-item-control input[type="color"] { height: 40px; width: 40px; }
 }
 @container (max-width: 270px) {
-    .garden-appearance .setting-item:has(select) { display: block; }
+    .garden-appearance .appearance-choice { display: block; }
     .garden-appearance select { margin-top: 6px; }
 }

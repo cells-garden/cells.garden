@@ -1,0 +1,2 @@
+# Keep the native vector exports byte-identical on Windows.
+src/assets/pins/*.svg -text

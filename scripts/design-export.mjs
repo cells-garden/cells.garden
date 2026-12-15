@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
-import { assetKey, coverage, manifest, validatePng } from './design-assets.mjs';
+import { assetKey, coverage, manifest, sha256, validatePng } from './design-assets.mjs';
 
 const MAX_ARCHIVE = 20 * 1024 * 1024;
 const MAX_PNG = 1024 * 1024;
@@ -9,6 +9,11 @@ const mappings = new Map([
     ...coverage.assets.filter(asset => asset.format === 'png' && asset.sourceNodeId && asset.exportNodeId),
     ...Object.values(manifest.assets),
 ].map(asset => [asset.path, asset]));
+// Some components supply native image fills and vectors directly, without
+// separate PNG export frames. Only accept their exact reviewed bytes in a ZIP.
+const originals = new Map(coverage.assets
+    .filter(asset => asset.sourceNodeId && asset.evidence === 'figma-design-context')
+    .map(asset => [asset.path, asset]));
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
 
 function crc32(bytes) {
@@ -71,9 +76,10 @@ function readZip(archive) {
         if (!(flags & 8)) requireThat(archive.readUInt32LE(localOffset + 14) === checksum
             && archive.readUInt32LE(localOffset + 18) === compressedSize && archive.readUInt32LE(localOffset + 22) === size, 'ZIP entry sizes or checksums disagree.');
         const path = name.endsWith('.png.png') ? name.slice(0, -4) : name;
-        const asset = mappings.get(path);
+        const original = originals.get(path);
+        const asset = original ?? mappings.get(path);
         if (asset) {
-            requireThat(size <= MAX_PNG, 'Mapped PNG is larger than 1 MB.');
+            requireThat(size <= MAX_PNG, 'Mapped artwork is larger than 1 MB.');
             requireThat(!seen.has(path), `ZIP contains duplicate artwork: ${path}`);
             seen.add(path);
         }
@@ -81,7 +87,8 @@ function readZip(archive) {
         const bytes = method === 0 ? Buffer.from(compressed) : inflateRawSync(compressed, { maxOutputLength: Math.max(1, size) });
         requireThat(bytes.length === size && crc32(bytes) === checksum, 'ZIP data size or checksum mismatch.');
         if (asset) {
-            validatePng(bytes, asset);
+            if (original) requireThat(sha256(bytes) === original.sha256, `Unexpected native artwork: ${path}`);
+            if (asset.format !== 'svg') validatePng(bytes, asset);
             result.push({ name: assetKey(path), path, bytes });
         }
         offset = next;

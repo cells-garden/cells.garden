@@ -441,9 +441,9 @@
     border-bottom: 1px solid var(--background-modifier-border);
 }
 
-/* The expanded editor: the sky's day as a bar, node numbers under their hours. */
+/* Each colour handle moves along the day, with its node number below. */
 .garden-sky-day {
-    padding: 4px 0 12px;
+    padding: 8px 12px;
 }
 .garden-sky-bar {
     height: 14px;
@@ -452,14 +452,45 @@
 }
 .garden-sky-marks {
     position: relative;
-    height: 16px;
+}
+.garden-sky-node input[type=time] {
+    width: 8.5em;
+    min-width: 0;
 }
 .garden-sky-mark {
     position: absolute;
-    top: 2px;
-    transform: translateX(-50%);
+    transform: translate(-50%, -24px);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    width: 24px;
+    height: 44px;
     font-size: 11px;
+    line-height: 14px;
     color: var(--text-muted);
+    cursor: ew-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.garden-sky-mark::before {
+    content: '';
+    width: 10px;
+    height: 17px;
+    border-radius: 4px;
+    border: 2px solid white;
+    background: var(--node-color);
+    box-shadow: 0 0 0 1px #0009;
+}
+.garden-sky-mark:is(:focus-visible, .is-moving) {
+    color: var(--text-normal);
+    z-index: 1;
+}
+.garden-sky-mark:is(:focus-visible, .is-moving)::before {
+    box-shadow: 0 0 0 2px var(--interactive-accent);
 }
 .garden-sky-mark.is-dimmed,
 .setting-item.is-dimmed {

@@ -1400,6 +1400,14 @@ export class GardenView extends View {
                 this.forwardMenu(this.kanbanCell(item.id, project.id), e.clientX, e.clientY);
             },
             unpin: ({ project, item }) => this.togglePin(project.id, item.id),
+            rename: ({ project, item }, title) => {
+                const cell = this.peekCell(item.id, project.id);
+                if (!cell?.item) return;
+                this.keepText(cell.item, title, project.id);
+                const board = this.kanbanCell(item.id, project.id);
+                if (board) drawTitle(board, cell.item);
+                this.repaintAssignees([item.id], project.id);
+            },
         });
         this.panView = new PanView(host, this.contentEl, {
             beforeMove: (entering) => this.beforePanMove(entering),
@@ -2620,6 +2628,7 @@ export class GardenView extends View {
         const chip = viewport.createDiv('garden-peek-chip');
         chip.addEventListener('dblclick', (e) => {
             e.stopPropagation();
+            if (chip.hasClass('is-editing')) return this.keepWordSelection(chip);
             this.startPeekEdit();
         });
         chip.addEventListener('contextmenu', (e) => {
@@ -2650,6 +2659,8 @@ export class GardenView extends View {
         chip.empty();
         chip.dataset.id = cell.item?.id ?? cell.project.id;
         chip.toggleClass('is-seed', !cell.zone);
+        const canPin = !!cell.item && cell.item.id !== this._peekDraft;
+        chip.toggleClass('can-pin', canPin);
         chip.toggleClass('is-highlighted', !!cell.item?.highlighted);
         if (cell.zone) {
             zoneIcon(chip, cell.zone, ZONE_LABELS[cell.zone]);
@@ -2663,7 +2674,7 @@ export class GardenView extends View {
         // Its people, as on the board: after the text, never in it.
         const people = assigneesOf(cell.item);
         if (people.length > 0) chip.appendChild(this.assigneesEl(people));
-        if (cell.item && cell.item.id !== this._peekDraft) {
+        if (cell.item && canPin) {
             const id = cell.item.id;
             const label = this.notes.has(cell.project.id, id) ? 'Unpin from garden' : 'Pin to garden';
             const pin = chip.createEl('button', {
@@ -3861,7 +3872,7 @@ export class GardenView extends View {
         if (!el || !el.closest) return false;
         // Pin controls keep board shortcuts out, but Escape can still leave
         // pan view once the note editor has closed.
-        if (el.closest('.garden-pins, .garden-peek-pin')) return !leavingPan || !!el.closest('textarea');
+        if (el.closest('.garden-pins, .garden-peek-pin')) return !leavingPan || !!el.closest('textarea, [contenteditable=true]');
         // A menu's arrows walk its rows; Escape there closes the menu alone.
         return !!el.closest('input, textarea, select, [contenteditable="true"], .garden-context-menu, .garden-notifications-panel');
     }
@@ -4150,6 +4161,29 @@ export class GardenView extends View {
         }
     }
 
+    /** The browser chooses the word, including its language and bold runs.
+     * Chromium on Windows can also select the space after it. Leave that
+     * separator intact when the word is replaced. */
+    private keepWordSelection(el: HTMLElement) {
+        const selection = el.ownerDocument.getSelection();
+        if (!selection || selection.isCollapsed || !selection.rangeCount) return;
+        const range = selection.getRangeAt(0);
+        if (!el.contains(range.commonAncestorContainer) || range.endContainer.nodeType !== Node.TEXT_NODE) return;
+        const text = range.toString();
+        const spaces = text.length - text.trimEnd().length;
+        if (spaces && spaces < text.length && spaces <= range.endOffset) {
+            range.setEnd(range.endContainer, range.endOffset - spaces);
+        }
+    }
+
+    private editOnDoubleClick(el: HTMLElement) {
+        el.addEventListener('dblclick', event => {
+            event.stopPropagation();
+            if (el.isContentEditable) this.keepWordSelection(el);
+            else this.startEditing(el);
+        });
+    }
+
     private startEditing(el: HTMLElement) {
         if (el.hasClass('is-editing')) return;
         el.removeClass('is-selected');
@@ -4158,9 +4192,9 @@ export class GardenView extends View {
         el.addClass('is-editing');
         el.contentEditable = "true";
         el.focus();
-        const range = document.createRange();
+        const range = el.ownerDocument.createRange();
         range.selectNodeContents(el);
-        const sel = window.getSelection();
+        const sel = el.ownerDocument.getSelection();
         sel?.removeAllRanges();
         sel?.addRange(range);
         const account = this.app.account;
@@ -4326,10 +4360,10 @@ export class GardenView extends View {
         for (const item of gained) account.assigned(live, item, [userId]);
     }
 
-    /** Keep a cell's new text: how a board cell and the garden's chip both write it. */
-    private keepText(item: LayerItem, { content, bold }: Pick<LayerItem, 'content' | 'bold'>) {
+    /** A pin also knows the project, even in an import with duplicate cell IDs. */
+    private keepText(item: LayerItem, { content, bold }: Pick<LayerItem, 'content' | 'bold'>, projectId?: string) {
         if (content === item.content && JSON.stringify(bold) === JSON.stringify(item.bold)) return;
-        const live = this.liveItem(item.id);
+        const live = projectId ? this.peekCell(item.id, projectId)?.item : this.liveItem(item.id);
         for (const target of live && live !== item ? [item, live] : [item]) {
             target.content = content;
             if (bold) target.bold = bold;
@@ -5173,8 +5207,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
                 }
             });
             field.addEventListener('input', (e) => {
-                const input = e as InputEvent;
-                if (input.isComposing) return;
+                if ('isComposing' in e && e.isComposing) return;
                 // A comma ends a tag, typed or pasted. The field is read rather than the key,
                 // since a phone's keyboard does not always say which key it was.
                 if (field.value.includes(',')) {
@@ -5184,7 +5217,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
                     return;
                 }
                 // One of the garden's tags picked from the suggestions goes on at once.
-                const picked = input.inputType === 'insertReplacementText'
+                const picked = 'inputType' in e && e.inputType === 'insertReplacementText'
                     && Array.from(suggestions.options).some(option => tagKey(option.value) === tagKey(field.value));
                 if (!picked) return;
                 const text = field.value;
@@ -5244,7 +5277,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
             this.activateSeed(seedCell, project.id);
         });
 
-        seedContent.addEventListener("dblclick", () => this.startEditing(seedContent));
+        this.editOnDoubleClick(seedContent);
 
         seedContent.addEventListener("blur", () => {
             if (!seedContent.hasClass("is-editing")) {
@@ -5419,7 +5452,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
                 this.selectSingleCell(el);
             });
 
-            el.addEventListener("dblclick", () => this.startEditing(el));
+            this.editOnDoubleClick(el);
 
             el.addEventListener("blur", () => {
                 if (el.hasClass("is-editing")) this.stopEditing(el, item);
@@ -5660,6 +5693,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         });
         draft.addEventListener('blur', () => { void finish(true); });
         // A tap inside the draft must not start a drag or select a cell.
+        draft.addEventListener('dblclick', () => this.keepWordSelection(draft));
         for (const type of ['mousedown', 'pointerdown', 'touchstart', 'click', 'dblclick']) {
             draft.addEventListener(type, (e) => e.stopPropagation());
         }

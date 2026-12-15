@@ -28,17 +28,13 @@ const view = taskView<GardenTask>(
 );
 
 const header = document.querySelector<HTMLElement>('.task-panel header')!;
-const link = document.createElement('a');
-link.textContent = 'Open in Notion';
+const link = header.createEl('a', { text: 'Open in Notion' });
 link.target = '_blank';
 link.rel = 'noopener noreferrer';
 link.hidden = true;
-const reload = document.createElement('button');
-reload.type = 'button';
-reload.textContent = 'Refresh';
+const reload = header.createEl('button', { type: 'button', text: 'Refresh' });
 reload.onclick = () => void refresh();
-header.append(link, reload);
-document.title = 'cells.garden for Notion';
+document.title = 'Cells.garden for Notion';
 
 let current: Snapshot = { tasks: [], hasMore: false };
 let limit = 100;
@@ -46,13 +42,30 @@ let pending = 0;
 let reading = false;
 let generation = 0;
 
-async function send(route: string, data: object) {
-    const response = await fetch('./' + route, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+/** This standalone browser companion only talks to its own local server. */
+async function send(route: 'tasks' | 'done', data: object): Promise<unknown> {
+    const response = await window.fetch(new URL(route, window.location.href), {
+        method: 'POST', mode: 'same-origin', redirect: 'error', credentials: 'omit',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
     });
     if (!response.ok) throw new Error(response.status === 409
         ? 'The task changed in Notion. Refresh and try again.' : 'Check your Notion connection.');
-    return response.json();
+    const payload: unknown = await response.json();
+    return payload;
+}
+
+function isTask(value: unknown): value is GardenTask {
+    return typeof value === 'object' && value !== null
+        && 'id' in value && typeof value.id === 'string'
+        && 'title' in value && typeof value.title === 'string'
+        && 'isComplete' in value && typeof value.isComplete === 'boolean';
+}
+
+function isSnapshot(value: unknown): value is Snapshot {
+    return typeof value === 'object' && value !== null
+        && 'tasks' in value && Array.isArray(value.tasks) && value.tasks.every(isTask)
+        && 'hasMore' in value && typeof value.hasMore === 'boolean'
+        && (!('databaseId' in value) || typeof value.databaseId === 'string');
 }
 
 function render() {
@@ -72,8 +85,9 @@ async function refresh() {
     const request = ++generation;
     reading = reload.disabled = true;
     try {
-        const next = await send('tasks', { limit }) as Snapshot;
+        const next = await send('tasks', { limit });
         if (generation !== request || pending) return;
+        if (!isSnapshot(next)) throw new Error('Invalid task list.');
         current = next;
         render();
     } catch {

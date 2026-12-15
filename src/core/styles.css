@@ -556,7 +556,7 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     align-items: center;
-    column-gap: 0;
+    gap: 0;
     padding: 6px 8px;
     font-weight: 600;
     font-size: 13px;
@@ -1005,6 +1005,11 @@
 }
 
 /* Double Click: Editing state */
+.garden-item.draggable-cell.is-editing, .seed-content.is-editing {
+    -webkit-user-select: text;
+    user-select: text;
+}
+
 .garden-item.draggable-cell.is-editing {
     outline: 2px solid var(--interactive-accent);
     background: var(--background-primary-alt);
@@ -2244,6 +2249,9 @@
     /* The row grows to the ⋯'s height; its words stay in the middle of it. */
     .garden-context-menu .garden-menu-split > .garden-menu-item {
         align-items: center;
+    }
+    .garden-context-menu .garden-menu-group > .garden-menu-item {
+        min-height: 44px;
     }
 }
 

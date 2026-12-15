@@ -44,6 +44,8 @@ jobs:
         run: npm run test:design
       - name: Full build
         run: npm run build
+      - name: Check plugin review rules and download links
+        run: npm run test:review
       - name: Build Notion Worker and custom block
         run: |
           npm ci --prefix notion/block --ignore-scripts

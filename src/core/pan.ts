@@ -73,6 +73,7 @@ export class PanView {
         const bell = this.host.querySelector('.garden-bell-toggle');
         if (bell) layer.appendChild(bell);
         doc.body.appendChild(layer);
+        doc.documentElement.dataset.gardenPan = 'open';
         this.hooks.afterMove(true);
     }
 
@@ -85,6 +86,8 @@ export class PanView {
         const bell = this.layer?.querySelector('.garden-bell-toggle');
         if (bell) this.host.appendChild(bell);
         this.layer?.remove();
+        const doc = this.host.ownerDocument;
+        if (!doc.querySelector('.garden-pan-layer')) delete doc.documentElement.dataset.gardenPan;
         this.hooks.afterMove(false);
     }
 

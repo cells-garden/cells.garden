@@ -21,7 +21,11 @@ The seed holds your project's name or goal. Around it, four layers give your wor
 
 Drag cells between layers as your project moves forward. The plant changes with them. Use the layers your own way, from a small personal checklist to a shared project with many moving parts.
 
-Choose **Pin to garden** to keep a note on the canvas. Drag its left corner just above or below another note and line up their left edges to snap them together. Click a title to fold that note, or drag its corner away to separate it. Pinned notes zoom with the garden.
+Choose **Pin to garden** to keep a note on the canvas. Drag its left corner just above or below another note and line up their left edges to snap them together. Click the title to fold a note. Right-click or hold the title to rename the cell everywhere. Drag its grip away to separate it. Pinned notes zoom with the garden.
+
+Expand **Gardens** to switch gardens or create a space. Each garden’s **⋯** menu holds its own actions. Find **Friends** under **Profile** on the web.
+
+In **Settings → Sky details**, drag a colour along the day or edit its time. Nodes stay numbered as the list sorts by time. Arrow keys move a focused colour by one minute. Hold Shift to move by fifteen minutes.
 
 Choose a plant shape, change its colours and make the garden your own. Click a piece of the plant to find the task behind it. Pan and zoom to explore, then return to the board when you want to write.
 
@@ -44,13 +48,13 @@ Work locally in the vault or run **Sync garden** from the command palette to sig
 
 Open [cells.garden](https://cells.garden) in your browser, add it to your phone's Home Screen, or use the Chrome extension on a new tab, in the side panel or from its toolbar popup. Sign in with the same account to sync your garden across these places and Obsidian.
 
-Open the garden menu on the web and choose **Appearance** to preview a theme. Choose **Merry Christmas** for a dark green board with serif text, or import an Obsidian `theme.css` and add CSS snippets. **Save** keeps these choices in this browser. [See which theme settings work](docs/obsidian.md#themes-and-appearance).
+On the web, choose **Settings → Appearance** to preview a theme. Before sign-in, choose **Appearance** directly in the garden menu. Choose **Merry Christmas** for a dark green board with serif text, or import an Obsidian `theme.css` and add CSS snippets. **Save** keeps these choices in this browser. [See which theme settings work](docs/obsidian.md#themes-and-appearance).
 
 In Chrome, use **Alt+Shift+G** to open the toolbar. Select a plant, type a task, choose a layer and press **Enter**. Each plant keeps its own unfinished draft on this device. See the [extension guide](ext/README.md) for installation and shortcuts.
 
 Share a whole garden or an individual plant. Assign a cell to someone who shares it; their tiny avatar stays beside the task, and the assignment appears in their notification inbox. Right-click a cell, or press and hold on touch, to find **Assign**.
 
-Open **My profile** in the account menu to change your picture, name, bio or website. On the web, choose **Edit profile** first. Only people who share a garden or plant with you can see your profile. Clear the bio or website and choose **Save profile** to remove it.
+On the web, open **Profile → My profile** in the account menu to change your picture, name, bio or website. Choose **Edit profile** to start. Only people who share a garden or plant with you can see your profile. Clear the bio or website and choose **Save profile** to remove it.
 
 Optional phone notifications can alert you when someone assigns you a cell. On iPhone and iPad, use iOS 16.4 or later, add the website to the Home Screen and open it from there. In the web app, open **Settings → Notifications → Turn on**. Tapping a notification takes you to the cell. Obsidian and the extension have the in-app inbox; phone alerts are enabled separately in the web app.
 
@@ -64,7 +68,7 @@ To copy tasks into an existing cells.garden project, use the [file connector](no
 
 ## Your work stays yours
 
-Use **Export or import** in the garden menu to download a backup or bring a garden back. Markdown export gives you one file per plant.
+On the web, expand **Profile** and choose **Export or import** to download a backup or bring a garden back. In the apps, choose **Export or import** directly. Markdown export gives you one file per plant.
 
 Already using Max's original **Garden Cells** plugin? The command **Import this vault's garden** brings plants from its `Garden-Cells/` folder into cells.garden. Turn the original plugin off before enabling this one, as their styles can conflict.
 

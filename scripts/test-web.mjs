@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { publicConfig } from './public-config.mjs';
 import { collectChangelog } from './changelog.mjs';
-import { checkPinStacks } from './test-pins.mjs';
+import { checkPinStacks, checkPinTitles } from './test-pins.mjs';
 import { checkAppearance } from './test-appearance.mjs';
 import { checkDisplaySettings } from './test-display.mjs';
 import { checkEmail } from './test-email.mjs';
@@ -761,6 +761,86 @@ async function boldScenario(browser, errors) {
     assert.equal(await cell.textContent(), title);
     assert.equal(await cell.locator('b').textContent(), 'seeds', 'only selected text stays bold across a reload');
     assert.equal(await cell.locator('b b').count(), 0, 'the literal tag is never parsed');
+    // Inside an editor the next double-click should replace just one word.
+    for (const field of [cell, page.locator('.seed-content').first()]) {
+        await field.dblclick();
+        await page.keyboard.insertText('First middle last');
+        const point = await page.locator('.draggable-cell.is-editing').evaluate(el => {
+            const text = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+            const range = el.ownerDocument.createRange();
+            range.setStart(text, 7);
+            range.setEnd(text, 10);
+            const rect = range.getBoundingClientRect();
+            return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+        });
+        await page.mouse.click(...point);
+        assert(await page.evaluate(() => getSelection().isCollapsed));
+        await page.mouse.dblclick(...point);
+        assert.equal(await page.evaluate(() => getSelection().toString()), 'middle');
+        await page.keyboard.insertText('new');
+        assert.equal(await page.locator('.draggable-cell.is-editing').innerText(), 'First new last');
+        await page.keyboard.press('Enter');
+        await gardenSettled(page);
+    }
+    await ctx.close();
+}
+
+async function skyScenario(browser, errors) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    watchErrors(page, 'sky editor', errors);
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    const open = async () => {
+        await page.click('.auth-pill');
+        await page.click(rowOf('Settings'));
+        await page.click('.garden-sky-summary');
+        await page.locator('.garden-sky-details').evaluate(el => el.scrollIntoView({ block: 'center' }));
+    };
+    const times = () => page.locator('.garden-sky-node input[type=time]').evaluateAll(els => els.map(el => el.value));
+    const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('cells.garden/v1')).settings.skyNodes);
+    const mark = page.getByRole('slider', { name: 'Node 1 time' });
+    await open();
+    assert.deepEqual(await times(), ['02:30', '04:00', '06:00', '18:00', '20:00', '22:00']);
+    const bar = await page.locator('.garden-sky-bar').boundingBox();
+    const y = bar.y + bar.height / 2;
+    const handle = await mark.boundingBox();
+    const before = await stored();
+    await page.mouse.move(handle.x + handle.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(bar.x + bar.width + 2, y, { steps: 10 });
+    assert.equal((await times()).at(-1), '23:59');
+    assert.deepEqual(await stored(), before, 'a drag only previews until release');
+    await page.mouse.up();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cells.garden/v1')).settings.skyNodes[0].hour > 23);
+    const updated = await stored();
+    assert.equal(updated[0].color, before[0].color);
+    assert.deepEqual(updated.slice(1), before.slice(1), 'moving one node preserves the other colours and times');
+    await mark.press('Home');
+    await mark.press('Shift+ArrowRight');
+    assert.equal((await times())[0], '00:15');
+    const touch = await ctx.newCDPSession(page);
+    const start = await mark.boundingBox();
+    const drag = async (type, x) => touch.send('Input.dispatchTouchEvent', {
+        type, touchPoints: x === undefined ? [] : [{ x, y }],
+    });
+    for (const finish of ['touchCancel', 'touchEnd']) {
+        await drag('touchStart', start.x + start.width / 2);
+        await drag('touchMove', bar.x + bar.width / 2);
+        await drag(finish);
+        if (finish === 'touchCancel') assert.equal((await times())[0], '00:15');
+    }
+    await touch.detach();
+    assert.match((await times())[2], /^(11:5[89]|12:0[0-2])$/);
+    await page.locator('.garden-sky-node input[type=time]').nth(2).fill('21:15');
+    assert.equal((await times())[4], '21:15', 'typing a time also reorders the list');
+    await shot(page, 'sky-node-order.png');
+    await page.reload({ waitUntil: 'networkidle' });
+    await open();
+    assert.equal(await mark.getAttribute('aria-valuetext'), '21:15');
+    await page.getByRole('button', { name: 'Add node', exact: true }).click();
+    assert.equal((await times())[2], '12:00');
+    await page.getByRole('button', { name: 'Reset sky', exact: true }).click();
+    assert.deepEqual(await times(), ['02:30', '04:00', '06:00', '18:00', '20:00', '22:00']);
     await ctx.close();
 }
 
@@ -3082,15 +3162,15 @@ const rowOf = (label) => `.garden-context-menu .garden-menu-item:has(.garden-men
 /** A garden row's ⋯ in the pill's menu. */
 const moreFor = (name) => `.garden-context-menu .garden-menu-more[aria-label="More for ${name}"]`;
 /** An action in the garden actions open under a ⋯, never the same action of another garden's closed ones. */
-const actionOf = (label) => `.garden-context-menu .garden-menu-panel.is-open .garden-menu-item:has(.garden-menu-label:text-is("${label}"))`;
+const actionOf = (label) => `.garden-context-menu .garden-menu-actions.is-open > .garden-menu-item:has(.garden-menu-label:text-is("${label}"))`;
 
 /**
  * The pill's menu as it reads from the top, a line for each row: a heading as
  * "# Gardens", with its button as "# Gardens [New garden space]"; a row with
  * actions behind a ⋯ as "My garden ⋯"; any other row by its label.
  */
-function pillMenu(page) {
-    return page.$$eval('.garden-context-menu > :not(.garden-menu-panel)', (els) => els.map((el) => {
+function pillMenu(page, root = '.garden-context-menu') {
+    return page.$$eval(root + ' > :not(.garden-menu-panel)', (els) => els.map((el) => {
         if (el.classList.contains('garden-menu-heading')) {
             const button = el.querySelector('.garden-menu-heading-button');
             const text = el.querySelector('.garden-menu-heading-text')?.textContent ?? el.textContent;
@@ -3108,7 +3188,7 @@ function actionsOf(page, name) {
         return {
             expanded: more.getAttribute('aria-expanded'),
             open: panel.classList.contains('is-open'),
-            openPanels: document.querySelectorAll('.garden-context-menu .garden-menu-panel.is-open').length,
+            openPanels: document.querySelectorAll('.garden-context-menu .garden-menu-actions.is-open').length,
             // The ⋯ is a button beside the row's button, never inside it, and its actions follow the row.
             beside: more.parentElement.classList.contains('garden-menu-split') && !more.closest('.garden-menu-item')
                 && more.previousElementSibling?.classList.contains('garden-menu-item'),
@@ -3128,6 +3208,7 @@ async function accountRouteScenario(browser, errors) {
     await page.getByText('Shared bed', { exact: true }).last().waitFor();
     assert.equal(new URL(page.url()).pathname, `/garden/${SHARED_GARDEN}`);
     await page.locator('.auth-pill').click();
+    await page.click(rowOf('Gardens'));
     await page.getByRole('button', { name: 'My garden', exact: true }).click();
     await page.waitForURL(`**/garden/${OWN_GARDEN}`);
     await page.getByText('Tomatoes', { exact: true }).waitFor();
@@ -3189,6 +3270,7 @@ async function accountRouteScenario(browser, errors) {
     // A garden someone shared has one action behind its ⋯: leaving it. Left
     // while it is on screen, your own garden takes its place.
     await page.locator('.auth-pill').click();
+    await page.click(rowOf('Gardens'));
     await page.click(moreFor('Shared bed'));
     assert.deepEqual(await actionsOf(page, 'Shared bed'), {
         expanded: 'true', open: true, openPanels: 1, beside: true, underRow: true, actions: ['Leave garden (danger)'],
@@ -3202,8 +3284,9 @@ async function accountRouteScenario(browser, errors) {
     await page.getByText('Tomatoes', { exact: true }).waitFor();
     assert.deepEqual(state.left, [SHARED_GARDEN], 'leaving takes the user out of that garden');
     await page.locator('.auth-pill').click();
+    await page.click(rowOf('Gardens'));
     await page.waitForSelector(moreFor('My garden'));
-    const afterLeaving = await pillMenu(page);
+    const afterLeaving = await pillMenu(page, '.garden-context-menu > .garden-menu-panel.is-open');
     assert(afterLeaving.includes('My garden ⋯') && !afterLeaving.includes('Shared bed ⋯'), `a garden left is gone from the menu: ${JSON.stringify(afterLeaving)}`);
     await page.keyboard.press('Escape');
     assert.deepEqual(state.unknown, []);
@@ -3436,25 +3519,27 @@ async function accountScenario(browser, errors) {
     assert.equal(await page.evaluate(() => window.__pushTest.removed), 1, 'turning off revokes the browser subscription');
     await page.keyboard.press('Escape');
 
-    // The pill's menu, signed in: the gardens first, each with its own
-    // actions behind a ⋯ and a + to make another, then the rest. No tutorial
-    // rows, no New garden space row, no actions of their own.
+    // The compact menu keeps gardens and profile actions closed until needed.
     await page.click('.auth-pill');
-    await page.waitForSelector(moreFor('My garden'));
-    const signedIn = await pillMenu(page);
-    assert.deepEqual(signedIn, [
-        '# Gardens [New garden space]', 'My garden ⋯', 'Friends',
-        'My profile', 'Appearance', 'Settings', 'Export or import', 'Help', 'Sign out',
-    ], `the signed-in pill menu: ${JSON.stringify(signedIn)}`);
-    assert.equal(await page.textContent(`${rowOf('Sign out')} .garden-menu-sub`), 'iver@example.com', 'the account beside Sign out');
-    assert(!signedIn.some((row) => ['Tutorial garden', 'Add tutorial plant', 'New garden space'].includes(row)), 'no tutorial or New garden space rows when signed in');
+    await page.waitForSelector(rowOf('Gardens'));
+    const topRows = ['Gardens', 'Profile', 'Settings', 'Help', 'Sign out'];
+    assert.deepEqual(await pillMenu(page), topRows);
+    assert.equal(await page.textContent(`${rowOf('Sign out')} .garden-menu-sub`), 'iver@example.com');
+    assert.equal(await page.isVisible(moreFor('My garden')), false);
     await shot(page, '21-pill-menu-desktop.png');
-    // Keys walk through the + and the ⋯ like any row: up from My garden is the
-    // +, down is its ⋯, and Enter on the ⋯ opens the actions with the focus on the first.
-    const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent);
+    const expanded = '.garden-context-menu > .garden-menu-panel.is-open';
+    await page.click(rowOf('Profile'));
+    assert.deepEqual(await pillMenu(page, expanded), ['My profile', 'Export or import', 'Friends']);
+    await page.click(rowOf('Gardens'));
+    assert.equal(await page.getAttribute(rowOf('Profile'), 'aria-expanded'), 'false');
+    assert.deepEqual(await pillMenu(page, expanded), ['My garden ⋯', 'New garden space']);
+    await page.click(rowOf('Gardens'));
+    assert.equal(await page.isVisible(moreFor('My garden')), false, 'Gardens folds away again');
+    await page.click(rowOf('Gardens'));
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.querySelector('.garden-menu-label')?.textContent);
     await page.focus(rowOf('My garden'));
     await page.keyboard.press('ArrowUp');
-    assert.equal(await focused(), 'New garden space');
+    assert.equal(await focused(), 'Gardens');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     assert.equal(await focused(), 'More for My garden');
@@ -3477,8 +3562,9 @@ async function accountScenario(browser, errors) {
 
     assert.equal(await page.locator('.garden-pet, .garden-pets-layer').count(), 0);
 
-    // The + after Gardens makes a garden space and opens it.
+    // New garden space stays in the Gardens group.
     await page.click('.auth-pill');
+    await page.click(rowOf('Gardens'));
     await page.getByRole('button', { name: 'New garden space', exact: true }).click();
     await page.getByRole('heading', { name: 'New garden space', exact: true }).waitFor();
     await page.locator('.modal input').fill('Herb spiral');
@@ -3486,14 +3572,13 @@ async function accountScenario(browser, errors) {
     await page.waitForURL(`**/garden/${SPACE}`);
     await page.waitForFunction(() => document.querySelector('.auth-pill')?.textContent.includes('Herb spiral'));
     await page.getByText('Tutorial plant', { exact: true }).first().waitFor();
-    assert.deepEqual(state.spaces.map((s) => s.name), ['Herb spiral'], 'the + makes one space');
+    assert.deepEqual(state.spaces.map((s) => s.name), ['Herb spiral'], 'the action makes one space');
     // Its ⋯ renames, shares or deletes it; renamed while on screen, the pill follows.
     await page.click('.auth-pill');
+    await page.click(rowOf('Gardens'));
     await page.waitForSelector(moreFor('Herb spiral'));
-    assert.deepEqual(await pillMenu(page), [
-        '# Gardens [New garden space]', 'My garden ⋯', 'Herb spiral ⋯', 'Friends',
-        'My profile', 'Appearance', 'Settings', 'Export or import', 'Help', 'Sign out',
-    ]);
+    assert.deepEqual(await pillMenu(page), topRows);
+    assert.deepEqual(await pillMenu(page, expanded), ['My garden ⋯', 'Herb spiral ⋯', 'New garden space']);
     await page.click(moreFor('Herb spiral'));
     assert.deepEqual(await actionsOf(page, 'Herb spiral'), {
         expanded: 'true', open: true, openPanels: 1, beside: true, underRow: true,
@@ -3514,6 +3599,7 @@ async function accountScenario(browser, errors) {
     // A garden's ⋯ acts on that garden, not on the one on screen: My garden's
     // Share garden, from inside the space, shares My garden and its people.
     await page.click('.auth-pill');
+    await page.click(rowOf('Gardens'));
     await page.click(moreFor('My garden'));
     await page.click(actionOf('Share garden'));
     await page.getByRole('heading', { name: 'Share garden', exact: true }).waitFor();
@@ -3522,6 +3608,7 @@ async function accountScenario(browser, errors) {
     await page.keyboard.press('Escape');
     // Deleting the space on screen leaves it for your own garden first.
     await page.click('.auth-pill');
+    await page.click(rowOf('Gardens'));
     await page.click(moreFor('Herb bed'));
     await page.click(actionOf('Delete garden space'));
     await page.getByRole('heading', { name: 'Delete Herb bed?', exact: true }).waitFor();
@@ -3550,6 +3637,7 @@ async function accountScenario(browser, errors) {
     const sourcePlant = 'notion_' + snapshot.source.id;
     const importTasks = async (preview, result) => {
         await page.click('.auth-pill');
+        await page.click(rowOf('Profile'));
         await page.click(rowOf('Export or import'));
         const modal = page.locator('.garden-files-modal');
         await modal.locator('input[type="file"][multiple]').setInputFiles({
@@ -3666,22 +3754,23 @@ async function accountScenario(browser, errors) {
     await phone.tap('.garden-bell-toggle');
     await inbox.waitFor({ state: 'detached' });
 
-    // A finger: the + and the ⋯ are 44px each, and a tap on a ⋯ opens its
+    // Both actions have 44px touch targets. A tap on a ⋯ opens its
     // garden's actions without moving the focus into them, and without
     // moving the row it belongs to.
     await phone.click('.auth-pill');
+    await phone.tap(rowOf('Gardens'));
     await phone.waitForSelector(moreFor('My garden'));
-    const fingerTargets = await phone.$$eval('.garden-context-menu .garden-menu-more, .garden-context-menu .garden-menu-heading-button', (els) => els.map((e) => {
+    const fingerTargets = await phone.$$eval('.garden-context-menu .garden-menu-more, .garden-context-menu > .garden-menu-panel.is-open > .garden-menu-item', (els) => els.map((e) => {
         const r = e.getBoundingClientRect();
         return { name: e.getAttribute('aria-label'), width: Math.round(r.width), height: Math.round(r.height) };
     }));
-    assert(fingerTargets.length === 2 && fingerTargets.every((t) => t.width >= 44 && t.height >= 44), `the + and the ⋯ need 44px for a finger: ${JSON.stringify(fingerTargets)}`);
+    assert(fingerTargets.length === 2 && fingerTargets.every((t) => t.width >= 44 && t.height >= 44), `the new garden action and the ⋯ need 44px for a finger: ${JSON.stringify(fingerTargets)}`);
     const rowBox = () => phone.$eval(rowOf('My garden'), (el) => { const r = el.getBoundingClientRect(); return { left: r.left, width: r.width }; });
     const rowBefore = await rowBox();
     await phone.tap(moreFor('My garden'));
     const fingerActions = await actionsOf(phone, 'My garden');
     assert(fingerActions.open && fingerActions.expanded === 'true' && fingerActions.actions.join() === 'Rename garden,Share garden', `a tap on the ⋯ opens the actions: ${JSON.stringify(fingerActions)}`);
-    assert.equal(await phone.evaluate(() => !!document.activeElement?.closest('.garden-menu-panel')), false, 'a tap leaves the focus out of the actions');
+    assert.equal(await phone.evaluate(() => !!document.activeElement?.closest('.garden-menu-actions')), false, 'a tap leaves the focus out of the actions');
     assert.deepEqual(await rowBox(), rowBefore, 'the row stays put as its actions open');
     await shot(phone, '23-pill-menu-iphone.png');
     await phone.keyboard.press('Escape');
@@ -3727,6 +3816,7 @@ try {
     await legacyTutorialScenario(browser, errors);
     await plantTypeScenario(browser, errors);
     await boldScenario(browser, errors);
+    await skyScenario(browser, errors);
     await smallBoardScenario(browser, errors);
     await routeScenario(browser, errors);
     await scenario(browser, errors);
@@ -3734,6 +3824,7 @@ try {
     const pinPage = await pins.newPage();
     watchErrors(pinPage, 'pinned tabs', errors);
     await pinPage.goto(BASE, { waitUntil: 'networkidle' });
+    await checkPinTitles(pinPage, shot);
     await checkPinStacks(pinPage, shot);
     await pins.close();
     const appearance = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

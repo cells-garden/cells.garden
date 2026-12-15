@@ -107,30 +107,54 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 :root[data-drawing] .garden-pins { display: none; }
 
-.garden-pins > * { transform-origin: 0 0; }
+.garden-pins > * {
+    transform-origin: 0 0;
+    filter: drop-shadow(0 6px 10px rgb(0 0 0 / 28%));
+}
 
 /* Board pins without a preview share a scrollable column. */
 .garden-pin-stack {
     position: absolute;
     top: calc(44px + env(safe-area-inset-top, 0px));
     left: max(clamp(12px, 7%, 32px), env(safe-area-inset-left, 0px));
-    width: min(206px, 57%);
+    width: min(240px, calc(100% - 44px));
     max-height: calc(100% - 56px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
+    scrollbar-width: none;
     pointer-events: auto;
 }
 
+/* The four pinned note variants share their native artwork. The floating
+   preview keeps its measured frame, including when it opens above the tab. */
+@font-face {
+    font-family: 'Pixelgarden Proportional';
+    src: url('../fonts/PixelgardenProportional-Regular.ttf?inline') format('truetype');
+    font-display: swap;
+}
+
 .garden-pin {
-    --pin-edge: #101f1c;
-    --pin-highlight: #799f93;
-    --pin-tab: #395f59;
-    --pin-paper: #5a8178;
-    --pin-ink: #081412;
+    --pin-height: 34px;
+    --pin-ink: #22302e;
+    --pin-label: #88c6bb;
+    --paper-inset: 3px;
+    --paper-height: 119px;
+    --paper-rim: url('../assets/pins/rim.svg');
+    --paper-mark: right 8px bottom 6px;
+    --pin-lines: 1;
+    isolation: isolate;
+    position: relative;
     box-sizing: border-box;
     pointer-events: auto;
+    font: 400 11px/20px 'Pixelgarden Proportional', 'Pixelify Sans Variable', var(--font-ui, system-ui);
     color: var(--pin-ink);
+}
+
+.garden-pin.is-checklist {
+    --paper-inset: 0px;
+    --paper-height: 122px;
+    --paper-rim: url('../assets/pins/checklist-rim.svg');
+    --paper-mark: right 6px bottom 6px;
 }
 
 .garden-pin-stack .garden-pin + .garden-pin { margin-top: var(--pin-gap); }
@@ -145,7 +169,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     z-index: 2;
 }
 
-/* The title occupies exactly the old preview. Expand independently of it. */
 .garden-pins > .garden-pin {
     position: absolute;
     top: 0;
@@ -163,40 +186,53 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     right: 0;
 }
 
-.garden-pin.has-frame .garden-pin-body { max-height: min(42vh, 316px); }
-
 .garden-pins > .garden-pin.opens-above > .garden-pin-body {
     top: auto;
     bottom: 100%;
 }
 
-.garden-pin.opens-above .garden-pin-head:has([aria-expanded=true]) { border-radius: 0 0 14px 22px; }
-
-.garden-pin-head, .garden-pin .garden-pin-title, .garden-pin-body label {
+.garden-pin-head, .garden-pin .garden-pin-title, .garden-pin-paper label {
     display: flex;
     align-items: center;
 }
 
 .garden-pin-head {
+    position: relative;
     box-sizing: border-box;
-    overflow: hidden;
-    border: 2px solid var(--pin-edge);
-    border-radius: 22px 14px 0 0;
-    box-shadow: inset 2px 2px var(--pin-highlight), inset 0 -2px #284b44;
-    color: #b6ded3;
-    background: var(--pin-tab);
-    font-weight: 700;
-    line-height: 20px;
-}
-
-.garden-pin-head:has([aria-expanded=false]) {
-    background: var(--pin-paper);
-    color: var(--pin-ink);
-}
-
-.garden-pin.has-frame .garden-pin-head {
     height: var(--pin-height);
-    line-height: 18px;
+    /* A fixed header keeps the grip, title and pin anchored when the note
+       folds or a plain note becomes a checklist. */
+    padding: 0 0 0 9px;
+    color: var(--pin-label);
+    font-size: 14px;
+    line-height: 24px;
+}
+
+/* Place the backing sheet behind both the tab and the paper. Keep its extra
+   length inside the note bounds so the next note snaps to the visible edge. */
+.garden-pin-body::before, .garden-pin.is-folded .garden-pin-head::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    inset: calc(-1 * var(--pin-height)) 11px 0 2.5px;
+    background: url('../assets/pins/paper.svg') center / 100% 100% no-repeat;
+}
+.garden-pin.is-folded .garden-pin-head::before {
+    top: 0;
+    background-image: url('../assets/pins/tab.svg');
+}
+.garden-pin.opens-above .garden-pin-body::before {
+    top: 0;
+    bottom: calc(-1 * var(--pin-height));
+}
+.garden-pin-head::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    inset: 0 0 3px 49.5px;
+    background: url('../assets/pins/title.svg') center / 100% 100% no-repeat;
 }
 
 .garden-pin button, .garden-peek-chip .garden-peek-pin {
@@ -217,98 +253,160 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 .garden-pin .garden-pin-title {
     flex: 1;
+    height: 100%;
+    min-width: 0;
     justify-content: flex-start;
-    gap: 5px;
+    gap: 10px;
     text-align: left;
     white-space: normal;
-    padding: 4px 0;
+    padding: 0 0 2px 2px;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 .garden-pin-title span {
     min-width: 0;
-    padding-left: 5px;
-    border-left: 2px solid #26473f;
-    box-shadow: inset 1px 0 var(--pin-highlight);
+    padding-top: 3px;
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: var(--pin-lines, 3);
+    -webkit-line-clamp: var(--pin-lines);
     overflow: hidden;
 }
 
-.garden-pin-title::before { content: '▸'; font: 13px/1 system-ui; }
-.garden-pin-title[aria-expanded=true]::before { content: '▾'; }
-.garden-pin .garden-pin-remove {
+.garden-pin-title.is-editing span {
+    display: block;
+    flex: 1;
+    white-space: pre;
+    overflow: auto hidden;
+    scrollbar-width: none;
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+    outline: 1px solid currentColor;
+    cursor: text;
+}
+
+.garden-pin-title::before, .garden-pin-remove::before, .garden-pin-jump::before, .garden-peek-pin::before {
+    content: '';
+    flex: none;
+    background: center / contain no-repeat;
+    image-rendering: pixelated;
+}
+.garden-pin-title::before {
+    width: 7px;
+    height: 6px;
+    background-image: url('../assets/pins/open.png');
+}
+.garden-pin-title[aria-expanded=false]::before {
+    height: 10px;
+    background-size: 5px 10px;
+    background-image: url('../assets/pins/folded.png');
+}
+.garden-pin .garden-pin-remove, .garden-pin .garden-pin-jump {
     align-self: stretch;
+    flex: 0 0 29px;
+    padding-bottom: 2px;
+}
+.garden-pin .garden-pin-remove {
     cursor: grab;
     touch-action: none;
     user-select: none;
     -webkit-touch-callout: none;
 }
 .garden-pin .garden-pin-remove:active { cursor: grabbing; }
-.garden-pin-remove svg { display: none; width: 16px; height: 16px; }
-.garden-pin-remove:is(:hover, :focus-visible) .zone-icon { display: none; }
-.garden-pin-remove:is(:hover, :focus-visible) svg { display: block; }
-
-.garden-pin-jump::before, .garden-peek-pin::before {
-    content: '◉';
-    font: 700 16px/1 system-ui;
-    color: #b3d188;
-    text-shadow: 1px 2px #14271a;
+.garden-pin-remove::before {
+    width: 13px;
+    height: 13px;
+    background-image: url('../assets/pins/grip.png');
 }
-
-.garden-pin button:hover, .garden-peek-chip .garden-peek-pin:hover { background: var(--background-modifier-hover); }
-.garden-pin button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.garden-pin-jump::before, .garden-peek-pin::before {
+    width: 13.8px;
+    height: 14.95px;
+    background-image: url('../assets/pins/pin.png');
+}
+.garden-pin button:hover, .garden-peek-chip .garden-peek-pin:hover { background-color: var(--background-modifier-hover); }
+.garden-pin button:focus-visible, .garden-pin-paper input:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
 
 .garden-pin-body {
+    position: relative;
     box-sizing: border-box;
-    max-height: min(46vh, 316px);
+    padding: 0 var(--paper-inset) 0 6px;
+    min-height: min(calc(204px - var(--pin-height)), 42vh);
+}
+.garden-pin-paper {
+    box-sizing: border-box;
+    min-height: min(var(--paper-height), 37vh);
+    max-height: min(37vh, 260px);
     overflow-y: auto;
+    overflow-x: hidden;
     scrollbar-width: thin;
-    margin-left: 6px;
-    padding: 6px 8px 4px;
+    padding: 7.5px 9.5px 5.5px;
     white-space: pre-wrap;
-    border: 2px solid var(--pin-edge);
-    box-shadow: inset 2px 2px var(--pin-highlight), inset -2px -2px #31554e;
-    background: var(--pin-paper);
+    box-shadow: inset 0 -3px #363636, inset 3px 0 #2d5f56, inset 0 3px #82aaa1, inset -1.5px 0 #2d5f56;
+    background: var(--paper-rim) top left / 100% 1.5px no-repeat,
+        url('../assets/pins/watermark.png') var(--paper-mark) / 57.227px 64.96px no-repeat,
+        #4d7f76c4;
+    image-rendering: pixelated;
     color: var(--pin-ink);
 }
-
-.garden-pin-body label { align-items: baseline; gap: 4px; cursor: pointer; }
-.garden-pin-body input { margin: 0; flex: none; accent-color: var(--pin-edge); }
-.garden-pin-body input:checked + span { opacity: 0.8; }
+.garden-pin-paper label { min-height: 24px; gap: 8px; cursor: pointer; color: inherit; font: inherit; }
+.garden-pin-paper label + label { margin-top: 4px; }
+.garden-pin-paper label span { min-width: 0; }
+.garden-pin-paper input[type=checkbox] {
+    appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    cursor: pointer;
+    background: url('../assets/pins/empty.png') center / contain no-repeat;
+    image-rendering: pixelated;
+}
+.garden-pin-paper input[type=checkbox]:checked { background-image: url('../assets/pins/checked.png'); }
+.garden-pin-paper input[type=checkbox]::after { display: none; }
 .garden-pin-body .garden-pin-edit {
+    float: right;
+    min-height: 36px;
+    margin-right: 12px;
+    padding: 0 8px;
     text-decoration: underline;
     text-underline-offset: 3px;
-    font-size: 15px;
-    padding: 0 4px;
+    color: var(--pin-label);
 }
-/* Use the end of the last line for the edit action, even with a long checklist. */
-.garden-pin-body:not([hidden]):has(> .garden-pin-edit:last-child:not(:only-child)) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
+.garden-pin-body::after { content: ''; display: block; clear: both; }
+@media (hover: hover) {
+    .garden-pin:not(:hover, :focus-within) .garden-pin-edit.has-note { opacity: 0; }
 }
-.garden-pin-body > :nth-last-child(n + 3) { grid-column: 1 / -1; }
-.garden-pin-body > .garden-pin-edit:not(:only-child) { align-self: end; margin-left: auto; }
-.garden-pin-body textarea {
+.garden-pin-paper textarea {
     display: block;
     box-sizing: border-box;
     width: 100%;
-    height: 7em;
+    height: 100px;
     resize: vertical;
-    margin-bottom: 4px;
     font: inherit;
     color: inherit;
     background: #bad1c5;
-    border: 1px solid var(--pin-edge);
+    border: 1px solid var(--pin-ink);
     border-radius: 0;
     padding: 6px;
 }
-
-.garden-pin-body small { display: block; font: 12px/1.35 var(--font-ui, system-ui); }
+.garden-pin-body small {
+    display: block;
+    padding: 4px 8px;
+    color: var(--pin-label);
+    font: 12px/1.35 var(--font-ui, system-ui);
+}
 
 /* Leave room for the title and both controls when a short task is pinned. */
-.garden-peek-chip.is-selected:has(.garden-peek-pin) { min-width: min(206px, calc(100% - 16px)); }
+.garden-peek-chip.is-selected.can-pin { min-width: min(240px, calc(100% - 16px)); }
 .garden-peek-chip .garden-peek-pin {
     flex: none;
     align-self: center;
@@ -320,6 +418,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .garden-peek-chip.is-editing .garden-peek-pin { display: none; }
 
 @media (pointer: coarse) {
-    .garden-pin button, .garden-peek-chip .garden-peek-pin { min-height: 40px; min-width: 32px; }
-    .garden-pin-body .garden-pin-edit { min-height: 32px; }
+    .garden-peek-chip .garden-peek-pin { min-height: 40px; min-width: 32px; }
+    .garden-pin-paper textarea, .garden-pin-title.is-editing span { font: 16px/1.3 var(--font-ui, system-ui); }
 }

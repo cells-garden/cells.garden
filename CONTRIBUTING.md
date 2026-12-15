@@ -16,7 +16,7 @@ Run these before opening a pull request:
 
 ```sh
 npm run typecheck    # also typecheck:ext, typecheck:obsidian, typecheck:test
-npm run lint         # the rules Obsidian's plugin review applies
+npm run lint         # Obsidian review rules, including the Notion sources
 npm run test:unit
 npm run build        # web (dist/), extension (dist-ext/) and Obsidian plugin (obsidian-plugin/)
 npm run test:web     # uses port 4173
@@ -55,3 +55,9 @@ remain blocked; nothing is merged or deployed automatically.
 - The garden view follows Max's original plugin (the `original` branch); keep its graphics, animation and layout as they are.
 - No tool or assistant trailers in commit messages.
 - Branch names are short and descriptive, e.g. `feat/extension`.
+
+## Plugin review and release files
+
+Run `npm run test:review` after building. The clean root install includes the Notion SDK types used by the repository-wide review. Keep those versions aligned with `notion/block/package.json`.
+
+An Obsidian release uses the exact manifest version as its tag. Attach only `main.js`, `manifest.json` and `styles.css`. The desktop and Chrome archives use a separate `apps-<version>` release. The desktop page keeps the existing 0.3.1 download working until the next release. Publishing is limited to the main branch.

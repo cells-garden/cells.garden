@@ -14,6 +14,7 @@ on:
       - 'obsidian-plugin/**'
       - 'scripts/test-security.mjs'
       - 'scripts/test-obsidian.mjs'
+      - 'scripts/test-review.mjs'
       - 'package.json'
       - 'package-lock.json'
       - 'vite.config.ts'
@@ -23,6 +24,7 @@ on:
       - 'versions.json'
       - 'config/public-supabase.json'
       - 'scripts/public-config.mjs'
+      - 'scripts/app-releases.mjs'
       - '.github/workflows/obsidian-plugin.yml'
 
 concurrency:
@@ -59,6 +61,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - run: npm run build:obsidian
+      - name: Check the release package
+        run: npm run test:review
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Verify the packaged Chrome extension
@@ -129,44 +133,62 @@ jobs:
             obsidian-plugin/main.js
             obsidian-plugin/styles.css
             obsidian-plugin/manifest.json
-      - name: Publish the release for a new version
+      - name: Publish desktop and Chrome downloads separately from the plugin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          apps=$(node --input-type=module -e "import {appTag} from './scripts/app-releases.mjs'; console.log(appTag(process.argv[1]))" "$version")
+          echo "APP_TAG=$apps" >> "$GITHUB_ENV"
+          if gh release view "$apps" >/dev/null 2>&1; then
+            # A platform may finish on a later run after a runner-only fix.
+            # Only add missing archives built from the same application sources.
+            git fetch --depth=1 origin "refs/tags/$apps:refs/tags/$apps"
+            if [ "$apps" != "$version" ] && git diff --quiet "$apps" HEAD -- src ext desktop config scripts/public-config.mjs public/icon-512.png package.json package-lock.json vite.config.ts vite.ext.config.ts LICENSE; then
+              for file in packages/cells.garden-*; do
+                if ! gh release view "$apps" --json assets --jq '.assets[].name' | grep -Fxq "$(basename "$file")"; then
+                  gh release upload "$apps" "$file"
+                fi
+              done
+            fi
+          else
+            test "$apps" != "$version"
+            (cd dist-ext && zip -qr ../cells.garden-chrome.zip .)
+            gh release create "$apps" cells.garden-chrome.zip packages/cells.garden-* \
+              --target "$(git rev-parse HEAD)" --latest=false --title "Desktop and Chrome $version" --notes "Download the desktop app for your platform or the Chrome extension archive. See https://cells.garden/desktop/ for setup."
+          fi
+      - name: Publish the three Obsidian plugin files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./manifest.json').version")
           if gh release view "$version" >/dev/null 2>&1; then
-            # A platform may finish on a later run after a runner-only fix.
-            # Only add missing archives built from the same application sources.
-            git fetch --depth=1 origin "refs/tags/$version:refs/tags/$version"
-            if git diff --quiet "$version" HEAD -- src ext desktop config/public-supabase.json public/icon-512.png package.json package-lock.json vite.config.ts vite.ext.config.ts LICENSE; then
-              for file in packages/cells.garden-*; do
-                if ! gh release view "$version" --json assets --jq '.assets[].name' | grep -Fxq "$(basename "$file")"; then
-                  gh release upload "$version" "$file"
-                fi
-              done
-            fi
             echo "Release $version exists."
             exit 0
           fi
-          (cd dist-ext && zip -qr ../cells.garden-chrome.zip .)
-          gh release create "$version" obsidian-plugin/main.js obsidian-plugin/manifest.json obsidian-plugin/styles.css cells.garden-chrome.zip packages/cells.garden-* \
-            --target "$(git rev-parse HEAD)" --title "$version" --notes "Download the desktop app or Chrome extension archive for your platform. For Obsidian, use main.js, manifest.json and styles.css together. See https://cells.garden/guide/ for setup."
+          gh release create "$version" obsidian-plugin/main.js obsidian-plugin/manifest.json obsidian-plugin/styles.css \
+            --target "$(git rev-parse HEAD)" --latest --title "$version" --notes "Install cells.garden from Community plugins, or use these three files together. Desktop and Chrome downloads are at https://github.com/$GITHUB_REPOSITORY/releases/tag/$APP_TAG."
+          echo 'NEW_PLUGIN_RELEASE=true' >> "$GITHUB_ENV"
       # Authenticated release lookups also find drafts. Check the same public
       # URLs the installer uses, including on runs that skipped publication.
       - name: Verify public downloads
         run: |
           version=$(node -p "require('./manifest.json').version")
           for file in main.js manifest.json styles.css cells.garden-chrome.zip cells.garden-win32-x64.zip; do
+            case "$file" in
+              *.zip) tag="$APP_TAG" ;;
+              *) tag="$version" ;;
+            esac
             curl --fail --location --silent --show-error --retry 4 --retry-all-errors \
-              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$version/$file" \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$file" \
               --output "$RUNNER_TEMP/$file"
             test -s "$RUNNER_TEMP/$file"
-            if [ -f cells.garden-chrome.zip ]; then
-              case "$file" in
-                cells.garden-chrome.zip) source="$file" ;;
-                *.zip) source="packages/$file" ;;
-                *) source="obsidian-plugin/$file" ;;
-              esac
+            case "$file" in
+              cells.garden-chrome.zip) source="$file" ;;
+              *.zip) source="packages/$file" ;;
+              *) source="obsidian-plugin/$file" ;;
+            esac
+            if [[ "$file" == *.zip && -f cells.garden-chrome.zip ]] || [[ "$file" != *.zip && "$NEW_PLUGIN_RELEASE" == true ]]; then
               cmp "$source" "$RUNNER_TEMP/$file"
             fi
           done

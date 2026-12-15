@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { rename as renameFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve, sep } from 'node:path';
@@ -45,6 +45,17 @@ test('direct export sync preserves native bytes, updates only its index entry an
     await assert.rejects(syncDesignExport(exported, { root, asset: 'roots-icon' }), /outside the mapped export/);
     assert.deepEqual(readFileSync(target), baseline);
     assert.deepEqual(readFileSync(indexPath), savedIndex);
+});
+
+test('a first export can create a missing sprite only at its indexed digest', async t => {
+    const { root, asset, target, baseline, indexPath, exported } = fixture(t);
+    const index = readFileSync(indexPath);
+    unlinkSync(target);
+    await assert.rejects(syncDesignExport(exported, { root, asset: 'roots-icon' }), /does not match the index/);
+    writeFileSync(exported, baseline);
+    assert.deepEqual(await syncDesignExport(exported, { root, asset: 'roots-icon' }), [asset.path]);
+    assert.deepEqual(readFileSync(target), baseline);
+    assert.deepEqual(readFileSync(indexPath), index);
 });
 
 test('publication captures each successful import before another import changes its bytes', async t => {

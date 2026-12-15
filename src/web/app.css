@@ -106,7 +106,9 @@ body {
    continues below the roots without adding another layer or scaling it. */
 .garden-world.garden-fill-soil {
     overflow: visible;
-    clip-path: inset(0 0 calc(-1 * var(--soil-extension)) 0);
+    /* The world is absolutely positioned. Its clipping rectangle can extend
+       below its measured height without changing pinch or drawing coordinates. */
+    clip: rect(0, auto, calc(var(--sky) + var(--ground) + var(--soil-extension)), 0);
 }
 .garden-world.garden-fill-soil .garden-ground-layer {
     top: var(--sky);

@@ -16,4 +16,8 @@ export default defineConfig([
         },
     },
     { files: ['ext/**'], languageOptions: { globals: { chrome: 'readonly' } } },
+    {
+        files: ['notion/block/**/*.ts'],
+        languageOptions: { parserOptions: { project: ['notion/block/tsconfig.json'] } },
+    },
 ]);

@@ -8,10 +8,11 @@ import type { GardenApp } from './app';
 import { accessibilitySettings } from './accessibility';
 import { avatarEl } from './avatar';
 import { AvatarEditorModal } from './avatar-editor';
-import { hourOf, skyAt, skyGradient, timeOf } from './garden-settings';
+import { skyAt } from './garden-settings';
+import { skyEditor } from './sky-editor';
 import { ICONS } from './icons';
 import { sameData } from './merge';
-import { DEFAULT_SETTINGS, type GardenSettings, type SkyNode } from './model';
+import { DEFAULT_SETTINGS, type GardenSettings } from './model';
 import { ShortcutsModal } from './modals';
 import { currentScene, currentWallpaper, setScene, setWallpaper, wallpapers, type Scene } from './scene';
 import { attempt } from './share-ui';
@@ -33,7 +34,11 @@ export interface SettingsAccount {
 const randomSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
 
 export class SettingsModal extends Modal {
-    constructor(private readonly account: SettingsAccount | null, private readonly app: GardenApp | null = null) {
+    constructor(
+        private readonly account: SettingsAccount | null,
+        private readonly app: GardenApp | null = null,
+        private readonly openAppearance?: () => void,
+    ) {
         super();
     }
 
@@ -48,6 +53,14 @@ export class SettingsModal extends Modal {
         contentEl.createEl('h2', { text: this.app ? 'Settings' : 'Profile' });
         const status = contentEl.createDiv({ cls: 'auth-status', attr: { role: 'status' } });
         const say = (text: string) => status.setText(text);
+
+        const openAppearance = this.openAppearance;
+        if (openAppearance) {
+            new Setting(contentEl).setName('Themes, colors and fonts').addButton(button => {
+                button.setButtonText('Appearance').onClick(openAppearance);
+                button.buttonEl.setAttribute('aria-haspopup', 'dialog');
+            });
+        }
 
         if (this.account) {
             const { client, userId, onAvatar } = this.account;
@@ -272,45 +285,7 @@ function drawGardenSettings(el: HTMLElement, app: GardenApp, heading: boolean, s
     });
     const preview = summary.createSpan('garden-sky-summary-preview');
 
-    const day = details.createDiv('garden-sky-day');
-    const bar = day.createDiv('garden-sky-bar');
-    const marks = day.createDiv('garden-sky-marks');
-    const drawBar = () => {
-        const gradient = skyGradient(app.settings);
-        bar.style.background = gradient;
-        preview.style.background = gradient;
-        marks.empty();
-        app.settings.skyNodes.forEach((node, i) => {
-            const mark = marks.createSpan({ cls: 'garden-sky-mark', text: String(i + 1) });
-            mark.style.left = `${(node.hour / 24) * 100}%`;
-            mark.toggleClass('is-dimmed', app.settings.skyMode === 'static' && i > 0);
-        });
-    };
-    drawBar();
-
-    const editNode = (i: number, patch: Partial<SkyNode>) => {
-        set({ skyNodes: app.settings.skyNodes.map((n, j) => (j === i ? { ...n, ...patch } : n)) });
-        drawBar();
-    };
-    s.skyNodes.forEach((node, i) => {
-        const row = new Setting(details).setName(`Node ${i + 1}`);
-        row.settingEl.addClass('garden-sky-node');
-        row.settingEl.toggleClass('is-dimmed', isStatic && i > 0);
-        row.addColorPicker((c) => c.setValue(node.color).onChange((color) => editNode(i, { color })));
-        row.addText((t) => {
-            t.inputEl.type = 'time';
-            t.setValue(timeOf(node.hour));
-            t.inputEl.addEventListener('change', () => {
-                const hour = hourOf(t.getValue());
-                if (hour === null) t.setValue(timeOf(app.settings.skyNodes[i]?.hour ?? node.hour));
-                else editNode(i, { hour });
-            });
-        });
-        if (i > 0) {
-            row.addExtraButton((b) => b.setIcon(ICONS.close).setTooltip('Delete node')
-                .onClick(() => set({ skyNodes: app.settings.skyNodes.filter((_, j) => j !== i) }, true)));
-        }
-    });
+    skyEditor(details, preview, s, (skyNodes, redraw) => set({ skyNodes }, redraw));
     new Setting(details)
         .addButton((b) => b.setButtonText('Add node').onClick(() => {
             // At noon, in the colour the sky already has then, so adding it changes nothing yet.

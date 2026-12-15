@@ -492,7 +492,7 @@ export class GardenApp {
 
     /** A reload or closing a tab can skip blur. The content follows the garden into pan view. */
     private finishNoteEdit() {
-        this.view?.contentEl.querySelector<HTMLTextAreaElement>('.garden-pins textarea')?.blur();
+        this.view?.contentEl.querySelector<HTMLElement>('.garden-pins :is(textarea, [contenteditable=true]):focus')?.blur();
     }
 
     private flush = () => {

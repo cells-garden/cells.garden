@@ -73,6 +73,16 @@ test('native PNG imports preserve bytes and require the selected native dimensio
     assert.throws(() => readDesignExport(path, 'missing-artwork'), /Unknown mapped/);
 });
 
+test('native component fills and vectors must match their indexed bytes', t => {
+    for (const name of ['src/assets/pins/pin.png', 'src/assets/pins/title.svg']) {
+        const bytes = readFileSync(resolve(ROOT, name));
+        const [asset] = readDesignExport(exported(t, zip([{ name, bytes }])));
+        assert.equal(asset.path, name);
+        assert.deepEqual(asset.bytes, bytes);
+        assert.throws(() => readDesignExport(exported(t, zip([{ name, bytes: tile }]))), /Unexpected native artwork/);
+    }
+});
+
 test('Figma ZIP names, stored/deflated bytes, directories and unmapped files are handled', t => {
     const archive = zip([
         { name: 'src/' },

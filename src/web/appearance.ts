@@ -165,7 +165,9 @@ class AppearanceModal extends Modal {
     }
 
     private choice(name: string, options: Record<string, string>, current: string, change: (value: string) => void) {
-        return new Setting(this.contentEl).setName(name).addDropdown(dropdown => {
+        const row = new Setting(this.contentEl).setName(name);
+        row.settingEl.addClass('appearance-choice');
+        return row.addDropdown(dropdown => {
             dropdown.selectEl.setAttribute('aria-label', name);
             for (const [value, label] of Object.entries(options)) dropdown.addOption(value, label);
             dropdown.setValue(current).onChange(value => {
@@ -267,7 +269,9 @@ class AppearanceModal extends Modal {
             }));
         }
         this.status = el.createDiv({ cls: 'appearance-status', attr: { role: 'status' } });
-        new Setting(el)
+        const actions = new Setting(el);
+        actions.nameEl.parentElement?.addClass('appearance-actions-info');
+        actions
             .addButton(btn => btn.setButtonText('Restore defaults').onClick(() => {
                 this.draft = { ...defaults(), themes: s.themes, snippets: s.snippets.map(t => ({ ...t, enabled: false })) };
                 this.refresh();

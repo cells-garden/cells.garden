@@ -22,6 +22,7 @@ on:
       - 'manifest.json'
       - 'versions.json'
       - 'config/public-supabase.json'
+      - 'scripts/public-config.mjs'
       - '.github/workflows/obsidian-plugin.yml'
 
 concurrency:

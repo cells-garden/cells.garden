@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { checkAndRecycleTutorial } from './test-tutorial.mjs';
 import { checkDisplaySettings } from './test-display.mjs';
-import { loadEnv } from 'vite';
+import { publicConfig } from './public-config.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist-ext');
@@ -59,7 +59,7 @@ function newestMtime(path) {
 function distIsFresh() {
     if (!existsSync(MANIFEST)) return false;
     const built = statSync(MANIFEST).mtimeMs;
-    const sources = ['ext', 'src', 'config/public-supabase.json', 'vite.config.ts', 'vite.ext.config.ts', 'package.json', 'package-lock.json'];
+    const sources = ['ext', 'src', 'config/public-supabase.json', 'scripts/public-config.mjs', 'vite.config.ts', 'vite.ext.config.ts', 'package.json', 'package-lock.json'];
     for (const entry of readdirSync(ROOT)) {
         if (entry.startsWith('.env')) sources.push(entry);
     }
@@ -105,8 +105,7 @@ for (const page of ['newtab.html', 'sidepanel.html', 'popup.html']) {
 }
 
 // Sign-in is only part of the UI when the build carries Supabase config.
-const env = loadEnv('production', ROOT, '');
-const supabaseUrl = (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim();
+const { url: supabaseUrl } = publicConfig('production', ROOT);
 const hasSupabase = supabaseUrl !== '';
 const extensionCsp = manifest.content_security_policy?.extension_pages ?? '';
 for (const directive of ["default-src 'self'", "script-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"]) {

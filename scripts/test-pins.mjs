@@ -28,7 +28,20 @@ export async function checkPinTitles(page, shot) {
     ]) {
         await pin.locator('.garden-pin-edit').click();
         await pin.locator('textarea').fill(body);
+        if (view === 'checklist') {
+            // Obsidian handles this shortcut at the window before it reaches
+            // the editor. Its keyup still goes to the focused textarea.
+            await page.evaluate(() => {
+                window.addEventListener('keydown', function handle(event) {
+                    if (event.key !== 'Enter' || !event.ctrlKey) return;
+                    window.removeEventListener('keydown', handle, true);
+                    event.preventDefault();
+                    event.stopPropagation();
+                }, true);
+            });
+        }
         await pin.locator('textarea').press('Control+Enter');
+        assert.equal(await pin.locator('textarea').count(), 0, 'the editing shortcut saves and closes the note');
         await page.mouse.move(350, 390);
         assert.deepEqual(await geometry(), original, view + ' keeps the header in place');
         await shot(page, 'note-' + view + '.png');

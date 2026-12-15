@@ -107,10 +107,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 .is-drawing-garden .garden-pins { display: none; }
 
-.garden-pins > * {
-    transform-origin: 0 0;
-    filter: drop-shadow(0 6px 10px rgb(0 0 0 / 28%));
-}
+/* The exported tab and paper already contain their pixel shadows. A second
+   filter on a moving stack can leave dark rectangles behind it on iPhone. */
+.garden-pins > * { transform-origin: 0 0; }
 
 /* Board pins without a preview share a scrollable column. */
 .garden-pin-stack {
@@ -325,7 +324,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     height: 14.95px;
     background-image: url('../assets/pins/pin.png');
 }
-.garden-pin button:hover, .garden-peek-chip .garden-peek-pin:hover { background-color: var(--background-modifier-hover); }
 .garden-pin button:focus-visible, .garden-pin-paper input:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: -2px;
@@ -383,6 +381,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 }
 .garden-pin-body::after { content: ''; display: block; clear: both; }
 @media (hover: hover) {
+    .garden-pin button:hover, .garden-peek-chip .garden-peek-pin:hover { background-color: var(--background-modifier-hover); }
     .garden-pin:not(:hover, :focus-within) .garden-pin-edit.has-note { opacity: 0; }
 }
 .garden-pin-paper textarea {

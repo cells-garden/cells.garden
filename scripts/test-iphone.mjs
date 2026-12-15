@@ -67,9 +67,52 @@ try {
         assert.equal(await board.getAttribute('aria-expanded'), expanded);
         assert.deepEqual(await scene.boundingBox(), launch);
     }
+    await checkMovingPin(page);
     assert.deepEqual(errors, []);
-    console.log('WebKit Home Screen passed. All 55 bottom rows contain artwork and board toggles keep the camera still.');
+    console.log('WebKit Home Screen passed. The bottom rows show soil, the camera stays still and pin drags leave no shadow trail.');
 } finally {
     await browser?.close();
     await server.close();
+}
+
+async function checkMovingPin(page) {
+    // Sample the soil beside the same tutorial note before and after each drag.
+    // The worm can wander through the sample while the note is moving.
+    const soil = clip => page.screenshot({ clip, style: '.garden-worm-layer { visibility: hidden }' });
+    const beside = { x: 65, y: 708, width: 25, height: 140 };
+    const under = { x: 90, y: 708, width: 240, height: 225 };
+    const plainEdge = await soil(beside);
+    const plainSoil = await soil(under);
+    const stem = await page.locator('.garden-stem-part[data-item-id$="_stem_2"]').boundingBox();
+    await page.touchscreen.tap(Math.floor(stem.x + stem.width / 2), Math.floor(stem.y + stem.height / 2));
+    await page.locator('.garden-peek-pin').tap();
+    const note = page.locator('.garden-pin');
+    const title = note.locator('button.garden-pin-title');
+    await title.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const drag = async (x, y) => {
+        const grip = await note.locator('.garden-pin-remove').boundingBox();
+        const origin = await note.boundingBox();
+        await page.mouse.move(grip.x + 12, grip.y + 13);
+        await page.mouse.down();
+        await page.mouse.move(grip.x + 12 + x - origin.x, grip.y + 13 + y - origin.y, { steps: 8 });
+        await page.mouse.up();
+        await page.mouse.move(450, 930);
+        assert.equal(await page.locator('.garden-pin').count(), 1);
+    };
+    await drag(90, 671);
+    assert(plainEdge.equals(await soil(beside)), 'the moving frame must not paint an extra shadow onto the soil');
+    const opened = await soil(under);
+    assert(!plainSoil.equals(opened));
+    if (shots) await page.screenshot({ path: join(shots, 'iphone-pinned-note.png') });
+    for (let turn = 0; turn < 3; turn++) {
+        await drag(25 + turn * 20, 282);
+        assert(plainSoil.equals(await soil(under)), 'a previous pin position must show only the original soil');
+        await drag(90, 671);
+        await title.tap();
+        assert.equal(await title.getAttribute('aria-expanded'), 'false');
+        await title.tap();
+        assert(opened.equals(await soil(under)), 'returning the note must not darken it');
+        assert(plainEdge.equals(await soil(beside)), 'the paper must not darken its surroundings');
+    }
 }

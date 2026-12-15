@@ -555,13 +555,19 @@ export class PinnedNotes {
                 field.value = note;
                 button(body, 'garden-pin-edit', 'Done', 'Done').onclick = () => field.blur();
                 body.createEl('small', { text: 'Visible to everyone who can see this cell.' });
-                field.onkeydown = event => {
-                    if (event.key === 'Escape') {
-                        event.stopPropagation();
-                        field.value = note;
-                        field.blur();
-                    } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) field.blur();
+                // Obsidian can consume Ctrl+Enter before it reaches the field.
+                // A handled keydown removes the editor, so only a missed one
+                // needs the corresponding keyup.
+                const finish = (event: KeyboardEvent) => {
+                    if (event.isComposing) return;
+                    if (event.key === 'Escape') field.value = note;
+                    else if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+                    event.stopPropagation();
+                    event.preventDefault();
+                    field.blur();
                 };
+                field.onkeydown = finish;
+                field.onkeyup = finish;
                 field.onblur = () => {
                     if (field.value !== note) {
                         note = field.value.trim();

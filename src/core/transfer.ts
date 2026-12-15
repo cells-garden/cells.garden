@@ -360,10 +360,12 @@ export class BoardToggleButton {
     el: HTMLElement;
     private static readonly KEY = 'cells.garden/board';
 
-    constructor(host: HTMLElement) {
+    constructor(host: HTMLElement, { startShown = false } = {}) {
         this.el = host.createEl('button', { cls: 'garden-board-toggle', attr: { type: 'button' } });
         setIcon(this.el, ICONS.board);
-        this.apply(local.get(BoardToggleButton.KEY) === 'hidden');
+        const saved = local.get(BoardToggleButton.KEY);
+        const ios = document.documentElement.dataset.lite === 'true';
+        this.apply(!startShown && (saved === 'hidden' || (ios && saved !== 'shown')));
         this.el.addEventListener('click', (e) => {
             e.stopPropagation();
             const next = document.documentElement.dataset.board !== 'hidden';
@@ -377,6 +379,7 @@ export class BoardToggleButton {
         const label = hidden ? 'Show the board' : 'Hide the board';
         this.el.title = label;
         this.el.setAttribute('aria-label', label);
+        this.el.setAttribute('aria-expanded', String(!hidden));
         this.el.toggleClass('is-active', !hidden);
     }
 }

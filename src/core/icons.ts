@@ -21,8 +21,6 @@ export const ICONS = {
     /** A pane split in two: show or hide the board. */
     board: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><line x1="2" y1="8" x2="14" y2="8" stroke="currentColor" stroke-width="1.3"/></svg>`,
     bell: `<svg ${stroke}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>`,
-    /** Four arrows out from the middle: pan view. */
-    pan: `<svg ${stroke}><path d="M12 2v20"></path><path d="M2 12h20"></path><path d="m9 5 3-3 3 3"></path><path d="m9 19 3 3 3-3"></path><path d="m5 9-3 3 3 3"></path><path d="m19 9 3 3-3 3"></path></svg>`,
 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

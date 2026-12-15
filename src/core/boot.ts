@@ -147,6 +147,8 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     const anonymous = new LocalStore(LOCAL_KEY, tutorialGarden);
     const app = new GardenApp(anonymous);
 
+    // Apply the stored board state before the camera measures its first frame.
+    new BoardToggleButton(host);
     try {
         await app.mount(host);
     } catch (e) {
@@ -158,10 +160,6 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
 
     // Fingers: the view speaks mouse; the adapter translates taps, holds and the divider drag.
     installTouchAdapter(host);
-
-    // The corner button shows or hides the board. On the host, not in the view,
-    // which rebuilds itself.
-    new BoardToggleButton(host);
 
     // M1: when the build has Supabase config, offer sign-in and sync.
     const supabase = createSupabase();

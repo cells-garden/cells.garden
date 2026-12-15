@@ -41,16 +41,11 @@ export async function tutorialPage(host: HTMLElement) {
     applyScene();
     const store = new LocalStore(`${LOCAL_KEY}/tutorial`, tutorialGarden);
     const app = new GardenApp(store);
+    // Show the instructions on entry without changing the saved preference.
+    new BoardToggleButton(host, { startShown: true });
     await app.mount(host);
     window.garden = app;
     installTouchAdapter(host);
-    new BoardToggleButton(host);
-    // The tutorial starts with its instructions visible, without changing the saved preference.
-    document.documentElement.dataset.board = 'shown';
-    const toggle = host.querySelector('.garden-board-toggle');
-    toggle?.setAttribute('aria-label', 'Hide the board');
-    toggle?.setAttribute('title', 'Hide the board');
-    toggle?.classList.add('is-active');
     const menu = host.createEl('button', { cls: 'auth-pill', text: 'Tutorial garden', attr: { type: 'button' } });
     menu.addEventListener('click', () => openMenu([
         { label: 'Practice here. Changes stay on this device.', heading: true },

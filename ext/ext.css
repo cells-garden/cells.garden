@@ -31,26 +31,6 @@ html[data-context="sidepanel"] .garden-board-toggle {
     font-size: 12px;
 }
 
-html[data-context="sidepanel"] .garden-pan-toggle {
-    top: 6px;
-    right: 34px;
-}
-
-html[data-context="sidepanel"][data-bell] .garden-pan-toggle {
-    right: 68px;
-}
-
-html[data-context="sidepanel"] .garden-pan-toggle {
-    width: 24px;
-    height: 24px;
-}
-
-html[data-context="sidepanel"] .garden-pan-toggle svg,
-html[data-context="sidepanel"] .garden-pan-exit svg {
-    width: 14px;
-    height: 14px;
-}
-
 html[data-context="sidepanel"] .modal {
     padding: 20px 16px 16px;
 }
@@ -100,8 +80,7 @@ html[data-context="popup"] .garden-canvas-area {
 
 html[data-context="popup"] .garden-resizer,
 html[data-context="popup"] .garden-bottom-half,
-html[data-context="popup"] .garden-board-toggle,
-html[data-context="popup"] .garden-pan-toggle {
+html[data-context="popup"] .garden-board-toggle {
     display: none;
 }
 

@@ -8,7 +8,7 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 import { ROOT, manifest, sha256 } from './design-assets.mjs';
 import { validateArtworkChange } from './design-delivery.mjs';
-import { buildGardenReview } from './design-review.mjs';
+import { REVIEW_INPUTS, buildGardenReview } from './design-review.mjs';
 import { createStudioServer } from './design-studio.mjs';
 
 const temporary = mkdtempSync(resolve(tmpdir(), 'garden-studio-test-'));
@@ -42,7 +42,7 @@ function assertUnchangedOrigins() {
 }
 
 try {
-    for (const input of ['src', 'public', 'design', '.gitignore', 'vite.config.ts', 'scripts/changelog.mjs', 'tsconfig.json', 'package.json', 'package-lock.json']) {
+    for (const input of [...REVIEW_INPUTS, 'design', '.gitignore', '.gitattributes']) {
         cpSync(resolve(ROOT, input), resolve(temporary, input), { recursive: true });
     }
     git(['init', '-b', 'dev']);

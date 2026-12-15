@@ -154,7 +154,7 @@ export class PinnedNotes {
             this.pins = this.pins.filter(pin => pin.projectId !== projectId || pin.itemId !== itemId);
         } else {
             // The preview and the pins share the pane's origin. Both are
-            // outside the zoomed world, even when pan view lifts the pane.
+            // outside the zoomed world.
             const pin: Pin = { projectId, itemId, collapsed: false };
             if (preview?.offsetWidth) {
                 const style = getComputedStyle(preview);

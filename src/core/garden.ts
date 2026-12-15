@@ -24,7 +24,6 @@ import { startSnowfall } from './snowfall';
 import { Trail } from './trail';
 import { worldRect } from './world-rect';
 import { renderGardenItems } from './items';
-import { PanView } from './pan';
 import { PinnedNotes } from './pins';
 import { HOLD_MS } from './touch';
 import type { LayerItem, LayerName, ProjectData, ViewState } from './model';
@@ -428,9 +427,10 @@ export class GardenView extends View {
 
     // --- Mobile Touch Handlers ---
     private handleTouchStart = (e: TouchEvent) => {
-        // A pinned chip's touches are its own: the touch adapter makes a second
-        // tap an edit and a hold its menu, as on the board.
-        if (this.inPeek(e.target) || (e.target as HTMLElement).closest('.drawing-toolbar')) {
+        // A chip handles one-finger taps and holds. A second finger can still
+        // pinch the garden, including when both fingers land on the chip.
+        if ((this.inPeek(e.target) && (e.touches.length !== 2 || this._peekEl?.hasClass('is-editing')))
+            || (e.target as HTMLElement).closest('.drawing-toolbar')) {
             this._touchTap = null;
             return;
         }
@@ -484,7 +484,7 @@ export class GardenView extends View {
     };
 
     private handleTouchMove = (e: TouchEvent) => {
-        if (this.inPeek(e.target)) return;
+        if (!this.isPinching && this.inPeek(e.target)) return;
         if (e.touches.length > 0) e.preventDefault(); // Prevent page scroll
         if (this.touchStroke && e.touches.length === 1) {
             if (this.lastDrawX < 0) this.drawOnCanvas(this.touchStroke);
@@ -550,7 +550,7 @@ export class GardenView extends View {
                 // touchstart is preventDefault()'d so iOS does not reliably synthesize
                 // the click listener attached to a plant part. Resolve the part under
                 // the lifted finger directly: with the board on screen a tap focuses its
-                // cell; with the board hidden, and in pan view, a tap shows its chip and
+                // cell; with the board hidden a tap shows its chip and
                 // a hold its cell's menu too, as a hold does on the board (touch.ts).
                 const target = this.containerEl.ownerDocument.elementFromPoint(end.clientX, end.clientY);
                 const held = performance.now() - tap.t >= HOLD_MS;
@@ -561,7 +561,7 @@ export class GardenView extends View {
                     && Math.abs(end.clientY - worm.top - worm.height / 2) <= Math.max(22, worm.height / 2);
                 if (!this.openCell && onWorm && !this.partAt(end.clientX, end.clientY, target)) {
                     this.enterDrawingMode();
-                } else if (this.peeking()) {
+                } else if (this.boardHidden()) {
                     if (held) this.holdPart(end.clientX, end.clientY, target ?? e.target);
                     else this.tapGarden(end.clientX, end.clientY, target ?? e.target);
                 } else if (!held) {
@@ -1392,7 +1392,6 @@ export class GardenView extends View {
         if (app.store.key.endsWith('/tutorial')) this._viewStateKey += '/tutorial';
         this.notes = new PinnedNotes(app, {
             jump: ({ project, item }) => {
-                if (this.panView.active) this.panView.exit();
                 if (this.boardHidden()) host.querySelector<HTMLElement>('.garden-board-toggle')?.click();
                 this.showCell(item.id, project.id);
             },
@@ -1408,10 +1407,6 @@ export class GardenView extends View {
                 if (board) drawTitle(board, cell.item);
                 this.repaintAssignees([item.id], project.id);
             },
-        });
-        this.panView = new PanView(host, this.contentEl, {
-            beforeMove: (entering) => this.beforePanMove(entering),
-            afterMove: (entering) => this.afterPanMove(entering),
         });
     }
 
@@ -1430,11 +1425,9 @@ export class GardenView extends View {
     };
 
     // A hidden Obsidian leaf still shares the active window's animation clock.
-    // Watch the content itself so moving it into pan view keeps it live.
     private watchVisibility() {
         if (this.visibilityObserver || typeof IntersectionObserver === 'undefined') return;
         this.visibilityObserver = new IntersectionObserver(entries => {
-            // Entering pan view can report removal and reattachment together.
             this.inView = entries[entries.length - 1].isIntersecting;
             this.updateActivity();
         });
@@ -1622,7 +1615,7 @@ export class GardenView extends View {
                         const wantedRatio = persistedState?.groundRatio ?? currentRatio;
                         const fullScreen = this.fitPhoneGarden(viewport, world);
                         this.anchorGroundToRatio(viewport, world, this.openingGroundRatio(wantedRatio), !savedCameraVisible || fullScreen);
-                        this._lastViewportSize = { width: viewport.offsetWidth, height: viewport.offsetHeight };
+                        this._lastViewportSize = this.viewportSize(viewport);
 
                         if (!persistedState) {
                             const scrollContainer = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
@@ -1852,8 +1845,9 @@ export class GardenView extends View {
     private _viewportObserver: ResizeObserver | null = null;
     /** Stops the falling snow (snowfall.ts); it also stops by itself when its canvas goes. */
     private _stopSnowfall: (() => void) | null = null;
-    private _lastViewportSize: { width: number; height: number } | null = null;
-    private boardZoom?: { original: number; fitted: number };
+    private _lastViewportSize?: ReturnType<GardenView['viewportSize']>;
+    /** After a toggle both positions must remain reachable, even across a redraw. */
+    private boardFrames?: { short: number; tall: number };
     private canvasWidth = 0;
     private _viewportAnchorFrame = 0;
 
@@ -1888,39 +1882,33 @@ export class GardenView extends View {
         if (this.isPopupSurface() || !viewport.offsetHeight) return;
         // A taller pane may require a larger minimum zoom. Resolve that first.
         this.settleCamera(false);
-        const safe = Math.max(0.12, Math.min(0.92, ratio));
+        const safe = this.boardFrames ? ratio : Math.max(0.12, Math.min(0.92, ratio));
         const bounds = this.cameraBounds(world, viewport, closed);
         const desired = viewport.offsetHeight * safe - this._dynamicGroundLineY * this.zoom;
         this.currentTranslateY = Math.min(bounds.y.max, Math.max(bounds.y.min, desired));
         this.applyWorldTransform(world, viewport);
     }
 
-    // On the Home Screen, hiding the board can double the pane without
-    // changing the saved camera. Fit the garden on entry or rotation only.
-    // A deliberate pinch can still reveal the surrounding tile afterwards.
+    // Fit an installed iPhone garden on entry or rotation only.
     private fitPhoneGarden(viewport: HTMLElement, world: HTMLElement): boolean {
-        if (viewport.ownerDocument.documentElement.dataset.standalone !== 'iphone') return false;
-        const fullScreen = this.peeking();
+        if (viewport.ownerDocument.documentElement.dataset.standalone !== 'iphone' || !this.boardHidden()) return false;
         const original = this.zoom;
-        if (fullScreen) {
-            const fillWidth = viewport.offsetWidth / (world.offsetWidth || 1);
-            this.zoom = Math.min(this.zoomMax, Math.max(original, this.fillHeightZoom(world, viewport), fillWidth));
-            if (this.zoom !== original && !this.panView.active) {
-                this.boardZoom = { original: this.boardZoom?.original ?? original, fitted: this.zoom };
-            }
-        } else if (this.boardZoom) {
-            if (original === this.boardZoom.fitted) this.zoom = this.boardZoom.original;
-            this.boardZoom = undefined;
-        }
+        const fillWidth = viewport.offsetWidth / (world.offsetWidth || 1);
+        this.zoom = Math.min(this.zoomMax, Math.max(original, this.fillHeightZoom(world, viewport), fillWidth));
         if (this.zoom !== original) {
             const center = viewport.offsetWidth / 2;
             this.currentTranslateX = center - (center - this.currentTranslateX) * this.zoom / original;
         }
-        if (fullScreen) {
-            const { x } = this.cameraBounds(world, viewport, true);
-            this.currentTranslateX = Math.min(x.max, Math.max(x.min, this.currentTranslateX));
-        }
-        return fullScreen;
+        const { x } = this.cameraBounds(world, viewport, true);
+        this.currentTranslateX = Math.min(x.max, Math.max(x.min, this.currentTranslateX));
+        return true;
+    }
+
+    private viewportSize(viewport: HTMLElement) {
+        return {
+            width: viewport.offsetWidth, height: viewport.offsetHeight,
+            hostHeight: this.contentEl.offsetHeight, hidden: this.boardHidden(),
+        };
     }
 
     /**
@@ -1929,10 +1917,20 @@ export class GardenView extends View {
      * stale pixel translateY (which is what used to put plants against the top).
      */
     private resizeCameraToViewport(viewport: HTMLElement, world: HTMLElement) {
-        const next = { width: viewport.offsetWidth, height: viewport.offsetHeight };
+        const next = this.viewportSize(viewport);
         if (!next.width || !next.height) return;
 
         const previous = this._lastViewportSize;
+        if (previous && next.width === previous.width && next.hostHeight === previous.hostHeight && next.hidden !== previous.hidden) {
+            // The board covers or reveals the lower scene. Its edge moves,
+            // while the camera, plant horizon and pins stay in screen pixels.
+            this.boardFrames = { short: Math.min(previous.height, next.height), tall: Math.max(previous.height, next.height) };
+            this._lastViewportSize = next;
+            this.cancelSettle();
+            this.applyWorldTransform(world, viewport);
+            return;
+        }
+        if (previous && (previous.height !== next.height || previous.width !== next.width)) this.boardFrames = undefined;
         const phone = viewport.ownerDocument.documentElement.dataset.standalone === 'iphone';
         if ((this.openCell || phone) && this.canvasWidth && next.width !== this.canvasWidth && !this.isDragging && !this.isTouchPanning) {
             // Keep the same point in view when a phone rotates or a Notion column narrows.
@@ -1965,53 +1963,11 @@ export class GardenView extends View {
                 const viewport = this.viewport;
                 const world = this.world;
                 if (!viewport || !world || !viewport.offsetWidth || !viewport.offsetHeight) return;
-                this.anchorGroundToRatio(viewport, world, this.openingGroundRatio(ratio));
-                this._lastViewportSize = { width: viewport.offsetWidth, height: viewport.offsetHeight };
+                this.anchorGroundToRatio(viewport, world, this.boardFrames && ratio != null ? ratio : this.openingGroundRatio(ratio));
+                this._lastViewportSize = this.viewportSize(viewport);
                 this.scheduleViewStateSave();
             });
         });
-    }
-
-    // --- Pan view (pan.ts) ---
-    // The garden alone on the screen, for fingers. It opens filling the screen
-    // from top to bottom with the middle of the pane still in the middle, and
-    // gives the zoom and the horizon back when it ends: what stays is how far
-    // it was panned.
-
-    private readonly panView: PanView;
-    /** The camera and the board's scroll from before pan view, to give back after it. */
-    private _panReturn: { zoom: number; ratio: number | null; scroll: ReturnType<GardenView['saveScrollPositions']> } | null = null;
-    /** The world x in the middle of the pane, carried across a move. */
-    private _panCentreX = 0;
-
-    private beforePanMove(entering: boolean) {
-        const viewport = this.viewport;
-        if (!viewport) return;
-        this.cancelSettle();
-        this._panCentreX = (viewport.offsetWidth / 2 - this.currentTranslateX) / this.zoom;
-        // The garden changes size and hands, in and out: a chip from before would point at the wrong spot.
-        this.hidePeek();
-        if (entering) {
-            this._panReturn = { zoom: this.zoom, ratio: this.groundScreenRatio(viewport), scroll: this.saveScrollPositions() };
-        }
-    }
-
-    private afterPanMove(entering: boolean) {
-        const back = this._panReturn;
-        if (!entering) this._panReturn = null;
-        const viewport = this.viewport;
-        const world = this.world;
-        if (!viewport || !world || !viewport.offsetWidth || !viewport.offsetHeight) return;
-        this.zoom = entering ? Math.max(this.zoom, this.fillHeightZoom(world, viewport)) : back?.zoom ?? this.zoom;
-        this.currentTranslateX = viewport.offsetWidth / 2 - this._panCentreX * this.zoom;
-        if (entering) this.fitPhoneGarden(viewport, world);
-        // In, no void above or below the garden; out, the horizon where it was in the pane.
-        this.anchorGroundToRatio(viewport, world, back?.ratio ?? DEFAULT_GROUND_SCREEN_RATIO, entering);
-        // This move is already answered: the resize watcher must not carry the old horizon over it again.
-        this.canvasWidth = viewport.offsetWidth;
-        this._lastViewportSize = { width: viewport.offsetWidth, height: viewport.offsetHeight };
-        if (!entering && back) this.restoreScrollPositions(back.scroll);
-        this.scheduleViewStateSave();
     }
 
     async onClose() {
@@ -2021,8 +1977,6 @@ export class GardenView extends View {
         this.contentEl.ownerDocument.removeEventListener('visibilitychange', this.updateActivity);
         this.motionPreference.removeEventListener('change', this.motionChanged);
         this._resizeCleanup?.();
-        // The garden goes back into its host before anything is saved or torn down.
-        this.panView.exit();
         if (this.isDrawingMode) this.exitDrawingMode();
         this.removeShortcuts();
         this._viewportObserver?.disconnect();
@@ -2320,7 +2274,7 @@ export class GardenView extends View {
         }
         const fit = Math.min(
             viewport.offsetWidth / (world.offsetWidth || 1),
-            viewport.offsetHeight / (world.offsetHeight || 1),
+            (this.boardFrames?.short ?? viewport.offsetHeight) / (world.offsetHeight || 1),
         ) * VOID_FIT;
         return Math.min(this.zoomMax, Math.max(this.zoomMin, fit));
     }
@@ -2331,13 +2285,13 @@ export class GardenView extends View {
     }
 
     private touchBoardVisible(): boolean {
-        return !this.peeking() && window.matchMedia('(pointer: coarse)').matches;
+        return !this.boardHidden() && window.matchMedia('(pointer: coarse)').matches;
     }
 
-    /** In the touch board, settle against the garden's edge. Zooming out still
-     * reveals the void around a smaller garden. Pan view allows a rim at any zoom. */
+    /** In the touch board, settle against the garden's edge. Zooming out can
+     * still reveal the void around a smaller garden. */
     private cameraBounds(world: HTMLElement, viewport: HTMLElement, closed = false) {
-        const reach = this.openCell || closed || this.touchBoardVisible() ? 0 : VOID_REACH;
+        const reach = this.openCell || closed || (!this.boardFrames && this.touchBoardVisible()) ? 0 : VOID_REACH;
         const axis = (view: number, size: number) => {
             const span = size * this.zoom;
             const rim = view * reach;
@@ -2349,10 +2303,15 @@ export class GardenView extends View {
             }
             return { min, max };
         };
-        return {
-            x: axis(viewport.offsetWidth, world.offsetWidth),
-            y: axis(viewport.offsetHeight, world.offsetHeight),
-        };
+        const y = axis(viewport.offsetHeight, world.offsetHeight);
+        if (this.boardFrames) {
+            // Let a finger bring a plant out from under the board, even if
+            // the entire zoomed-out world fits in the taller opening.
+            const other = axis(this.boardHidden() ? this.boardFrames.short : this.boardFrames.tall, world.offsetHeight);
+            y.min = Math.min(y.min, other.min);
+            y.max = Math.max(y.max, other.max);
+        }
+        return { x: axis(viewport.offsetWidth, world.offsetWidth), y };
     }
 
     /** A raw position past an edge, stretched: it gives less the further it goes. */
@@ -2427,8 +2386,7 @@ export class GardenView extends View {
     // it) and that part is ringed, with its one cell beside it in a chip, in the
     // board's own look. A click or a tap pins the chip; pinned, a double-click
     // or a second tap writes in it and a right-click or a hold opens the cell's
-    // menu, through the board's own cell. In pan view only the pin button
-    // takes taps, leaving the rest of the chip free for gestures.
+    // menu, through the board's own cell.
 
     private readonly notes: PinnedNotes;
 
@@ -2477,7 +2435,7 @@ export class GardenView extends View {
         const part = this.partAt(e.clientX, e.clientY, e.target);
         const ids = part ? this.partIds(part) : null;
         if (part && ids) {
-            if (this.boardHidden() && !this.panView.active) this.showPeek(part, true);
+            if (this.boardHidden()) this.showPeek(part, true);
             if (this.forwardMenu(this.kanbanCell(ids.itemId, ids.projectId), e.clientX, e.clientY)) return;
         }
         if (this._peek) this.hidePeek();
@@ -2494,7 +2452,7 @@ export class GardenView extends View {
 
     /**
      * A finger held on a part while the garden speaks for itself: its chip,
-     * pinned, and its cell's menu, as a right-click gives. Pan view only shows.
+     * pinned, and its cell's menu, as a right-click gives.
      */
     private holdPart(clientX: number, clientY: number, target: EventTarget | null) {
         if (this.isDrawingMode) return;
@@ -2502,16 +2460,11 @@ export class GardenView extends View {
         const ids = part ? this.partIds(part) : null;
         if (!part || !ids) return;
         this.showPeek(part, true);
-        if (!this.panView.active) this.forwardMenu(this.kanbanCell(ids.itemId, ids.projectId), clientX, clientY);
+        this.forwardMenu(this.kanbanCell(ids.itemId, ids.projectId), clientX, clientY);
     }
 
     private boardHidden(): boolean {
         return document.documentElement.dataset.board === 'hidden';
-    }
-
-    /** Whether the garden's parts speak for themselves: with the board hidden, and in pan view, which covers it. */
-    private peeking(): boolean {
-        return this.boardHidden() || this.panView.active;
     }
 
     /** The plant under a point in the viewport, if the point is on it. */
@@ -2635,7 +2588,7 @@ export class GardenView extends View {
             e.preventDefault();
             e.stopPropagation();
             const peek = this._peek;
-            if (!peek || this.panView.active || chip.hasClass('is-editing')) return;
+            if (!peek || chip.hasClass('is-editing')) return;
             this.forwardMenu(this.kanbanCell(peek.itemId, peek.projectId), e.clientX, e.clientY);
         });
         chip.addEventListener('keydown', (e) => {
@@ -2751,7 +2704,7 @@ export class GardenView extends View {
         const gap = 8, edge = 8;
         const doc = this.containerEl.ownerDocument;
         let clear = 0;
-        for (const el of Array.from(doc.querySelectorAll<HTMLElement>('.garden-board-toggle, .garden-bell-toggle, .garden-pan-toggle, .garden-pan-exit, .auth-pill, .garden-files-button'))) {
+        for (const el of Array.from(doc.querySelectorAll<HTMLElement>('.garden-board-toggle, .garden-bell-toggle, .auth-pill, .garden-files-button'))) {
             const b = el.getBoundingClientRect();
             if (b.width && b.height) clear = Math.max(clear, b.bottom + 6 - frame.top);
         }
@@ -2783,11 +2736,11 @@ export class GardenView extends View {
         chip.style.top = `${Math.round(best.y)}px`;
     }
 
-    /** Write in the pinned chip, as double-clicking its board cell would. Pan view only shows. */
+    /** Write in the pinned chip, as double-clicking its board cell would. */
     private startPeekEdit() {
         const chip = this._peekEl;
         const field = chip?.querySelector<HTMLElement>('.garden-peek-text');
-        if (!chip || !field || !this._peekPinned || this.panView.active || chip.hasClass('is-editing')) return;
+        if (!chip || !field || !this._peekPinned || chip.hasClass('is-editing')) return;
         chip.addClass('is-editing');
         field.contentEditable = 'true';
         field.focus();
@@ -2860,7 +2813,7 @@ export class GardenView extends View {
         this._peekHoverTimer = window.setTimeout(() => {
             this._peekHoverTimer = null;
             this._peekHoverPart = null;
-            if (part.isConnected && this.boardHidden() && !this.panView.active && !this.isDragging && !this.isDrawingMode && !this._peekPinned) {
+            if (part.isConnected && this.boardHidden() && !this.isDragging && !this.isDrawingMode && !this._peekPinned) {
                 this.showPeek(part, false);
             }
         }, 280);
@@ -2911,7 +2864,7 @@ export class GardenView extends View {
         this.cancelPeekHide();
         const peek = this._peekPinned ? this._peek : null;
         const viewport = this.viewport;
-        if (!peek || !viewport || !this.peeking()) {
+        if (!peek || !viewport || !this.boardHidden()) {
             this._peek = null;
             this._peekPinned = false;
             return;
@@ -2919,7 +2872,7 @@ export class GardenView extends View {
         void (this._plantsDrawn.get(viewport) ?? Promise.resolve()).then(() => {
             if (this._peek !== peek || this._peekEl || !viewport.isConnected) return;
             const part = this.findPart(viewport, peek.itemId, peek.projectId);
-            if (part && this.peeking()) {
+            if (part && this.boardHidden()) {
                 this.showPeek(part, true, true);
                 if (peek.itemId === this._peekDraft) this.startPeekEdit();
             } else {
@@ -2938,7 +2891,7 @@ export class GardenView extends View {
      * again. So the garden can be kept without the board.
      */
     private newCell(project: ProjectData, zone: LayerName) {
-        if (!this.boardHidden() || this.panView.active) {
+        if (!this.boardHidden()) {
             void this.addNewItem(project, zone);
             return;
         }
@@ -2976,7 +2929,7 @@ export class GardenView extends View {
     /** The camera moved by itself (a resize, a re-anchor): a shown chip keeps to its part; with the board back, it goes. */
     private followPeek() {
         if (!this._peekEl?.hasClass('is-visible')) return;
-        if (this.peeking()) this.placePeek();
+        if (this.boardHidden()) this.placePeek();
         else this.hidePeek();
     }
 
@@ -3015,7 +2968,7 @@ export class GardenView extends View {
         // Only a pointer on a part's box asks which part it means (partAt): cheap anywhere else.
         const part = this.inPeek(e.target) ? null : this.partAt(e.clientX, e.clientY, e.target);
         this.hoverPart(part);
-        if (!this.boardHidden() || this.panView.active || this.isDragging || this.isDrawingMode || this._peekPinned || this.inPeek(e.target)) return;
+        if (!this.boardHidden() || this.isDragging || this.isDrawingMode || this._peekPinned || this.inPeek(e.target)) return;
         const shown = !!this._peekEl?.hasClass('is-visible');
         if (!part) {
             this.cancelPeekHover();
@@ -3044,7 +2997,7 @@ export class GardenView extends View {
      * chip go.
      */
     private tapGarden(clientX: number, clientY: number, target: EventTarget | null) {
-        if (!this.peeking() || this.isDrawingMode || this.inPeek(target)) return;
+        if (!this.boardHidden() || this.isDrawingMode || this.inPeek(target)) return;
         const part = this.partAt(clientX, clientY, target);
         if (part) {
             this.showPeek(part, true);
@@ -3059,7 +3012,7 @@ export class GardenView extends View {
         // pinch. Extend only the repeating soil, leaving camera bounds, pins,
         // roots and the drawing surface in their original coordinates.
         if (viewport.ownerDocument.documentElement.dataset.standalone === 'iphone') {
-            const extra = this.peeking()
+            const extra = this.boardHidden()
                 ? Math.ceil((viewport.clientHeight - this.currentTranslateY) / this.zoom - world.offsetHeight)
                 : 0;
             world.toggleClass('garden-fill-soil', extra > 0);
@@ -3483,7 +3436,7 @@ export class GardenView extends View {
         this.applyWorldTransform(world, viewport);
         this.settleCamera(false);
         if (!this._lastViewportSize && viewport.offsetWidth && viewport.offsetHeight) {
-            this._lastViewportSize = { width: viewport.offsetWidth, height: viewport.offsetHeight };
+            this._lastViewportSize = this.viewportSize(viewport);
         }
         // A divider drag, side-panel open/close, phone rotation or window resize
         // keeps the same horizon ratio instead of reusing stale pixel translateY.
@@ -3626,7 +3579,6 @@ export class GardenView extends View {
     }
 
     private showCell(itemId: string, projectId: string): boolean {
-        if (this.panView.active) this.panView.exit();
         if (this.boardHidden()) {
             const viewport = this.viewport;
             const part = viewport ? this.findPart(viewport, itemId, projectId) : null;
@@ -3656,13 +3608,13 @@ export class GardenView extends View {
         partDiv.addEventListener('click', (e) => {
             e.stopPropagation();
             const part = this.partAt(e.clientX, e.clientY, e.target) ?? partDiv;
-            if (!this.peeking()) this.focusPart(part);
+            if (!this.boardHidden()) this.focusPart(part);
             else if (!this.isDrawingMode) this.showPeek(part, true);
         });
 
         // With the board hidden a double-click writes in the part's chip, as it would in its cell.
         partDiv.addEventListener('dblclick', (e) => {
-            if (!this.boardHidden() || this.panView.active || this.isDrawingMode) return;
+            if (!this.boardHidden() || this.isDrawingMode) return;
             e.stopPropagation();
             this.showPeek(this.partAt(e.clientX, e.clientY, e.target) ?? partDiv, true);
             this.startPeekEdit();
@@ -3865,16 +3817,13 @@ export class GardenView extends View {
         }
     }
 
-    private shortcutsBlocked(target: EventTarget | null, leavingPan = false): boolean {
+    private shortcutsBlocked(target: EventTarget | null): boolean {
         if (document.documentElement.dataset.context === 'popup') return true;
         if (document.querySelector('.modal-container')) return true;
         const el = target as HTMLElement | null;
         if (!el || !el.closest) return false;
-        // Pin controls keep board shortcuts out, but Escape can still leave
-        // pan view once the note editor has closed.
-        if (el.closest('.garden-pins, .garden-peek-pin')) return !leavingPan || !!el.closest('textarea, [contenteditable=true]');
-        // A menu's arrows walk its rows; Escape there closes the menu alone.
-        return !!el.closest('input, textarea, select, [contenteditable="true"], .garden-context-menu, .garden-notifications-panel');
+        // Board shortcuts stay out of editors, pin controls and menus.
+        return !!el.closest('.garden-pins, .garden-peek-pin, input, textarea, select, [contenteditable="true"], .garden-context-menu, .garden-notifications-panel');
     }
 
     /** Where a cell element lives in the garden. */
@@ -4011,19 +3960,9 @@ export class GardenView extends View {
     }
 
     private handleShortcut = (e: KeyboardEvent) => {
-        if (this.shortcutsBlocked(e.target, this.panView.active && e.key === 'Escape')) return;
+        if (this.shortcutsBlocked(e.target)) return;
         const mod = e.ctrlKey || e.metaKey;
         const key = e.key;
-
-        // Pan view shows the garden alone: Escape leaves it, and the board's
-        // shortcuts wait until the board is back on screen.
-        if (this.panView.active) {
-            if (key === 'Escape') {
-                e.preventDefault();
-                this.panView.exit();
-            }
-            return;
-        }
 
         if (e.shiftKey && !mod && key.toLowerCase() === 'd') {
             const locs = this.selectedLocations();

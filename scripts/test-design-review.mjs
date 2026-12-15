@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 import { ROOT, manifest, stageAsset, importAsset, approveAsset, applyAsset, sha256, validatePng } from './design-assets.mjs';
-import { buildGardenReview, rendererFingerprint, validateGardenReview } from './design-review.mjs';
+import { REVIEW_INPUTS, buildGardenReview, rendererFingerprint, validateGardenReview } from './design-review.mjs';
 
 const temporary = mkdtempSync(resolve(tmpdir(), 'garden-review-test-'));
 const asset = manifest.assets['void-tile'];
@@ -38,7 +38,7 @@ function invalidCompressedPng(bytes) {
     return Buffer.concat(parts);
 }
 try {
-    for (const input of ['src', 'public', 'vite.config.ts', 'scripts/changelog.mjs', 'tsconfig.json', 'package.json', 'package-lock.json', 'design']) {
+    for (const input of [...REVIEW_INPUTS, 'design']) {
         cpSync(resolve(ROOT, input), resolve(temporary, input), { recursive: true });
     }
     mkdirSync(resolve(temporary, 'dist'));

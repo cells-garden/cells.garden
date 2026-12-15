@@ -9,7 +9,10 @@ import { chromium } from 'playwright';
 import { ROOT, stagedAsset, sha256 } from './design-assets.mjs';
 
 const MODULE = fileURLToPath(import.meta.url);
-const INPUTS = ['src', 'public', 'vite.config.ts', 'scripts/changelog.mjs', 'tsconfig.json', 'package.json', 'package-lock.json'];
+export const REVIEW_INPUTS = [
+    'src', 'public', 'vite.config.ts', 'tsconfig.json', 'package.json', 'package-lock.json', 'manifest.json',
+    'scripts/changelog.mjs', 'scripts/public-config.mjs', 'config/public-supabase.json', 'scripts/app-releases.mjs',
+];
 const FIXED_TIME = '2026-09-30T12:00:00.000Z';
 const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 900 }, { name: 'mobile', width: 390, height: 844 }];
 const requireThat = (value, message) => { if (!value) throw new Error(message); };
@@ -22,7 +25,7 @@ function children(root, path) {
 }
 
 export function rendererFingerprint(root = ROOT) {
-    const files = INPUTS.flatMap(path => children(root, path)).map(path => [path, sha256(readFileSync(resolve(root, path)))]);
+    const files = REVIEW_INPUTS.flatMap(path => children(root, path)).map(path => [path, sha256(readFileSync(resolve(root, path)))]);
     return sha256(Buffer.from(JSON.stringify({ version: 1, files, reviewCode: sha256(readFileSync(MODULE)), node: process.version, browser: chromium.executablePath() })));
 }
 
@@ -216,7 +219,7 @@ export async function buildGardenReview(name, { root = ROOT } = {}) {
         for (const variant of ['before', 'after']) {
             const copy = resolve(work, variant);
             mkdirSync(copy);
-            for (const input of INPUTS) cpSync(resolve(root, input), resolve(copy, input), { recursive: true, dereference: false });
+            for (const input of REVIEW_INPUTS) cpSync(resolve(root, input), resolve(copy, input), { recursive: true, dereference: false });
             symlinkSync(resolve(ROOT, 'node_modules'), resolve(copy, 'node_modules'), 'junction');
             if (variant === 'after') writeFileSync(resolve(copy, asset.path), bytes);
             await buildCopy(copy, extras);

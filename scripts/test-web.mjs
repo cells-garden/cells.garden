@@ -7,7 +7,7 @@
 // to every zone, context menus, a plant's description and tags under its name,
 // pan/zoom, reload persistence, the part a hover
 // or a click means, one part's chip with the board hidden (hover, click, tap
-// and hold, through a sync and a zoom), a mobile viewport with pan view and the
+// and hold, through a sync and a zoom), a mobile viewport with board toggles and the
 // calm click flash. Then the PWA: the manifest and sw.js are served, the service
 // worker takes control of the page, and the garden still renders offline.
 //
@@ -256,6 +256,28 @@ async function emptySpot(page) {
 
 // The chip over the garden and the part it speaks for, as a reader sees them:
 // the part is its own pixels, not its mostly see-through box.
+async function checkBoardToggle(page) {
+    const button = page.locator('.garden-board-toggle');
+    const original = await button.getAttribute('aria-expanded');
+    assert.equal(await page.locator('.garden-pan-toggle, .garden-pan-layer, .garden-pan-exit').count(), 0);
+    const snapshot = () => page.evaluate(() => {
+        const rect = el => {
+            const { x, y, width, height } = el.getBoundingClientRect();
+            return [x, y, width, height];
+        };
+        return [...document.querySelectorAll('.garden-world, .garden-plant-wrapper, .garden-pin-head')].map(rect);
+    });
+    const before = await snapshot();
+    assert(before.length > 0);
+    for (const expanded of [original === 'false', original === 'true']) {
+        await button.click();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await button.getAttribute('aria-expanded'), String(expanded));
+        assert.equal(await page.locator('.garden-bottom-half').isVisible(), expanded);
+        assert.deepEqual(await snapshot(), before, 'the board must leave the camera, plants and pinned titles in place');
+    }
+}
+
 async function chipState(page) {
     await page.evaluate(spriteReader);
     return page.evaluate(async () => {
@@ -274,7 +296,6 @@ async function chipState(page) {
             pinned: chip.classList.contains('is-selected'),
             editing: chip.classList.contains('is-editing'),
             pointer: getComputedStyle(chip).pointerEvents,
-            inPanLayer: !!chip.closest('.garden-pan-layer'),
             marked: parts.length,
             markedId: parts[0]?.dataset.itemId,
             markedPlant: parts[0]?.closest('.garden-plant-wrapper')?.dataset.projectId,
@@ -600,8 +621,7 @@ async function snowScenario(browser, errors) {
         assert.match(await litePage.evaluate(() => getComputedStyle(document.documentElement).backgroundImage), /^url\(/,
             'the same void tile continues behind the full-screen garden');
     }
-    assert.equal(await bottom('.kanban-scroll-container'), 844, 'the board reaches the bottom before opening pan view');
-    await litePage.tap('.garden-board-toggle');
+    assert.equal(await litePage.getAttribute('.garden-board-toggle', 'aria-expanded'), 'false', 'an iPhone starts with the board closed');
     await fillsScreen('board hidden');
     const touch = await lite.newCDPSession(litePage);
     async function zoomOut(label) {
@@ -623,40 +643,40 @@ async function snowScenario(browser, errors) {
     await zoomOut('board hidden');
     await litePage.reload({ waitUntil: 'networkidle' });
     await fillsScreen('reopened with hidden board');
-    await litePage.tap('.garden-board-toggle');
-    await litePage.tap('.garden-pan-toggle');
-    await fillsScreen('pan view');
-    const heights = await litePage.locator('.garden-pan-layer .garden-canvas-viewport').evaluate(garden => ({
+    await checkBoardToggle(litePage);
+    const heights = await litePage.locator('.garden-canvas-viewport').evaluate(garden => ({
         viewport: innerHeight, screen: screen.height, app: document.querySelector('#app').clientHeight,
-        pan: garden.closest('.garden-pan-layer').clientHeight, garden: garden.clientHeight,
+        garden: garden.clientHeight,
     }));
-    assert.deepEqual(heights, { viewport: 797, screen: 844, app: 844, pan: 844, garden: 844 },
-        'the installed garden and its detached pan view must reach the bottom of the physical screen');
+    assert.deepEqual(heights, { viewport: 797, screen: 844, app: 844, garden: 844 },
+        'the installed garden reaches the bottom of the physical screen');
     await litePage.setViewportSize({ width: 390, height: 844 });
     await litePage.waitForFunction(() => !document.documentElement.style.getPropertyValue('--app-height'));
     await fillsScreen('after the Home Screen expands');
-    await zoomOut('pan view');
+    await zoomOut('expanded Home Screen');
+    await checkBoardToggle(litePage);
     await shot(litePage, '22c-iphone-soil.png');
     await litePage.setViewportSize({ width: 844, height: 390 });
-    await litePage.waitForFunction(() => document.querySelector('.garden-pan-layer').clientHeight === 390);
-    assert.equal(await bottom('.garden-pan-layer'), 390, 'rotation to landscape uses the short screen side');
+    await litePage.waitForFunction(() => document.querySelector('.garden-canvas-viewport').clientHeight === 390);
+    assert.equal(await bottom('.garden-canvas-viewport'), 390, 'rotation to landscape uses the short screen side');
     await fillsScreen('landscape', 390);
     await litePage.setViewportSize({ width: 390, height: 844 });
-    await litePage.waitForFunction(() => document.querySelector('.garden-pan-layer').clientHeight === 844);
+    await litePage.waitForFunction(() => document.querySelector('.garden-canvas-viewport').clientHeight === 844);
     await fillsScreen('portrait again');
-    await shot(litePage, '22b-iphone-pan.png');
-    await litePage.tap('.garden-pan-exit');
-    assert.equal(await bottom('.kanban-scroll-container'), 844, 'pan view hands the full screen back to the board');
+    await shot(litePage, '22b-iphone-garden.png');
+    await litePage.tap('.garden-board-toggle');
+    assert.equal(await bottom('.kanban-scroll-container'), 844, 'the board reaches the bottom after rotation');
     await litePage.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'));
     await litePage.goto(BASE, { waitUntil: 'networkidle' });
-    await litePage.tap('.garden-pan-toggle');
-    const ant = litePage.locator('.garden-pan-layer .garden-ant');
+    assert.equal(await litePage.getAttribute('.garden-board-toggle', 'aria-expanded'), 'true', 'the iPhone remembers an explicit choice');
+    await litePage.tap('.garden-board-toggle');
+    const ant = litePage.locator('.garden-ant');
     const start = await ant.evaluate(el => el.style.left);
     await litePage.waitForFunction(left => {
-        const now = document.querySelector('.garden-pan-layer .garden-ant')?.style.left;
+        const now = document.querySelector('.garden-ant')?.style.left;
         return now && now !== left;
     }, start, { timeout: 5000 });
-    const mobileFlies = litePage.locator('.garden-pan-layer .garden-firefly:visible');
+    const mobileFlies = litePage.locator('.garden-firefly:visible');
     assert.equal(await mobileFlies.count(), 4, 'lite mode uses the mobile firefly count');
     const skyMotion = () => litePage.evaluate(() => ({
         clouds: getComputedStyle(document.querySelector('.garden-cloud-layer')).backgroundPositionX,
@@ -957,8 +977,7 @@ async function largeGardenScenario(browser, errors) {
     assert.equal(await page.evaluate(() => document.documentElement.dataset.lite), 'true', 'an iPhone runs the garden light');
     await page.waitForSelector('.garden-snow-layer');
     await page.waitForSelector('.garden-part-slow-pulse');
-    await page.click('.garden-board-toggle');
-    await page.waitForFunction(() => document.documentElement.dataset.board === 'hidden');
+    assert.equal(await page.getAttribute('.garden-board-toggle', 'aria-expanded'), 'false');
 
     // A finger across the garden, then two pinching it all the way out, then across again.
     const cdp = await ctx.newCDPSession(page);
@@ -1285,8 +1304,7 @@ async function scenario(browser, errors) {
         await background.dispose();
         assert(coverage > 0 && coverage < 1, `the ${layer} sprite needs both artwork and transparent sky`);
     }
-    // Pan view is for fingers: a mouse pans the garden in place.
-    assert(!(await page.isVisible('.garden-pan-toggle')), 'the pan view button should not show on a desktop');
+    await checkBoardToggle(page);
 
     // Add items to each zone
     const zones = [
@@ -2531,8 +2549,9 @@ async function scenario(browser, errors) {
     assert.equal(await mpage.locator('.garden-resizer.is-dragging').count(), 0, 'touch cancellation releases the divider');
     assert.notEqual(await mpage.evaluate(() => document.body.style.cursor), 'row-resize');
 
-    // Pan view: the garden alone on the whole screen, where a finger pans it
-    // and no touch reaches the page, so Obsidian or the browser never swipe.
+    // Ordinary dragging stays available with the board hidden.
+    await gardenSettled(mpage);
+    await checkBoardToggle(mpage);
     const camera = () => mpage.evaluate(() => {
         const viewport = document.querySelector('.garden-canvas-viewport');
         const m = new DOMMatrix(getComputedStyle(document.querySelector('.garden-world')).transform);
@@ -2547,82 +2566,29 @@ async function scenario(browser, errors) {
             height: vr.height,
         };
     });
-    assert(await mpage.isVisible('.garden-pan-toggle'), 'the pan view button should show on a phone');
-    const panButton = await mpage.$eval('.garden-pan-toggle', (el) => el.getBoundingClientRect().toJSON());
-    assert(panButton.right <= 390 && panButton.top >= 0, `the pan view button is off screen: ${JSON.stringify(panButton)}`);
-    const beforePan = await camera();
-    await tapAt('.garden-pan-toggle');
-    await mpage.waitForSelector('.garden-pan-layer .garden-canvas-viewport');
-    const panOpen = await mpage.evaluate(() => {
-        const viewport = document.querySelector('.garden-canvas-viewport').getBoundingClientRect();
-        const world = document.querySelector('.garden-world').getBoundingClientRect();
-        const exit = document.querySelector('.garden-pan-exit').getBoundingClientRect();
-        return {
-            viewport: [viewport.left, viewport.top, viewport.width, viewport.height],
-            world: [world.top, world.bottom],
-            exit: exit.toJSON(),
-            inHost: !!document.querySelector('#app .garden-canvas-viewport'),
-            boardShown: document.querySelector('.kanban-scroll-container').getClientRects().length > 0,
-            // Whatever was there before, the garden is what a finger meets now.
-            onTop: [[20, 20], [innerWidth - 20, innerHeight - 20]]
-                .every(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.garden-pan-layer')),
-        };
-    });
-    console.log('pan view:', panOpen);
-    assert.deepEqual(panOpen.viewport, [0, 0, 390, 844], `pan view should fill the screen: ${JSON.stringify(panOpen)}`);
-    assert(panOpen.world[0] <= 1 && panOpen.world[1] >= 843, `the garden should fill pan view from top to bottom: ${JSON.stringify(panOpen)}`);
-    assert(!panOpen.inHost && !panOpen.boardShown && panOpen.onTop, `pan view should lie over the app and hide the board: ${JSON.stringify(panOpen)}`);
-    assert(panOpen.exit.right >= 374 && panOpen.exit.right <= 390 && panOpen.exit.top >= 0 && panOpen.exit.width >= 44 && panOpen.exit.height >= 44,
-        `the X should be a finger-sized target at the top right: ${JSON.stringify(panOpen.exit)}`);
-
+    await tapAt('.garden-board-toggle');
     const openPan = await camera();
-    await mpage.evaluate(() => {
-        window.__panLeaks = 0;
-        window.__panWatch = new AbortController();
-        for (const type of ['touchstart', 'touchmove', 'touchend', 'pointermove']) {
-            document.addEventListener(type, () => { window.__panLeaks++; }, { signal: window.__panWatch.signal });
-        }
-    });
     await touch('touchStart', 300, 420);
     for (let i = 1; i <= 8; i++) await touch('touchMove', 300 - i * 20, 420);
     const draggedPan = await camera();
     await touch('touchEnd', 140, 420);
     await mpage.waitForTimeout(400);
-    const panPage = await mpage.evaluate(() => {
-        window.__panWatch.abort();
-        const root = document.scrollingElement;
-        return { leaks: window.__panLeaks, scroll: [scrollX, scrollY, root.scrollLeft, root.scrollTop] };
-    });
-    console.log('pan view drag:', Math.round(openPan.x), '->', Math.round(draggedPan.x), panPage);
-    assert(draggedPan.x < openPan.x - 100, `a one-finger drag should pan the garden: ${openPan.x} -> ${draggedPan.x}`);
-    assert.deepEqual(panPage.scroll, [0, 0, 0, 0], `the page scrolled under pan view: ${JSON.stringify(panPage)}`);
-    assert(panPage.leaks === 0, `touches in pan view reached the page: ${JSON.stringify(panPage)}`);
-
-    const pannedCentre = (await camera()).centre;
-    await tapAt('.garden-pan-exit');
-    await mpage.waitForFunction(() => !document.querySelector('.garden-pan-layer'));
-    const afterPan = await camera();
-    const backHome = await mpage.evaluate(() => ({
-        inHost: !!document.querySelector('#app > .view-content .garden-canvas-viewport'),
-        board: document.querySelector('.kanban-scroll-container').getBoundingClientRect().height,
-    }));
-    console.log('after pan view:', afterPan, backHome);
-    assert(backHome.inHost && backHome.board > 100, `the X should bring back the board and the garden's place: ${JSON.stringify(backHome)}`);
-    assert(Math.abs(afterPan.height - beforePan.height) <= 1, `the garden pane changed size: ${beforePan.height} -> ${afterPan.height}`);
-    assert(Math.abs(afterPan.zoom - beforePan.zoom) < 0.001, `pan view should give the zoom back: ${beforePan.zoom} -> ${afterPan.zoom}`);
-    assert(Math.abs(afterPan.ground - beforePan.ground) < 0.02, `the horizon jumped: ${beforePan.ground} -> ${afterPan.ground}`);
-    assert(Math.abs(afterPan.centre - pannedCentre) < 1 && afterPan.centre > beforePan.centre + 100,
-        `the pan should stay after pan view: ${JSON.stringify({ before: beforePan.centre, panned: pannedCentre, after: afterPan.centre })}`);
-    await mpage.waitForTimeout(1300); // the debounced view-state save
+    const scroll = await mpage.evaluate(() => [scrollX, scrollY, document.scrollingElement.scrollLeft, document.scrollingElement.scrollTop]);
+    assert(draggedPan.x < openPan.x - 100, 'a one-finger drag pans the garden');
+    assert.deepEqual(scroll, [0, 0, 0, 0], 'dragging the garden leaves the page in place');
+    await checkBoardToggle(mpage);
+    const panned = await camera();
+    await tapAt('.garden-board-toggle');
+    assert.equal((await camera()).x, panned.x, 'the open board keeps the horizontal pan');
+    await mpage.waitForTimeout(1300);
     const panSaved = await mpage.evaluate(() => JSON.parse(localStorage.getItem('cells.garden/view/web')));
-    assert(Math.abs(panSaved.translateX - afterPan.x) < 1 && Math.abs(panSaved.zoom - afterPan.zoom) < 0.001,
-        `the camera after pan view was not saved: ${JSON.stringify({ saved: panSaved, shown: afterPan })}`);
-
-    // Escape leaves pan view too.
-    await tapAt('.garden-pan-toggle');
-    await mpage.waitForSelector('.garden-pan-layer');
-    await mpage.keyboard.press('Escape');
-    await mpage.waitForFunction(() => !document.querySelector('.garden-pan-layer') && !!document.querySelector('#app .garden-canvas-viewport'));
+    assert(Math.abs(panSaved.translateX - panned.x) < 1 && Math.abs(panSaved.zoom - panned.zoom) < 0.001,
+        'the device saves the panned camera');
+    // Keep the new flower in reach for the touch tests below.
+    await touch('touchStart', 110, 150);
+    await touch('touchMove', 110 + openPan.x - panned.x, 150);
+    await touch('touchEnd', 110 + openPan.x - panned.x, 150);
+    await mpage.waitForTimeout(320);
 
     // The board hidden on a phone: a tap on a flower shows that flower's one
     // cell beside it, a second tap writes in it, a hold opens its menu, and a
@@ -2635,7 +2601,6 @@ async function scenario(browser, errors) {
     await tapAt('.garden-board-toggle');
     await mpage.waitForFunction(() => document.documentElement.dataset.board === 'hidden');
     await gardenSettled(mpage);
-    await mpage.waitForTimeout(300); // the camera follows the pane growing
     const phoneFlower = await partSpot(mpage, '.garden-flower-part');
     assert(phoneFlower, 'no flower to tap with the board hidden');
     await touch('touchStart', phoneFlower.x, phoneFlower.y);
@@ -2714,42 +2679,23 @@ async function scenario(browser, errors) {
     await peekGone(mpage, 'a finger panning the garden');
     await mpage.waitForTimeout(500); // the camera settles
     await pinChip();
-    const pinch = (spread) => [{ x: 195 - spread, y: 300, id: 0 }, { x: 195 + spread, y: 300, id: 1 }];
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pinch(30) });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(45) });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(60) });
+    const [chipX, chipY] = await center('.garden-peek-chip.is-visible');
+    const pinch = (spread, x = 195, y = 90) => [{ x: x - spread, y, id: 0 }, { x: x + spread, y, id: 1 }];
+    const beforePinch = await camera();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pinch(30, chipX, chipY) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(45, chipX, chipY) });
+    assert((await camera()).zoom > beforePinch.zoom, 'two fingers on a preview can zoom the garden');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(30, chipX, chipY) });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await peekGone(mpage, 'two fingers pinching the garden');
     await mpage.waitForTimeout(500);
 
-    // In pan view, only the chip's pin control takes input.
-    await tapAt('.garden-pan-toggle');
-    await mpage.waitForSelector('.garden-pan-layer .garden-canvas-viewport', { state: 'attached' });
-    await gardenSettled(mpage);
-    const panFlower = await partSpot(mpage, '.garden-flower-part');
-    assert(panFlower, 'no flower to tap in pan view');
-    await touch('touchStart', panFlower.x, panFlower.y);
-    await touch('touchEnd', panFlower.x, panFlower.y);
-    await mpage.waitForTimeout(200);
-    const panChip = await chipState(mpage);
-    console.log('pan view chip:', panChip);
-    assert(panChip.count === 1 && panChip.text === 'Phone flower grown' && panChip.inPanLayer && panChip.inView && !panChip.overlapsPart && panChip.rings === 1,
-        `a tap on a flower in pan view should show its cell: ${JSON.stringify(panChip)}`);
-    assert(panChip.pointer === 'none', `the chip in pan view only shows: ${JSON.stringify(panChip)}`);
-    await shot(mpage, '04c-mobile-pan-peek.png');
-    // What a second tap on it would be off pan view (touch.ts): a double-click.
-    await mpage.$eval('.garden-peek-chip.is-visible', (el) => el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 })));
-    await mpage.waitForTimeout(100);
-    const panAfterDblclick = await chipState(mpage);
-    assert(panAfterDblclick.count === 1 && !panAfterDblclick.editing, `the chip in pan view must not be written in: ${JSON.stringify(panAfterDblclick)}`);
-    await touch('touchStart', panFlower.x, panFlower.y);
-    await mpage.waitForTimeout(600);
-    await touch('touchEnd', panFlower.x, panFlower.y);
-    await mpage.waitForTimeout(200);
-    assert(!(await mpage.$('.garden-context-menu')) && (await chipState(mpage)).count === 1, 'a hold in pan view shows the chip and no menu');
+    await pinChip();
+    const pinnedId = (await chipState(mpage)).id;
+    await shot(mpage, '04c-mobile-peek.png');
     const phoneFrame = await pinFrame(mpage, '.garden-peek-chip.is-visible');
     await tapAt('.garden-peek-pin');
-    await mpage.waitForSelector('.garden-pan-layer .garden-pin');
+    await mpage.waitForSelector('.garden-pin');
     assert.deepEqual(await pinFrame(mpage), phoneFrame, 'a tap pins the frame exactly where it was');
     const anchor = await canvasPoint(mpage);
     const noteAnchor = await canvasPoint(mpage, '.garden-pin-body');
@@ -2781,7 +2727,7 @@ async function scenario(browser, errors) {
     await tapAt('.garden-pin-edit');
     await mpage.fill('.garden-pin textarea', 'Discard this draft');
     await mpage.keyboard.press('Escape');
-    assert(await mpage.isVisible('.garden-pan-layer .garden-pin-edit'), 'Escape cancels the draft without leaving pan view');
+    assert(await mpage.isVisible('.garden-pin-edit'), 'Escape cancels the draft and keeps the note open');
     await tapAt('.garden-pin-edit');
     assert.equal(await mpage.inputValue('.garden-pin textarea'), '');
     await mpage.fill('.garden-pin textarea', 'Before the weekend\n- [ ] Water the plants\n- Bring compost');
@@ -2793,16 +2739,11 @@ async function scenario(browser, errors) {
     await tapAt('.garden-pin-title');
     assert.equal(await mpage.isVisible('.garden-pin-body'), false, 'tap the title to fold the pinned note');
     assert.deepEqual(await pinFrame(mpage), beforeFold, 'folding does not move the note');
-    await mpage.focus('.garden-pin-title');
-    await mpage.keyboard.press('Escape');
-    await mpage.waitForSelector('.garden-pan-layer', { state: 'detached' });
-    await tapAt('.garden-pan-toggle');
-    await mpage.waitForSelector('.garden-pan-layer .garden-pin');
-    samePoint(await canvasPoint(mpage), anchor, 'returning to pan view restores the canvas anchor');
+    await checkBoardToggle(mpage);
+    samePoint(await canvasPoint(mpage), anchor, 'the board preserves the canvas anchor');
     await tapAt('.garden-pin-jump');
-    await mpage.waitForFunction(() => !document.querySelector('.garden-pan-layer'));
     await mpage.waitForFunction(() => document.documentElement.dataset.board === 'shown');
-    await mpage.waitForSelector(`.garden-item.is-selected[data-id="${panFlower.itemId}"]`);
+    await mpage.waitForSelector(`.garden-item.is-selected[data-id="${pinnedId}"]`);
     await peekGone(mpage, 'jump to board from a pinned note');
 
     // Everything was saved.
@@ -2826,13 +2767,13 @@ async function scenario(browser, errors) {
     await mpage.fill('.garden-pin textarea.is-editing', 'Save through reload');
     await mpage.reload({ waitUntil: 'networkidle' });
     await mpage.locator('.garden-pin-body').getByText('Save through reload', { exact: true }).waitFor();
-    await tapAt('.garden-pan-toggle');
-    await mpage.waitForSelector('.garden-pan-layer .garden-pin');
+    await tapAt('.garden-board-toggle');
+    await mpage.waitForSelector('.garden-pin');
     samePoint(await canvasPoint(mpage), anchor, 'the canvas anchor survives reload and a shorter pane');
     samePoint(await canvasSize(mpage, '.garden-pin'), sizes.get('.garden-pin'), 'the scale survives a reload');
     await tapAt('.garden-pin-remove');
     await mpage.waitForSelector('.garden-pin', { state: 'detached' });
-    assert.equal(await mpage.locator(`.garden-item[data-id="${panFlower.itemId}"]`).count(), 1, 'unpinning keeps the task');
+    assert.equal(await mpage.locator(`.garden-item[data-id="${pinnedId}"]`).count(), 1, 'unpinning keeps the task');
 
     // Reproduce a preview touching the lower edge. Wrapping the title in
     // its new controls must not push the frame up when the note opens.
@@ -3699,29 +3640,31 @@ async function accountScenario(browser, errors) {
     assert.match(await problem.textContent(), /Garden view failed/);
     await problem.tap();
     assert.equal(await problem.count(), 0);
+    await checkBoardToggle(phone);
+    await phone.tap('.garden-board-toggle');
     await phone.$eval('.kanban-scroll-container .garden-item[data-id="s_long"]', (el) => el.scrollIntoView({ block: 'center' }));
     await phone.waitForTimeout(300);
     const iphone = await assigneeGeometry(phone, ['f_one', 's_four', 's_plain', 's_long', 'r_gone', 'm_me']);
     checkAssignees(iphone, 'iPhone');
     await shot(phone, '15-assignees-iphone.png');
 
-    // The same bell works in pan view. Reading one row there keeps the garden in place.
+    // The same bell works with the board hidden.
     const inbox = phone.locator('.garden-notifications-panel');
-    await phone.tap('.garden-pan-toggle');
-    const panBell = phone.locator('.garden-pan-layer .garden-bell-toggle');
-    await panBell.tap();
-    const bellBounds = await panBell.boundingBox();
-    const panBounds = await inbox.boundingBox();
-    assert(panBounds.y >= bellBounds.y + bellBounds.height && panBounds.height <= phone.viewportSize().height * 0.55);
-    assert.equal(await panBell.locator('.garden-bell-badge').textContent(), '2');
+    await phone.tap('.garden-board-toggle');
+    const mobileBell = phone.locator('.garden-bell-toggle');
+    await mobileBell.tap();
+    const bellBounds = await mobileBell.boundingBox();
+    const inboxBounds = await inbox.boundingBox();
+    assert(inboxBounds.y >= bellBounds.y + bellBounds.height && inboxBounds.height <= phone.viewportSize().height * 0.55);
+    assert.equal(await mobileBell.locator('.garden-bell-badge').textContent(), '2');
     await inbox.getByRole('button', { name: /Mark as read.*Bo assigned you/ }).tap();
     await phone.waitForFunction(() => document.querySelector('.garden-bell-badge')?.textContent === '1');
     assert.deepEqual(phoneState.marked, [phoneState.notifications[1].id]);
     assert.equal(await inbox.locator('.garden-notification').count(), 2);
     assert.equal(await inbox.locator('.garden-notification.is-unread .garden-notification-title').textContent(), 'Ana assigned you');
-    await panBell.tap();
+    await mobileBell.tap();
     await inbox.waitFor({ state: 'detached' });
-    await phone.tap('.garden-pan-exit');
+    await phone.tap('.garden-board-toggle');
 
     // A real finger drag on the unread row must never open the assigned cell.
     await phone.tap('#app .garden-bell-toggle');

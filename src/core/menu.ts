@@ -155,8 +155,7 @@ export function openMenu(
     const onOutside = (e: Event) => {
         if (!menu.contains(e.target as Node)) close();
     };
-    // Escape closes the menu and nothing under it: not the chip or the pan view
-    // it was opened over, nor a modal.
+    // Escape closes only the topmost menu.
     const onEscape = (e: KeyboardEvent) => {
         if (e.key !== 'Escape') return;
         e.stopPropagation();

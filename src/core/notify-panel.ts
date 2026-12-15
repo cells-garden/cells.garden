@@ -65,7 +65,6 @@ export class NotificationBell {
         if (this.center !== center) this.close?.();
         this.center = center;
         this.el.hidden = !center;
-        this.el.ownerDocument.documentElement.toggleAttribute('data-bell', !!center);
         const count = badgeText(center?.unread ?? 0);
         const badge = this.el.querySelector('.garden-bell-badge');
         if (count) (badge ?? this.el.createSpan('garden-bell-badge')).setText(count);
@@ -82,7 +81,6 @@ export class NotificationBell {
         const panel = host.createDiv({
             cls: 'garden-notifications-panel', attr: { role: 'dialog', 'aria-label': 'Notifications', tabindex: '-1' },
         });
-        panel.toggleClass('is-pan', !!this.el.closest('.garden-pan-layer'));
         this.el.setAttribute('aria-expanded', 'true');
         const close = this.close = () => {
             unwatch();

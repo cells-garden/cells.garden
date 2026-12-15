@@ -1801,8 +1801,7 @@
     margin-right: auto;
 }
 
-/* One cell over the garden while the board is hidden, and in pan view
-   (garden.ts, peeking): the cell of the part under the pointer, or of the one
+/* One cell over the garden while the board is hidden: the cell of the part under the pointer, or of the one
    tapped, in the board's own look, beside its part and never on it. Pinned, it
    takes the pointer: a double-click or a second tap writes in it, a right-click
    or a hold opens the cell's menu. */
@@ -1908,15 +1907,6 @@
 .garden-peek-chip > .garden-assignees {
     align-self: center;
     margin-left: 3px;
-}
-
-/* Pan view keeps every touch for the garden: there the chip only shows, and
-   looks it. */
-.garden-pan-layer .garden-peek-chip,
-.garden-pan-layer .garden-peek-chip.is-selected {
-    pointer-events: none;
-    border-color: var(--background-modifier-border);
-    box-shadow: none;
 }
 
 @media (pointer: coarse) {
@@ -2274,10 +2264,6 @@
     border: 1px solid var(--background-modifier-border);
     border-radius: 10px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
-}
-
-.garden-notifications-panel.is-pan {
-    --inbox-top: calc(var(--corner-top) + 48px);
 }
 
 .garden-notifications-head {

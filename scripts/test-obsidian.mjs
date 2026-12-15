@@ -6,7 +6,7 @@
 // loads, the Open garden command puts the garden in a tab with the sign-in pill, the vault
 // import command brings a Garden-Cells/ plant in, the garden keeps its device
 // storage in the vault, practice is isolated, sync uses a simulated account, a plant's
-// menu changes its hue, pan view lifts the garden out of its tab and back, and
+// menu changes its hue, toggling the board leaves the scene in place, and
 // Obsidian closing the tab tears the garden down without errors. Run with
 // "npm run test:obsidian".
 
@@ -341,41 +341,21 @@ try {
     assert((await page.$('.garden-context-menu')) === null, 'Enter should close the plant menu');
     console.log('test-obsidian: plant hue saved from the menu');
 
-    // Pan view lifts the garden out of its tab, even out of a leaf that traps
-    // position: fixed (a transform does, as Obsidian's leaves can), over the
-    // whole window, and puts it back exactly where it was.
-    const pan = await page.evaluate(async () => {
-        const leaf = document.querySelector('.workspace-leaf-content');
+    // Even in a transformed workspace leaf, the garden stays in its own tab.
+    await page.locator('.workspace-leaf-content').evaluate(leaf => {
         leaf.style.inset = '60px 0 40px 0';
         leaf.style.transform = 'translateZ(0)';
-        const host = document.querySelector('.cells-garden-host');
-        const content = host.querySelector(':scope > .view-content');
-        const next = content.nextSibling;
-        const canvas = () => content.querySelector('.garden-canvas-viewport').getBoundingClientRect();
-        const before = canvas().height;
-        // The button shows on touch screens only; this window has a mouse.
-        host.querySelector('.garden-pan-toggle').click();
-        const layer = document.querySelector('body > .garden-pan-layer');
-        const r = canvas();
-        const open = {
-            lifted: !!layer && layer.contains(content) && !host.contains(content),
-            canvas: [r.left, r.top, r.width, r.height],
-            window: [0, 0, innerWidth, innerHeight],
-        };
-        layer?.querySelector('.garden-pan-exit')?.click();
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-        return {
-            open,
-            back: content.parentNode === host && content.nextSibling === next,
-            layerGone: !document.querySelector('.garden-pan-layer'),
-            canvas: [before, canvas().height],
-        };
     });
-    console.log('test-obsidian: pan view', pan);
-    assert(pan.open.lifted, 'pan view should lift the garden out of its tab');
-    assert.deepEqual(pan.open.canvas, pan.open.window, 'pan view should cover the whole window, not the leaf');
-    assert(pan.back && pan.layerGone, 'leaving pan view should put the garden back where it was');
-    assert(Math.abs(pan.canvas[0] - pan.canvas[1]) <= 1, `the garden pane changed size after pan view: ${pan.canvas}`);
+    await page.waitForTimeout(250);
+    assert.equal(await page.locator('.garden-pan-toggle, .garden-pan-layer, .garden-pan-exit').count(), 0);
+    const scene = page.locator('.cells-garden-host > .view-content .garden-world');
+    const beforeToggle = await scene.boundingBox();
+    for (const shown of [false, true]) {
+        await page.locator('.garden-board-toggle').click();
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator('.garden-bottom-half').isVisible(), shown);
+        assert.deepEqual(await scene.boundingBox(), beforeToggle, 'showing or hiding the board must not move the garden');
+    }
 
     // The browser can return after the user closed the view. Reopen it with
     // the stored verifier and only one live set of listeners.

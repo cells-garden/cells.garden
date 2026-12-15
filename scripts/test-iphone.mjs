@@ -80,6 +80,14 @@ try {
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.equal(await board.getAttribute('aria-expanded'), expanded);
         assert.deepEqual(await scene.boundingBox(), launch);
+        if (expanded === 'true') {
+            const column = await page.locator('.project-column').boundingBox();
+            assert(Math.abs(column.x + column.width / 2 - width / 2) <= 1,
+                'the first reveal must centre a single column without clipping its text');
+            const seed = await page.locator('.seed-cell').boundingBox();
+            const add = await page.locator('.add-column-btn').first().boundingBox();
+            assert(Math.abs(add.y - seed.y) <= 1, 'the add button must line up with the seed when the board opens');
+        }
     }
     await checkMovingPin(page);
     assert.deepEqual(errors, []);
@@ -90,6 +98,11 @@ try {
 }
 
 async function checkMovingPin(page) {
+    // The tutorial gives one random mineral a glint. It can sit directly
+    // behind the translucent note, so hold its brightness while comparing.
+    await page.locator('.has-frost-glint').evaluateAll(parts => {
+        for (const part of parts) for (const animation of part.getAnimations()) animation.pause();
+    });
     // Sample the soil beside the same tutorial note before and after each drag.
     // Both the moving worm and its independently painted tunnels can show
     // through the paper. Keep the note and its surroundings pixel-exact.

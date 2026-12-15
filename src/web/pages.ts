@@ -42,7 +42,7 @@ export async function tutorialPage(host: HTMLElement) {
     const store = new LocalStore(`${LOCAL_KEY}/tutorial`, tutorialGarden);
     const app = new GardenApp(store);
     // Show the instructions on entry without changing the saved preference.
-    new BoardToggleButton(host, { startShown: true });
+    new BoardToggleButton(host, app, { startShown: true });
     await app.mount(host);
     window.garden = app;
     installTouchAdapter(host);

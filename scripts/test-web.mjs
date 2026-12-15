@@ -932,6 +932,16 @@ async function smallBoardScenario(browser, errors) {
         await page.reload({ waitUntil: 'networkidle' });
         await gardenSettled(page);
         assert(Math.abs(await position() - panned) <= 1, 'a one-plant board keeps its pan across a reload');
+        const toggle = page.locator('.garden-board-toggle');
+        await toggle.click();
+        await page.evaluate(() => window.garden.view.onOpen());
+        await toggle.click();
+        assert(Math.abs(await position() - panned) <= 1, 'a hidden redraw preserves the board pan');
+        await toggle.click();
+        await page.reload({ waitUntil: 'networkidle' });
+        await gardenSettled(page);
+        await toggle.click();
+        assert(Math.abs(await position() - panned) <= 1, 'reopening after a hidden reload preserves the board pan');
         if (mobile) {
             // Tap the worm where it appears, then draw on the soil.
             const worm = page.locator('.garden-worm-hitbox');

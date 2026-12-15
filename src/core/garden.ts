@@ -591,18 +591,37 @@ export class GardenView extends View {
     // wide New Tab page would leave the world off-screen in a 360px side panel. Kept in
     // localStorage on this device only, never in the synced garden blob.
     private _viewStateKey = 'cells.garden/view/' + (this.contentEl.ownerDocument.documentElement.dataset.context || 'web');
+    private boardScroll = { left: 0, top: 0 };
+
+    // A board with display:none reports zero scroll offsets and column sizes.
+    // Capture its position before hiding it, including a pan in the last frame.
+    rememberBoardScroll() {
+        const board = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
+        if (!board?.clientWidth) return;
+        this.boardScroll = { left: board.scrollLeft - this.boardOrigin(board), top: board.scrollTop };
+    }
+
+    revealBoard() {
+        const board = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
+        if (!board?.clientWidth) return;
+        // A phone can start with the board hidden, or sync while it is closed.
+        // Measure before a pin jump scrolls its target into view.
+        this.syncKanbanSeedLine(board);
+        board.scrollLeft = this.boardOrigin(board) + this.boardScroll.left;
+        board.scrollTop = this.boardScroll.top;
+    }
 
     private saveViewState() {
         if (this.openCell) return; // A Notion block has its own size and task source.
-        const scrollContainer = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
+        this.rememberBoardScroll();
         const viewport = this.viewport;
         const ratio = viewport ? this.groundScreenRatio(viewport) : null;
         const state: ViewState = {
             zoom: this.zoom,
             translateX: this.currentTranslateX,
             translateY: this.currentTranslateY,
-            kanbanScrollLeft: scrollContainer ? scrollContainer.scrollLeft - this.boardOrigin(scrollContainer) : 0,
-            kanbanScrollTop: scrollContainer ? scrollContainer.scrollTop : 0,
+            kanbanScrollLeft: this.boardScroll.left,
+            kanbanScrollTop: this.boardScroll.top,
             viewportWidth: viewport?.offsetWidth || undefined,
             viewportHeight: viewport?.offsetHeight || undefined,
             groundRatio: ratio !== null ? ratio : undefined,
@@ -1567,6 +1586,7 @@ export class GardenView extends View {
                 this.zoom = persistedState.zoom;
                 this.currentTranslateX = persistedState.translateX;
                 this.currentTranslateY = persistedState.translateY;
+                this.boardScroll = { left: persistedState.kanbanScrollLeft, top: persistedState.kanbanScrollTop };
                 // There may be no board to sample on a cold start.
                 scrollStates.selectors.push({
                     selector: '.kanban-scroll-container[0]',

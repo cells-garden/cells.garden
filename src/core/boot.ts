@@ -152,7 +152,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     app.accounts = !!config;
 
     // Apply the stored board state before the camera measures its first frame.
-    const board = new BoardToggleButton(host);
+    const board = new BoardToggleButton(host, app);
     const stopScene = followDocument(host, (doc, signal) => {
         applyScene(doc, signal);
         board.restoreVisibility();

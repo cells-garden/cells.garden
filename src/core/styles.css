@@ -1278,6 +1278,8 @@ body.garden-resizing-board { cursor: row-resize; user-select: none; }
 .kanban-scroll-container:not(.is-empty)::before,
 .kanban-scroll-container:not(.is-empty)::after {
     content: '';
+    /* WebKit omits a zero-height trailing spacer from the scroll width. */
+    height: 1px;
     flex: 0 0 max(0px, 70% - var(--garden-column-count, 0) * var(--garden-column-width, 255px) / 2 - 44px);
 }
 

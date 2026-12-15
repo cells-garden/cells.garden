@@ -13,11 +13,11 @@
     <main id="root" aria-busy="true">
         <div class="garden-scene" role="region" aria-label="Garden" hidden></div>
         <details class="garden-options">
-            <summary><img width="17" height="17" alt="" src="../../public/icon-192.png"><span id="task-source">cells.garden</span></summary>
+            <summary><img width="17" height="17" alt="" src="../../public/icon-192.png"><span id="garden-source">cells.garden</span></summary>
             <nav aria-label="Garden options">
                 <a id="notion" target="_blank" rel="noopener noreferrer" hidden>Open in Notion</a>
                 <button type="button" id="refresh" hidden>Refresh</button>
-                <button type="button" id="change" hidden>Change database</button>
+                <button type="button" id="change" hidden>Switch garden</button>
                 <button id="help" type="button">Help</button>
                 <a href="/notion/privacy/">Privacy</a>
                 <a href="/notion/terms/">Terms of use</a>
@@ -28,27 +28,24 @@
         <a class="primary" id="connect" href="/api/notion/start" hidden>Connect Notion</a>
         <div class="workspace">
             <section id="setup" aria-labelledby="setup-title" hidden>
-                <h1 id="setup-title">Choose a task database</h1>
-                <p>Only databases you shared with cells.garden appear here.</p>
+                <h1 id="setup-title">Choose a garden</h1>
+                <p>Each page in the database grows into a cell. Tap a cell to open its page in Notion.</p>
                 <form id="choose">
-                    <label for="source">Database</label>
+                    <label for="source">Notion database</label>
                     <select id="source" required></select>
                     <button id="more-sources" type="button" hidden>Show more databases</button>
-                    <label for="field">Completion checkbox</label>
-                    <select id="field" disabled required></select>
-                    <p id="field-help" role="status"></p>
                     <div class="actions">
                         <button class="primary" id="open" type="submit" disabled>Open garden</button>
                         <button id="cancel" type="button">Cancel</button>
                     </div>
                 </form>
-                <p class="hint"><button id="reload" type="button">Refresh databases</button> · <a href="/api/notion/start">Choose pages in Notion</a></p>
+                <p class="hint"><button id="reload" type="button">Refresh databases</button> · <a href="/api/notion/start">Share a database in Notion</a></p>
             </section>
         </div>
         <div class="garden-messages">
-            <p id="task-status" role="status"></p>
-            <p id="task-error" role="alert"></p>
-            <button type="button" id="task-more" hidden>Show more plants</button>
+            <p id="garden-status" role="status"></p>
+            <p id="garden-error" role="alert"></p>
+            <button type="button" id="garden-more" hidden>Show more plants</button>
             <p id="notice" role="status"></p>
             <button id="retry" type="button" hidden>Try again</button>
         </div>
@@ -56,17 +53,17 @@
     <dialog id="instructions" aria-labelledby="instructions-title">
         <h2 id="instructions-title">Set up your garden</h2>
         <ol>
-            <li>In Notion, add a checkbox property to a task database. Each row needs a title.</li>
-            <li>Choose <strong>Connect Notion</strong> and select the database. Sharing a parent page also shares its children.</li>
-            <li>Choose the database and completion checkbox here, then select <strong>Open garden</strong>.</li>
+            <li>Select <strong>Connect Notion</strong> and choose your workspace.</li>
+            <li>Share the database you want to grow. Sharing a parent page also shares its children.</li>
+            <li>Choose a database and select <strong>Open garden</strong>.</li>
         </ol>
-        <p>Tap a cell to open its page in Notion. Checking the box in Notion moves a mineral above ground. Every ten pages start a new plant.</p>
-        <p>The sample shows what a garden looks like before you connect. Choose Disconnect in the garden menu to remove access.</p>
+        <p>Each cell opens its original page in Notion. Add pages there to grow the garden.</p>
+        <p>Tap the garden name to switch gardens or disconnect.</p>
         <form method="dialog"><button class="primary">Close</button></form>
     </dialog>
     <dialog id="confirm" aria-labelledby="confirm-title">
         <h2 id="confirm-title">Disconnect Notion?</h2>
-        <p>This revokes the connection for this sign-in and clears the garden session. Your tasks stay in Notion.</p>
+        <p>This revokes the connection for this sign-in and clears the garden session. Your pages stay in Notion.</p>
         <form method="dialog" class="actions"><button value="cancel">Cancel</button><button class="primary" value="disconnect">Disconnect</button></form>
     </dialog>
     <script type="module" src="./main.ts"></script>

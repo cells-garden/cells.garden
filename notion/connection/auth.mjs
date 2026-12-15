@@ -1,5 +1,5 @@
 // Only the server exchanges authorization codes. Neither API credentials
-// nor task content belong in a URL, browser storage or a diagnostic.
+// nor page content belong in a URL, browser storage or a diagnostic.
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const API = 'https://api.notion.com/v1/';

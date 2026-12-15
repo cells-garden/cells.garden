@@ -11,15 +11,14 @@ worker.customBlock('garden', {
     command: 'npx vite build',
     output: 'dist',
     dataSources: {
-        tasks: {
-            name: 'Tasks',
+        garden: {
+            name: 'Garden',
             properties: {
-                title: { name: 'Task name', type: 'title' },
-                done: { name: 'Done', type: 'checkbox' },
+                title: { name: 'Name', type: 'title' },
             },
         },
     },
     grants: [
-        { action: 'page.read', resource: 'data_source:tasks' },
+        { action: 'page.read', resource: 'data_source:garden' },
     ],
 });

@@ -36,7 +36,7 @@ body {
 }
 .garden-options summary::-webkit-details-marker { display: none; }
 .garden-options summary img { image-rendering: pixelated; }
-#task-source { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#garden-source { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .garden-options nav {
     display: grid;
     gap: 1px;

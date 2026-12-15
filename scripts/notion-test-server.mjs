@@ -9,9 +9,8 @@ import { handle } from '../notion/connection/server.mjs';
 export const source = '10101010-0000-4000-8000-000000000001';
 const second = '10101010-0000-4000-8000-000000000002';
 const db = '10101010-0000-4000-8000-000000000003';
-export const box = '%3AxDN';
 const texts = plain_text => [{ plain_text }];
-const fixture = JSON.parse(readFileSync(new URL('../notion/fixtures/worker_tasks.json', import.meta.url)));
+const fixture = JSON.parse(readFileSync(new URL('../notion/fixtures/worker_garden.json', import.meta.url)));
 const options = [
     { object: 'data_source', id: source, title: texts('Windowsill herbs') },
     { object: 'data_source', id: second, title: texts('Reading list') },
@@ -27,7 +26,6 @@ export async function testConnection() {
         last_edited_time: '2026-01-01T00:00:00Z', parent: { data_source_id: source, database_id: db },
         properties: {
             Name: { type: 'title', id: 'title', title: texts(row.title) },
-            Finished: { type: 'checkbox', id: box, checkbox: row.done },
             Extra: { type: 'rich_text', rich_text: texts('private-unmapped-column') },
         },
     }));
@@ -70,34 +68,20 @@ export async function testConnection() {
                 if (path.startsWith('/v1/data_sources/') && init.method === 'GET') {
                     const item = options.find(source => path.endsWith(source.id));
                     if (!item) return new Response(null, { status: 404 });
-                    const properties = { Name: { id: 'title', type: 'title', name: 'Name' } };
-                    if (item.id === source) {
-                        properties.Finished = { name: 'Finished', type: 'checkbox', id: box };
-                        properties.Urgent = { name: 'Urgent', type: 'checkbox', id: 'second' };
-                    }
-                    return Response.json({ ...item, parent: { database_id: db }, properties });
+                    const properties = { [item.id === source ? 'Name' : 'Book']: { id: 'title', type: 'title', name: item.id === source ? 'Name' : 'Book' } };
+                return Response.json({ ...item, parent: { database_id: db }, properties });
                 }
                 if (path === '/v1/data_sources/' + source + '/query') {
                     assert.equal(init.method, 'POST');
-                    assert.deepEqual(url.searchParams.getAll('filter_properties'), ['title', box]);
+                    assert.deepEqual(url.searchParams.getAll('filter_properties'), ['title']);
                     const offset = Number(body.start_cursor || 0);
                     const end = offset + body.page_size;
                     events.reading = true;
                     events.reads++;
                     return Response.json({ results: rows.slice(offset, end), has_more: rows.length > end, next_cursor: String(end) });
                 }
-                const row = rows.find(row => path === '/v1/pages/' + row.id);
-                assert(row);
-                if (init.method === 'GET') assert.deepEqual(url.searchParams.getAll('filter_properties'), [box]);
-                else {
-                    assert.equal(init.method, 'PATCH');
-                    const done = body.properties[box].checkbox;
-                    assert.equal(typeof done, 'boolean');
-                    assert.deepEqual(body, { properties: { [box]: { checkbox: done } } });
-                    row.properties.Finished.checkbox = done;
-                    events.writes++;
-                }
-                return Response.json(row);
+                if (init.method === 'PATCH') events.writes++;
+                assert.fail('Unexpected Notion request');
             } catch (error) {
                 events.errors.push(error);
                 throw error;

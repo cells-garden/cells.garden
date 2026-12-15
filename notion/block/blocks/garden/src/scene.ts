@@ -3,10 +3,9 @@ import { GardenApp } from '../../../../../src/core/app';
 import { GardenView } from '../../../../../src/core/garden';
 import { simpleHash, type ProjectData } from '../../../../../src/core/model';
 
-export interface GardenTask {
+export interface GardenPage {
     id: string;
     title: string;
-    isComplete: boolean;
 }
 
 // Limit each plant's height so even a long database fits a short inline block.
@@ -22,25 +21,27 @@ export function createScene(host: HTMLElement, openPage: (pageId: string) => voi
     app.view = view;
     let fingerprint: string | undefined;
     return {
-        update(tasks: readonly GardenTask[]) {
-            const next = JSON.stringify(tasks.map(t => [t.id, t.title, t.isComplete]));
+        update(pages: readonly GardenPage[]) {
+            const next = JSON.stringify(pages.map(t => [t.id, t.title]));
             if (next === fingerprint) return;
             fingerprint = next;
-            rows = new Set(tasks.map(t => t.id));
+            rows = new Set(pages.map(t => t.id));
             const plants: ProjectData[] = [];
-            for (let i = 0; i < tasks.length; i += PER_PLANT) {
+            for (let i = 0; i < pages.length; i += PER_PLANT) {
                 const order = plants.length;
                 const plant: ProjectData = {
-                    id: 'group_' + order, name: 'Tasks', seed: 'Tasks', order, plantType: 'plant_1',
+                    id: 'group_' + order, name: 'Garden', seed: 'Garden', order, plantType: 'plant_1',
                     seedImagePath: 'seeds/seed1.png', hue: 0, standby: false,
                     stem: [], minerals: [], flowers: [], roots: [],
                 };
-                for (const task of tasks.slice(i, i + PER_PLANT)) {
-                    const zone = task.isComplete ? 'stem' : 'minerals';
-                    const imagePath = task.isComplete
+                // Alternate new cells above and below ground. The position is
+                // purely visual and needs no extra property on the page.
+                for (const [index, page] of pages.slice(i, i + PER_PLANT).entries()) {
+                    const zone = index % 2 === 0 ? 'stem' : 'minerals';
+                    const imagePath = zone === 'stem'
                         ? app.assetManager.getPlantTypeImagePath('stem', plant.plantType, plant.stem.length) ?? undefined
-                        : 'minerals/mineral' + (simpleHash(task.id) % 12 + 1) + '.png';
-                    plant[zone].push({ id: task.id, content: task.title, isComplete: task.isComplete, imagePath });
+                        : 'minerals/mineral' + (simpleHash(page.id) % 12 + 1) + '.png';
+                    plant[zone].push({ id: page.id, content: page.title, isComplete: false, imagePath });
                 }
                 plants.push(plant);
             }

@@ -43,7 +43,7 @@ dialog::backdrop { background: rgb(0 0 0 / 46%); }
 dialog li { margin-bottom: 10px; }
 dialog .actions { justify-content: flex-end; }
 #choose label { display: block; margin-top: 16px; font-weight: 550; }
-#choose select { width: 100%; margin-top: 5px; background: var(--bg-base); border: 1px solid var(--border-primary); padding: 9px; border-radius: 6px; }
+#choose select { width: 100%; margin-top: 5px; background: var(--bg-base); border: 1px solid var(--border-primary); border-radius: 6px; padding: 9px; }
 #choose .actions { margin-top: 18px; }
 @media (max-width: 740px) {
     select { font-size: 16px; }

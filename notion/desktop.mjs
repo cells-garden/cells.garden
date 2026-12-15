@@ -1,5 +1,5 @@
-// Local companion for a Notion task source. The browser only sees task
-// titles, page IDs and checkbox values. The Notion CLI owns the sign-in.
+// Read the page titles and identifiers for a local garden. The Notion CLI
+// owns the sign-in and the browser has no write route.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -14,7 +14,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 function executable() {
     if (process.platform !== 'win32') return 'ntn';
     // The global npm command on Windows is a script. Invoke its binary
-    // directly so no shell ever parses a task or an API request.
+    // directly so no shell ever parses a page title or an API request.
     const npm = join(process.env.APPDATA ?? '', 'npm/node_modules/ntn/bin/ntn.exe');
     return existsSync(npm) ? npm : 'ntn.exe';
 }
@@ -34,39 +34,38 @@ async function notion(method, path, body, filters = []) {
 
 class Conflict extends Error {}
 
-export function taskSource(sourceId, api = notion) {
+export function gardenSource(sourceId, api = notion) {
     if (!uuid.test(sourceId)) throw new Error('Use a hyphenated Notion data source ID.');
     let databaseId;
     function check(page) {
-        if (typeof page.id !== 'string' || !uuid.test(page.id) || page.parent?.data_source_id !== sourceId || page.in_trash || page.archived
-            || page.properties?.Done?.type !== 'checkbox' || typeof page.properties.Done.checkbox !== 'boolean') {
-            throw new Conflict('Task unavailable or moved.');
+        if (typeof page.id !== 'string' || !uuid.test(page.id) || page.parent?.data_source_id !== sourceId || page.in_trash || page.is_archived || page.archived) {
+            throw new Conflict('Page unavailable or moved.');
         }
     }
 
     return {
         async list(limit) {
             if (!Number.isInteger(limit) || limit < 1 || limit > 999) throw new RangeError();
-            const tasks = [];
+            const pages = [];
             let cursor;
             do {
                 const batch = await api('POST', 'data_sources/' + sourceId + '/query', {
-                    page_size: Math.min(100, limit - tasks.length),
-                    sorts: [{ property: 'Task name', direction: 'ascending' }],
+                    page_size: Math.min(100, limit - pages.length),
+                    sorts: [{ property: 'title', direction: 'ascending' }],
                     ...(cursor ? { start_cursor: cursor } : {}),
-                }, ['title', 'Done']);
+                }, ['title']);
                 for (const page of batch.results) {
                     check(page);
                     if (uuid.test(page.parent.database_id)) databaseId = page.parent.database_id;
-                    const property = page.properties['Task name'];
-                    if (property?.type !== 'title') throw new Conflict('Task name unavailable.');
-                    const title = property.title.map(part => part.plain_text).join('').trim() || 'Untitled task';
-                    tasks.push({ id: page.id, title, isComplete: page.properties.Done.checkbox });
+                    const property = Object.values(page.properties ?? {}).find(p => p.type === 'title');
+                    if (!Array.isArray(property?.title)) throw new Conflict('Page title unavailable.');
+                    const title = property.title.map(part => part.plain_text).join('').trim() || 'Untitled page';
+                    pages.push({ id: page.id, title });
                 }
                 cursor = batch.has_more && batch.next_cursor;
                 if (!batch.results.length) break;
-            } while (cursor && tasks.length < limit);
-            return { tasks, hasMore: Boolean(cursor), databaseId };
+            } while (cursor && pages.length < limit);
+            return { pages, hasMore: Boolean(cursor), databaseId };
         },
     };
 }
@@ -102,7 +101,7 @@ export async function serve(source) {
             const [type, bytes] = assets.get(route);
             return send(200, bytes, type);
         }
-        if (req.method !== 'POST' || route !== 'tasks') return send(404);
+        if (req.method !== 'POST' || route !== 'pages') return send(404);
         if (req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json') return send(403);
         if (!(Number(req.headers['content-length']) <= 256)) return send(413);
         try {
@@ -137,7 +136,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
         console.error('Usage: npm run notion:desktop -- --data-source <uuid> [--open]');
         process.exitCode = 1;
     } else {
-        const { url } = await serve(taskSource(id));
+        const { url } = await serve(gardenSource(id));
         if (args.includes('--open')) {
             const command = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
             spawn(command, [url], { windowsHide: true, stdio: 'ignore' }).on('error', () => console.log(url));

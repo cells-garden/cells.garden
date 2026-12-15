@@ -2,11 +2,11 @@
 
 | Goal | Start here |
 | --- | --- |
-| Connect a task database from your browser | [Notion connection](#notion-connection) |
+| Grow a garden from a Notion database in your browser | [Notion connection](#notion-connection) |
 | Grow a live garden inside a Notion page | [Native block](#native-block) |
-| Work with live tasks on a computer without publishing a Worker | [Local garden](#local-garden) |
-| Copy Notion tasks into a garden in the web app, extension or Obsidian | [File import](#file-import) |
-| Try a sample without signing in | [Example file](fixtures/tasks.notion.json) |
+| View your pages locally without publishing a Worker | [Local garden](#local-garden) |
+| Import a snapshot into the web app, extension or Obsidian | [File import](#file-import) |
+| Preview a garden without signing in | [Sample garden](https://dev.cells.garden/notion/) |
 
 ## Notion connection
 
@@ -14,10 +14,10 @@ Open [cells.garden for Notion](https://dev.cells.garden/notion/) to preview the 
 
 On a phone, open the garden in Safari or Chrome. You can save the link as a bookmark on a Notion page. [Notion mobile cannot sign in to an embedded website](https://www.notion.com/help/embed-and-connect-other-apps). Use the same browser when you return to your connected garden.
 
-1. Select **Connect Notion** and choose the workspace. Share the task database itself. Selecting a parent page also grants access to its children.
-2. Pick the database and its completion checkbox. If it has no checkbox, add one in Notion and select **Refresh databases**.
-3. Select **Open garden**. Tap a cell to open its original page. Make changes in Notion. The garden refreshes when you return and every 30 seconds while visible.
-4. Tap the garden name for **Change database**, **Refresh**, **Open in Notion** or **Disconnect**. You can also manage access under **Settings → Connections** in Notion.
+1. Select **Connect Notion** and choose your workspace. Share just the database you want to grow. Sharing a parent page also grants access to its children.
+2. On **Choose a garden**, pick the database and select **Open garden**. The garden uses the existing page titles. You can leave your columns as they are.
+3. Tap a stem or mineral to open its page in Notion. The garden refreshes when you return and every 30 seconds while visible.
+4. Tap the garden name for **Switch garden**, **Refresh**, **Open in Notion** or **Disconnect**. You can also manage access under **Settings → Connections** in Notion.
 
 One plant holds up to ten pages. Use **Show more plants** to load up to 999 rows. See the [privacy policy](https://dev.cells.garden/notion/privacy/) and [terms of use](https://dev.cells.garden/notion/terms/).
 
@@ -25,13 +25,13 @@ One plant holds up to ten pages. Use **Show more plants** to load up to 999 rows
 
 The [public connection](https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview) uses OAuth. The garden only reads pages. The original registration also requests update access. Its registered callback is `https://dev.cells.garden/api/notion/callback`. The server entry point accepts only the `dev` preview on that host. Set `NOTION_CLIENT_ID` and the private `NOTION_CLIENT_SECRET` and `NOTION_SESSION_KEY` values on that branch. The session key is 32 random bytes encoded in hexadecimal. Use Vercel’s Secret type for both private values. Never expose them through a browser environment variable. Rotating the session key signs browsers out.
 
-Run `npm ci`, `npm run build:connection`, `npx playwright install chromium webkit` and `npm run test:connection` from the repository root. Tests use the real callback and encrypted cookies on loopback with a simulated Notion API. They require no credentials. `npm run build:web` also builds the connection into `dist/notion`. The Notion app and the regular garden have separate builds and neither precaches Notion task data.
+Run `npm ci`, `npm run build:connection`, `npx playwright install chromium webkit` and `npm run test:connection` from the repository root. Tests use the real callback and encrypted cookies on loopback with a simulated Notion API. They require no credentials. `npm run build:web` also builds the connection into `dist/notion`. The Notion app and the regular garden have separate builds and neither precaches Notion page data.
 
 ## Native block
 
-The block reads the linked database with the viewer’s permissions. Open a page by selecting a cell in the garden. Each plant holds up to ten pages. Unchecked pages appear as minerals and checked pages become stems.
+The block reads the linked database with the viewer’s permissions. Open a page by selecting a cell in the garden. Each plant holds up to ten pages. Pages alternate between stems and minerals in title order. Both open their original pages.
 
-The garden loads up to 100 active rows in title order. **Show more plants** increases the limit in groups of 100 up to 999. Rows with inaccessible task fields are omitted. Each block instance can use a different data source. The block needs no API token, external network grants or cells.garden account. It keeps its data in Notion.
+The garden loads up to 100 active rows in title order. **Show more plants** increases the limit in groups of 100 up to 999. Rows with inaccessible titles are omitted. Each block instance can use a different data source. The block needs no API token, external network grants or cells.garden account. It keeps its data in Notion.
 
 ### Build and preview
 
@@ -47,7 +47,7 @@ npm run test:notion
 
 The browser check loads the built block and its SDK in an iframe. A local test host supplies sample rows, checks cell links, simulates a change in Notion, then revokes read access. Set `SCREENSHOTS` to an output folder to save desktop and phone captures.
 
-Install the [Notion CLI](https://developers.notion.com/cli/get-started/installation) and run `npm run dev:notion` from the repository root. Open the local dev shell link it prints. The first run adds six example tasks if no local task file exists. Check off **Water the seedlings** in the sample database and watch the plant change. The examples stay on this computer.
+Install the [Notion CLI](https://developers.notion.com/cli/get-started/installation) and run `npm run dev:notion` from the repository root. Open the local dev shell link it prints. The first run adds six plant names if no local garden file exists. Add another page in the sample database and watch the plant grow. The examples stay on this computer.
 
 Use **Workspace** to add rows and **Bindings → Data access** to map a different local source. From a Notion page, you can also use the block URL under **Develop locally** while the server is running. Opening the built HTML on its own cannot provide the Notion host.
 
@@ -62,8 +62,8 @@ ntn workers deploy --local-build --name cells-garden
 ```
 
 1. On a Notion page, type `/cells-garden` and select **cells.garden**.
-2. Open **Data access** in the block settings and connect **Tasks** to your database. Map **Task name** to its title and **Done** to a checkbox. The actual column names can differ.
-3. Give viewers access to the page and its task source. People who can view but cannot edit a row can still open it.
+2. Open **Data access** in the block settings and connect **Garden** to your database. Map **Name** to the title property, whatever its name.
+3. Give viewers access to the page and its database. People who can view but cannot edit a row can still open it.
 
 For subsequent updates use `ntn workers deploy --local-build` in the same project. Build locally so the block can include the shared renderer and artwork from the repository root. Keep the Worker’s `garden` key stable. See Notion’s [Worker reference](https://developers.notion.com/workers/reference/sdk) and [custom block permissions](https://developers.notion.com/custom-blocks/guides/security).
 
@@ -73,12 +73,12 @@ The local garden opens in your browser and uses your signed-in [Notion CLI](http
 
 1. Follow the [build steps](#build-and-preview) and install the Notion CLI.
 2. Run `ntn login` and choose the workspace that holds your database. On Windows, if the CLI cannot find its configuration directory, set `$env:NOTION_HOME = "$HOME/.config/notion"` in PowerShell first.
-3. Use a database with a title called **Task name** and a checkbox called **Done**. Run `ntn datasources resolve <database-id>` and copy the hyphenated data source ID.
+3. Run `ntn datasources resolve <database-id>` and copy the hyphenated data source ID.
 4. From the repository root, run `npm run notion:desktop -- --data-source <data-source-id> --open`. Omit `--open` to print the local URL instead.
 
-Tap a cell to open its page and change **Done** in Notion. The garden refreshes when you return to its window and every 20 seconds while visible. To read changes sooner, open the garden menu and choose **Refresh**. Use **Show more plants** to load 100 more rows at a time, up to 999.
+Tap a cell to open the corresponding page in Notion. The garden refreshes when you return to its window and every 20 seconds while visible. To read changes sooner, open the garden menu and choose **Refresh**. Use **Show more plants** to load 100 more rows at a time, up to 999.
 
-The server listens on this computer only. The CLI keeps the sign-in outside the browser. The browser receives task titles, completion states and IDs for links. Keep the local URL private. Stop the process with Ctrl+C or close the tab and the server exits after an hour without requests.
+The server listens on this computer only. The CLI keeps the sign-in outside the browser. The browser receives page titles and IDs for links. Keep the local URL private. Stop the process with Ctrl+C or close the tab and the server exits after an hour without requests.
 
 ## File import
 

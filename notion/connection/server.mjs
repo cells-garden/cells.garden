@@ -1,5 +1,5 @@
 import { authorization, Problem } from './auth.mjs';
-import { tasks } from './tasks.mjs';
+import { gardenRequest } from './pages.mjs';
 
 async function input(req, origin) {
     if (req.method !== 'POST') throw new Problem(405, 'method');
@@ -51,17 +51,19 @@ export async function handle(req, res, settings) {
             return redirect('/notion/?result=' + await auth.finish(url.searchParams));
         }
         const body = await input(req, origin);
-        if (action === 'session') return json(200, {
-            connected: Boolean(auth.session),
-            binding: auth.session?.binding ?? null,
-        });
+        if (action === 'session') {
+            // Previous sign-ins may also contain an obsolete property binding.
+            const source = auth.session?.binding;
+            const binding = source ? { id: source.id, name: source.name, database: source.database } : null;
+            return json(200, { connected: Boolean(auth.session), binding });
+        }
         if (action === 'disconnect') {
             await auth.disconnect();
             return json(200, { connected: false });
         }
-        return json(200, await tasks(action, auth, body));
+        return json(200, await gardenRequest(action, auth, body));
     } catch (error) {
-        // Never forward Notion errors, task data or request URLs to clients or logs.
+        // Never forward Notion errors, page data or request URLs to clients or logs.
         if (oauth) return redirect('/notion/?result=failed');
         if (error instanceof Problem) return json(error.status, { error: error.message });
         return json(502, { error: 'notion' });

@@ -1,0 +1,36 @@
+{
+  "type": "worker",
+  "name": "Garden",
+  "schema": {
+    "title": {
+      "name": "Name",
+      "type": "title"
+    }
+  },
+  "rows": [
+    {
+      "id": "garden-demo-1",
+      "title": "Basil"
+    },
+    {
+      "id": "garden-demo-2",
+      "title": "Chives"
+    },
+    {
+      "id": "garden-demo-3",
+      "title": "Dill"
+    },
+    {
+      "id": "garden-demo-4",
+      "title": "Mint"
+    },
+    {
+      "id": "garden-demo-5",
+      "title": "Parsley"
+    },
+    {
+      "id": "garden-demo-6",
+      "title": "Thyme"
+    }
+  ]
+}

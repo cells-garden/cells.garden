@@ -8,7 +8,11 @@ import { chromium } from 'playwright';
 import worker from '../notion/block/src/index.ts';
 
 const dist = new URL('../notion/block/blocks/garden/dist/', import.meta.url);
-const fixture = JSON.parse(readFileSync(new URL('../notion/fixtures/tasks.notion.json', import.meta.url)));
+const sample = JSON.parse(readFileSync(new URL('../notion/fixtures/worker_garden.json', import.meta.url)));
+const fixture = {
+    source: { id: '88888888-0000-4000-8000-000000000001', title: 'Herbs' },
+    pages: sample.rows.map(({ title }, i) => ({ title, id: '99999999-0000-4000-8000-' + String(i + 1).padStart(12, '0') })),
+};
 const origin = 'http://127.0.0.1:4176';
 const files = new Map([['/block', new URL('index.html', dist)]]);
 for (const name of readdirSync(new URL('assets/', dist))) files.set('/assets/' + name, new URL('assets/' + name, dist));
@@ -23,15 +27,13 @@ function host({ manifest, fixture }) {
         title: fixture.source.title,
         properties: [
             { id: 'title', key: 'title', type: 'title', name: 'Name' },
-            { id: 'check', key: 'done', type: 'checkbox', name: 'Completed' },
         ],
     };
-    const rows = fixture.tasks.map(task => ({
-        object: 'page', id: task.id, is_archived: false, in_trash: false,
-        parent: { type: 'data_source_key', key: 'tasks' },
+    const rows = fixture.pages.map(entry => ({
+        object: 'page', id: entry.id, is_archived: false, in_trash: false,
+        parent: { type: 'data_source_key', key: 'garden' },
         properties: [
-            { id: 'title', key: 'title', type: 'title', title: [{ type: 'text', plain_text: task.title, text: { content: task.title } }] },
-            { id: 'check', key: 'done', type: 'checkbox', checkbox: task.isComplete },
+            { id: 'title', key: 'title', type: 'title', title: [{ type: 'text', plain_text: entry.title, text: { content: entry.title } }] },
         ],
     }));
     let sourceId, subscriptionId;
@@ -40,8 +42,10 @@ function host({ manifest, fixture }) {
         ...(status === 'available' ? { dataSource } : {}),
     });
     const refresh = () => send({ type: 'queryDataSourceResult', status: 'success', subscriptionId, items: rows, hasMore: false });
-    window.completeInNotion = id => {
-        rows.find(row => row.id === id).properties[1].checkbox = true;
+    window.renameInNotion = id => {
+        rows.find(row => row.id === id).properties[0].title = [{
+            type: 'text', plain_text: 'Sweet basil', text: { content: 'Sweet basil' },
+        }];
         refresh();
     };
     window.addEventListener('message', event => {
@@ -107,19 +111,19 @@ try {
     await page.evaluate(host, { manifest: worker.capabilities[0].config.manifest, fixture });
     await block.getByText('Open Data access', { exact: false }).waitFor();
     await page.evaluate(() => window.bind('available'));
-    await block.getByRole('link', { name: fixture.tasks[0].title }).waitFor();
+    await block.getByRole('link', { name: fixture.pages[0].title }).waitFor();
     await block.locator('.garden-stem-part').first().waitFor();
     await settle();
     assert.equal(await block.locator('input[type=checkbox], #task-list, #task-count').count(), 0);
-    assert.equal(await block.getByRole('link').count(), 4);
-    assert.equal(await block.locator('.garden-mineral-part').count(), 2);
+    assert.equal(await block.getByRole('link').count(), fixture.pages.length);
+    assert.equal(await block.locator('.garden-mineral-part').count(), 3);
     assert.equal(await block.locator('.kanban-scroll-container, .auth-pill').count(), 0);
     if (shots) await block.locator('#root').screenshot({ path: join(shots, 'notion-garden.png') });
 
     const opened = () => page.evaluate(() => window.messages.filter(m => m.type === 'openPage'));
-    await block.getByRole('link', { name: fixture.tasks[0].title }).press('Enter');
+    await block.getByRole('link', { name: fixture.pages[0].title }).press('Enter');
     await page.waitForFunction(() => window.messages.some(m => m.type === 'openPage'));
-    assert.equal((await opened())[0].target.pageId, fixture.tasks[0].id);
+    assert.equal((await opened())[0].target.pageId, fixture.pages[0].id);
     const stem = block.locator('.garden-stem-part').first();
     const id = await stem.getAttribute('data-item-id');
     await stem.click();
@@ -127,11 +131,12 @@ try {
     assert.equal((await opened())[1].target.pageId, id);
     assert.equal((await opened())[1].mode, 'side_peek');
 
-    await page.evaluate(id => window.completeInNotion(id), fixture.tasks[0].id);
-    await block.locator('.garden-stem-part[data-item-id="' + fixture.tasks[0].id + '"]').waitFor();
+    await page.evaluate(id => window.renameInNotion(id), fixture.pages[0].id);
+    await block.getByRole('link', { name: 'Sweet basil' }).waitFor();
+    assert.equal(await block.getByRole('link', { name: 'Basil', exact: true }).count(), 0);
     assert.equal(await page.evaluate(() => window.messages.some(m => m.type === 'updatePage')), false);
     await settle();
-    if (shots) await block.locator('#root').screenshot({ path: join(shots, 'notion-checked.png') });
+    if (shots) await block.locator('#root').screenshot({ path: join(shots, 'notion-renamed.png') });
     await page.setViewportSize({ width: 320, height: 640 });
     await settle();
     assert.equal(await block.locator('#root').evaluate(root => root.scrollWidth <= root.clientWidth), true);

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { serve, taskSource } from './desktop.mjs';
+import { serve, gardenSource } from './desktop.mjs';
 
 const database = '88888888-0000-4000-8000-000000000001';
 const source = '88888888-0000-4000-8000-000000000002';
 const id = '99999999-0000-4000-8000-000000000001';
-const title = 'Water the seedlings';
+const title = 'Rosemary';
 
 // This fixture receives only the calls that would go to the local CLI.
 function fixture() {
@@ -14,49 +14,47 @@ function fixture() {
         id,
         parent: { data_source_id: source, database_id: database },
         properties: {
-            'Task name': { type: 'title', title: [{ plain_text: title }] },
-            Done: { type: 'checkbox', checkbox: false },
+            'Botanical name': { type: 'title', title: [{ plain_text: title }] },
             Notes: { type: 'rich_text', value: 'Private notes' },
         },
     };
     const writes = [];
-    const tasks = taskSource(source, async (method, path, body, filters) => {
+    const pages = gardenSource(source, async (method, path, body, filters) => {
         if (method === 'POST') {
             assert.equal(path, 'data_sources/' + source + '/query');
-            assert.deepEqual(filters, ['title', 'Done']);
+            assert.deepEqual(filters, ['title']);
             return { results: [row], has_more: false };
         }
         assert.equal(path, 'pages/' + id);
         if (method === 'PATCH') {
             writes.push(body);
-            row.properties.Done.checkbox = body.properties.Done.checkbox;
         }
         return row;
     });
-    return { tasks, writes, row };
+    return { pages, writes, row };
 }
 
 test('the companion reads the bound source without editing any page', async () => {
-    const { tasks, writes, row } = fixture();
-    const snapshot = await tasks.list(100);
-    assert.deepEqual(snapshot, { tasks: [{ id, title, isComplete: false }], hasMore: false, databaseId: database });
+    const { pages, writes, row } = fixture();
+    const snapshot = await pages.list(100);
+    assert.deepEqual(snapshot, { pages: [{ id, title }], hasMore: false, databaseId: database });
     row.parent.data_source_id = database;
-    await assert.rejects(tasks.list(100), /moved/);
+    await assert.rejects(pages.list(100), /moved/);
     row.parent.data_source_id = source;
     row.in_trash = true;
-    await assert.rejects(tasks.list(100), /unavailable/);
+    await assert.rejects(pages.list(100), /unavailable/);
     assert.deepEqual(writes, []);
 });
 
 test('the local window loads only its assets and follows edits from the signed-in connection', async t => {
-    const { tasks, row, writes } = fixture();
-    const { server, url } = await serve(tasks);
+    const { pages, row, writes } = fixture();
+    const { server, url } = await serve(pages);
     t.after(() => server.close());
     const origin = new URL(url).origin;
     assert.equal(server.address().address, '127.0.0.1');
     assert.equal((await fetch(origin + '/')).status, 404);
     assert.equal((await fetch(url + 'desktop.mjs')).status, 404);
-    assert.equal((await fetch(url + 'tasks', {
+    assert.equal((await fetch(url + 'pages', {
         method: 'POST', headers: { origin: 'https://other.invalid', 'content-type': 'application/json' },
         body: JSON.stringify({ limit: 100 }),
     })).status, 403);
@@ -78,9 +76,10 @@ test('the local window loads only its assets and follows edits from the signed-i
         'https://app.notion.com/p/' + database.replaceAll('-', ''));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.displayMode), 'dark');
-    row.properties.Done.checkbox = true;
+    row.properties['Botanical name'].title[0].plain_text = 'Wild rosemary';
     await page.getByRole('button', { name: 'Refresh' }).click();
-    await page.locator('.garden-stem-part').first().waitFor();
+    await page.getByRole('link', { name: 'Wild rosemary' }).waitFor();
+    assert.equal(await page.getByRole('link', { name: title, exact: true }).count(), 0);
     assert.equal(writes.length, 0);
     assert.deepEqual(errors, []);
 });

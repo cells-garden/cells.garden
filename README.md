@@ -64,11 +64,9 @@ Optional phone notifications can alert you when someone assigns you a cell. On i
 
 ## Grow a garden in Notion
 
-The [Notion block](notion/README.md) connects a database title and a Done checkbox. Tap a cell to open the original page. Check the box in Notion to grow a stem. The block keeps its data in Notion.
+[Choose a garden](https://dev.cells.garden/notion/) from the databases you share with cells.garden in Notion. Each page becomes a cell. Tap the cell to open its original page. When you add pages, the garden grows.
 
-You can also [connect a garden in your browser](https://dev.cells.garden/notion/) or [open it locally](notion/README.md#local-garden) without a Worker.
-
-To copy tasks into an existing cells.garden project, use the [file connector](notion/README.md#file-import), then choose **Export or import → Files…**. Review the counts before importing. A refresh keeps local edits and tasks missing from the new list.
+You can also use the [native Notion block](notion/README.md#native-block) or [open a garden locally](notion/README.md#local-garden). The [file import](notion/README.md#file-import) is a separate way to bring a snapshot into the regular garden.
 
 ## Your work stays yours
 

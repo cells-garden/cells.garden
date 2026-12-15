@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from './src/index.ts';
-import { watchTasks } from './blocks/garden/src/tasks.ts';
+import { watchPages } from './blocks/garden/src/pages.ts';
 
 test('the Worker can only read the bound source', () => {
     const [capability] = worker.capabilities;
@@ -11,25 +11,23 @@ test('the Worker can only read the bound source', () => {
     assert.equal(capability.config.source.path, './blocks/garden');
     const { manifest } = capability.config;
     assert.deepEqual(manifest.grants, [
-        { action: 'page.read', resource: 'data_source:tasks' },
+        { action: 'page.read', resource: 'data_source:garden' },
     ]);
-    assert.deepEqual(manifest.dataSources.tasks.properties, {
-        title: { name: 'Task name', type: 'title' },
-        done: { name: 'Done', type: 'checkbox' },
+    assert.deepEqual(manifest.dataSources.garden.properties, {
+        title: { name: 'Name', type: 'title' },
     });
 });
 
-test('the local dev shell sample matches the block and has both open and completed tasks', () => {
-    const sample = JSON.parse(readFileSync(new URL('../fixtures/worker_tasks.json', import.meta.url), 'utf8'));
-    assert.deepEqual(sample.schema, worker.capabilities[0].config.manifest.dataSources.tasks.properties);
+test('the local garden binds just the title of each page', () => {
+    const sample = JSON.parse(readFileSync(new URL('../fixtures/worker_garden.json', import.meta.url), 'utf8'));
+    assert.deepEqual(sample.schema, worker.capabilities[0].config.manifest.dataSources.garden.properties);
     assert.equal(new Set(sample.rows.map(row => row.id)).size, sample.rows.length);
-    assert(sample.rows.every(row => row.id && row.title.trim() && typeof row.done === 'boolean'));
-    assert(sample.rows.some(row => row.done) && sample.rows.some(row => !row.done));
+    assert(sample.rows.every(row => row.id && row.title.trim() && Object.keys(row).length === 2));
 });
 
 const binding = {
     status: 'success', type: 'available', getTitle: () => 'Herbs',
-    getPropertyByKey: key => ({ type: key === 'title' ? 'title' : 'checkbox' }),
+    getPropertyByKey: key => key === 'title' ? { type: 'title' } : undefined,
 };
 
 function localSource() {
@@ -54,7 +52,7 @@ function localSource() {
             };
         },
     };
-    const watcher = watchTasks(source, view => snapshots.push(view));
+    const watcher = watchPages(source, view => snapshots.push(view));
     return {
         watcher, queries,
         bind(state) { sourceListener(state); },
@@ -65,13 +63,12 @@ function localSource() {
 
 function item(overrides = {}) {
     const properties = {
-        title: { type: 'title', title: [{ plainText: 'Water ' }, { plainText: 'thyme' }] },
-        done: { type: 'checkbox', checkbox: false },
+        title: { type: 'title', title: [{ plainText: 'Lemon ' }, { plainText: 'thyme' }] },
         ...overrides,
     };
     const writes = [];
     const page = {
-        target: { pageId: 'task-1' },
+        target: { pageId: 'entry-1' },
         async updateByKey(payload) {
             writes.push(payload);
             return { status: 'success' };
@@ -83,24 +80,24 @@ function item(overrides = {}) {
 test('page references stay intact and changes in Notion update the garden without writes', async () => {
     const source = localSource();
     source.bind(binding);
-    const task = item();
+    const entry = item();
     const [query] = source.queries;
-    query.onSnapshot({ status: 'success', items: [task], hasMore: false });
+    query.onSnapshot({ status: 'success', items: [entry], hasMore: false });
     assert.equal(source.view.source, 'Herbs');
-    assert.deepEqual(source.view.tasks, [{ id: 'task-1', title: 'Water thyme', isComplete: false, page: task.page }]);
+    assert.deepEqual(source.view.pages, [{ id: 'entry-1', title: 'Lemon thyme', page: entry.page }]);
     source.bind({ ...binding, getTitle: () => 'Garden' });
     assert.equal(source.view.source, 'Garden');
     assert.equal(source.queries.length, 1);
-    assert.deepEqual(task.writes, []);
-    query.onSnapshot({ status: 'success', items: [item({ done: { type: 'checkbox', checkbox: true } })], hasMore: false });
-    assert.equal(source.view.tasks[0].isComplete, true);
-    assert.deepEqual(task.writes, []);
+    assert.deepEqual(entry.writes, []);
+    query.onSnapshot({ status: 'success', items: [item({ title: { type: 'title', title: [] } })], hasMore: false });
+    assert.equal(source.view.pages[0].title, 'Untitled page');
+    assert.deepEqual(entry.writes, []);
     source.watcher.destroy();
     assert.equal(query.stopped, true);
     assert.equal(source.active, false);
 });
 
-test('missing bindings and restricted or stale results never expose a previous task', () => {
+test('missing bindings and restricted or stale results never expose a previous page', () => {
     const source = localSource();
     source.bind({ status: 'success', type: 'not_bound' });
     assert.match(source.view.message, /Data access/);
@@ -112,20 +109,20 @@ test('missing bindings and restricted or stale results never expose a previous t
     query.onSnapshot(snapshot);
     query.onSnapshot({ ...snapshot, status: 'error', error: { message: 'Read failed' } });
     assert.match(source.view.message, /Read failed/);
-    assert.deepEqual(source.view.tasks, []);
+    assert.deepEqual(source.view.pages, []);
     query.onSnapshot({ ...snapshot, items: [
-        item({ done: { type: 'checkbox', checkbox: null, restricted: true } }),
+        item({ title: undefined }),
         item({ title: { type: 'title', title: null, restricted: true } }),
     ] });
-    assert.deepEqual(source.view.tasks, []);
+    assert.deepEqual(source.view.pages, []);
     assert.match(source.view.message, /unavailable/);
     query.onSnapshot(snapshot);
-    assert.equal(source.view.tasks.length, 1);
+    assert.equal(source.view.pages.length, 1);
     source.bind({ status: 'success', type: 'unavailable' });
     query.onSnapshot(snapshot);
     assert.equal(query.stopped, true);
     assert.match(source.view.message, /read access/);
-    assert.deepEqual(source.view.tasks, []);
+    assert.deepEqual(source.view.pages, []);
     source.watcher.destroy();
 });
 

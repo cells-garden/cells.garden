@@ -1,21 +1,20 @@
 import { currentDocument } from '../../src/core/host-document';
 import { gardenView } from '../block/blocks/garden/src/view';
-import type { GardenTask } from '../block/blocks/garden/src/scene';
-import sample from '../fixtures/worker_tasks.json';
+import type { GardenPage } from '../block/blocks/garden/src/scene';
+import sample from '../fixtures/worker_garden.json';
 import './main.css';
 
 type Choice = { id: string; name: string };
-type Binding = Choice & { field: string; label: string; database: string | null };
-type Task = GardenTask;
+type Binding = Choice & { database: string | null };
 const doc = currentDocument();
 const el = <T extends HTMLElement = HTMLElement>(id: string) => doc.getElementById(id) as T;
-const source = el<HTMLSelectElement>('source'), field = el<HTMLSelectElement>('field');
+const source = el<HTMLSelectElement>('source');
 const notice = el('notice'), menu = doc.querySelector<HTMLDetailsElement>('.garden-options')!;
 const openButton = el<HTMLButtonElement>('open'), refresh = el<HTMLButtonElement>('refresh');
 const database = el<HTMLAnchorElement>('notion');
 const confirmation = el<HTMLDialogElement>('confirm');
 // Sample sprites have no destination. Only real pages get a link and a tooltip.
-const example: Task[] = sample.rows.map(row => ({ id: row.id, title: '', isComplete: row.done }));
+const example: GardenPage[] = sample.rows.map(row => ({ id: row.id, title: '' }));
 const scheme = window.matchMedia('(prefers-color-scheme: dark)');
 function applyScheme() {
     doc.documentElement.dataset.displayMode = scheme.matches ? 'dark' : 'light';
@@ -27,7 +26,7 @@ const errors: Record<string, string> = {
     expired: 'Your sign-in expired. Connect Notion again.',
     access: 'Check your access in Notion or choose another database.',
     retry: 'Notion is busy. Please try again in a moment.',
-    schema: 'A task field changed. Choose the database and checkbox again.',
+    schema: 'The database changed. Choose your garden again.',
     switched: 'The database changed in another tab. Reload this page.',
     incomplete: 'Notion returned an incomplete list. Choose a smaller database.',
     unavailable: 'This preview is offline. You can still try the sample.',
@@ -37,11 +36,10 @@ const errors: Record<string, string> = {
 const describe = (e: unknown) => e instanceof Error && Object.hasOwn(errors, e.message)
     ? errors[e.message] : 'Could not reach Notion. Try again.';
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const isPage = (value: unknown): value is GardenPage => record(value) && typeof value.id === 'string' && typeof value.title === 'string';
 const choice = (value: unknown): value is Choice => record(value) && typeof value.id === 'string' && typeof value.name === 'string';
-const binding = (value: unknown): value is Binding => record(value) && typeof value.field === 'string'
-    && typeof value.label === 'string' && (value.database === null || typeof value.database === 'string') && choice(value);
-const task = (value: unknown): value is Task => record(value) && typeof value.id === 'string' && typeof value.title === 'string'
-    && typeof value.isComplete === 'boolean';
+const binding = (value: unknown): value is Binding => record(value)
+    && (value.database === null || typeof value.database === 'string') && choice(value);
 
 async function send(action: string, input: object = {}) {
     const response = await window.fetch('/api/notion/' + action, {
@@ -61,12 +59,12 @@ async function send(action: string, input: object = {}) {
 }
 
 let selected: Binding | null = null;
-let rows: Task[] = [];
+let rows: GardenPage[] = [];
 let hasMore = false;
 let limit = 100;
 let reading = false;
 let generation = 0;
-let stage: 'sample' | 'tasks' | 'setup' = 'sample';
+let stage: 'sample' | 'garden' | 'setup' = 'sample';
 const notionUrl = (id: string) => 'https://app.notion.com/p/' + id.replaceAll('-', '');
 
 function screen(next: typeof stage) {
@@ -77,59 +75,58 @@ function screen(next: typeof stage) {
     el('connect').hidden = next !== 'sample';
     el('setup').hidden = next !== 'setup';
     el('disconnect').hidden = next === 'sample';
-    el('change').hidden = refresh.hidden = next !== 'tasks';
+    el('change').hidden = refresh.hidden = next !== 'garden';
     el('retry').hidden = true;
     notice.textContent = '';
-    el('task-error').textContent = '';
-    if (next !== 'tasks') {
+    el('garden-error').textContent = '';
+    if (next !== 'garden') {
         database.removeAttribute('href');
         database.hidden = true;
     }
 }
 
-const view = gardenView<Task>(row => {
-    if (stage === 'tasks') window.open(notionUrl(row.id), '_blank', 'noopener,noreferrer');
+const view = gardenView<GardenPage>(row => {
+    if (stage === 'garden') window.open(notionUrl(row.id), '_blank', 'noopener,noreferrer');
 });
 
 function render() {
     const demo = stage === 'sample';
-    const tasks = demo ? example : rows;
-    const message = !tasks.length ? 'Add a page in Notion to start growing.' : '';
-    view.render({ tasks, source: demo ? 'Sample garden' : selected?.name ?? 'Tasks', message, hasMore: hasMore && limit < 999 });
+    const pages = demo ? example : rows;
+    const message = !pages.length ? 'Add a page in Notion to start growing.' : '';
+    view.render({ pages, source: demo ? 'Sample garden' : selected?.name ?? 'Garden', message, hasMore: hasMore && limit < 999 });
 }
 
-function clearTasks() {
+function clearPages() {
     rows = [];
     hasMore = false;
     limit = 100;
-    view.render({ source: 'cells.garden', tasks: [], message: '', hasMore: false });
+    view.render({ source: 'cells.garden', pages: [], message: '', hasMore: false });
 }
 
 function showSample() {
     selected = null;
-    clearTasks();
+    clearPages();
     source.replaceChildren();
-    field.replaceChildren();
     screen('sample');
     render();
 }
 
 async function reload() {
-    if (!selected || stage !== 'tasks') return;
+    if (!selected || stage !== 'garden') return;
     if (reading) { generation++; return; }
     reading = refresh.disabled = true;
     const run = ++generation;
     try {
-        const result = await send('tasks', { source: selected.id, field: selected.field, limit });
+        const result = await send('pages', { source: selected.id, limit });
         if (run !== generation) return;
-        if (!Array.isArray(result.tasks) || !result.tasks.every(task) || typeof result.hasMore !== 'boolean') throw new Error();
-        rows = result.tasks;
+        if (!Array.isArray(result.pages) || !result.pages.every(isPage) || typeof result.hasMore !== 'boolean') throw new Error();
+        rows = result.pages;
         hasMore = result.hasMore;
         render();
         notice.textContent = '';
     } catch (error) {
         if (run !== generation && !(error instanceof Error && error.message === 'expired')) return;
-        if (error instanceof Error && ['access', 'switched', 'schema'].includes(error.message)) clearTasks();
+        if (error instanceof Error && ['access', 'switched', 'schema'].includes(error.message)) clearPages();
         notice.textContent = describe(error);
     } finally {
         reading = refresh.disabled = false;
@@ -139,11 +136,11 @@ async function reload() {
 
 async function showGarden(next: Binding) {
     selected = next;
-    clearTasks();
-    screen('tasks');
+    clearPages();
+    screen('garden');
     database.hidden = !next.database;
     if (next.database) database.href = notionUrl(next.database);
-    view.status.textContent = 'Loading garden…';
+    view.status.textContent = 'Opening garden…';
     await reload();
 }
 
@@ -151,46 +148,15 @@ function option(select: HTMLSelectElement, value: string, name: string) {
     select.createEl('option', { value, text: name });
 }
 
-async function loadFields() {
-    const run = ++generation;
-    const help = el('field-help');
-    openButton.disabled = field.disabled = true;
-    field.replaceChildren();
-    help.textContent = '';
-    notice.textContent = '';
-    if (!source.value) return;
-    help.textContent = 'Loading checkboxes…';
-    try {
-        const data = await send('fields', { source: source.value });
-        if (run !== generation) return;
-        if (!Array.isArray(data.fields) || !data.fields.every(choice)) throw new Error();
-        if (!data.fields.length) {
-            help.textContent = 'Add a checkbox property in Notion, then refresh databases.';
-            return;
-        }
-        if (data.fields.length > 1) option(field, '', 'Select a checkbox');
-        for (const item of data.fields) option(field, item.id, item.name);
-        if (source.value === selected?.id && data.fields.some(c => c.id === selected?.field)) field.value = selected.field;
-        field.disabled = false;
-        openButton.disabled = !field.value;
-        help.textContent = 'Check this box in Notion to grow a stem.';
-    } catch (error) {
-        help.textContent = '';
-        notice.textContent = describe(error);
-    }
-}
-
 let cursor: string | undefined;
 async function setup(more = false) {
     if (!more) {
-        clearTasks();
+        clearPages();
         screen('setup');
         cursor = undefined;
-        field.replaceChildren();
         source.replaceChildren();
-        openButton.disabled = field.disabled = true;
+        openButton.disabled = true;
         el('cancel').hidden = !selected;
-        el('field-help').textContent = '';
     }
     const run = ++generation;
     source.disabled = true;
@@ -207,7 +173,7 @@ async function setup(more = false) {
         notice.textContent = source.options.length === 1 ? 'No databases found. Share a database in Notion, then refresh.' : '';
         if (!more && selected && data.sources.some(s => s.id === selected?.id)) source.value = selected.id;
         else if (!more && data.sources.length === 1 && !cursor) source.selectedIndex = 1;
-        if (!more && source.value) await loadFields();
+        openButton.disabled = !source.value;
     } catch (error) {
         notice.textContent = describe(error);
     } finally {
@@ -217,20 +183,19 @@ async function setup(more = false) {
 
 el<HTMLFormElement>('choose').onsubmit = async event => {
     event.preventDefault();
-    if (!source.value || !field.value || openButton.disabled) return;
-    openButton.disabled = source.disabled = field.disabled = true;
+    if (!source.value || openButton.disabled) return;
+    openButton.disabled = source.disabled = true;
     try {
-        const data = await send('select', { source: source.value, field: field.value });
+        const data = await send('select', { source: source.value });
         if (!binding(data.binding)) throw new Error();
         await showGarden(data.binding);
     } catch (error) {
         notice.textContent = describe(error);
     } finally {
-        openButton.disabled = source.disabled = field.disabled = false;
+        openButton.disabled = source.disabled = false;
     }
 };
-source.onchange = () => void loadFields();
-field.onchange = () => { openButton.disabled = !field.value; };
+source.onchange = () => { openButton.disabled = !source.value; };
 el('reload').onclick = () => void setup();
 el('change').onclick = () => void setup();
 el('more-sources').onclick = () => void setup(true);

@@ -1,3 +1,4 @@
+import { currentDocument } from './host-document';
 /**
  * DOM helpers that Obsidian installs on the prototypes of Node/Element.
  * Max's code uses createDiv/createEl/empty/setText/getText/addClass/... freely,
@@ -97,9 +98,9 @@ install(Node.prototype, 'createSpan', function (this: Node, o?: DomElementInfo |
     return this.appendChild(make(docOf(this), 'span', o));
 });
 
-install(window, 'createEl', <K extends keyof HTMLElementTagNameMap>(tag: K, o?: DomElementInfo | string) => make(document, tag, o));
-install(window, 'createDiv', (o?: DomElementInfo | string) => make(document, 'div', o));
-install(window, 'createSpan', (o?: DomElementInfo | string) => make(document, 'span', o));
+install(window, 'createEl', <K extends keyof HTMLElementTagNameMap>(tag: K, o?: DomElementInfo | string) => make(currentDocument(), tag, o));
+install(window, 'createDiv', (o?: DomElementInfo | string) => make(currentDocument(), 'div', o));
+install(window, 'createSpan', (o?: DomElementInfo | string) => make(currentDocument(), 'span', o));
 
 install(Node.prototype, 'empty', function (this: Node) {
     while (this.firstChild) this.removeChild(this.firstChild);

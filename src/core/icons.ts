@@ -29,5 +29,5 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 export function setIcon(el: Element, svg: string) {
     const markup = svg.includes('xmlns=') ? svg : svg.replace('<svg', `<svg xmlns="${SVG_NS}"`);
     const doc = new DOMParser().parseFromString(markup, 'image/svg+xml');
-    el.replaceChildren(document.importNode(doc.documentElement, true));
+    el.replaceChildren(el.ownerDocument.importNode(doc.documentElement, true));
 }

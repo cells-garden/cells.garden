@@ -146,13 +146,13 @@ export class SettingsModal extends Modal {
             const option = select.createEl('option', { text: label, attr: { value } });
             if (value === currentScene()) option.selected = true;
         }
-        select.addEventListener('change', () => setScene(select.value as Scene));
+        select.addEventListener('change', () => setScene(select.ownerDocument, select.value as Scene));
 
         new Setting(contentEl).setName('Wallpaper').setDesc('Behind the garden on this device.')
             .addDropdown(dropdown => {
                 dropdown.selectEl.setAttribute('aria-label', 'Wallpaper');
                 for (const { value, label } of wallpapers) dropdown.addOption(value, label);
-                dropdown.setValue(currentWallpaper().value).onChange(setWallpaper);
+                dropdown.setValue(currentWallpaper().value).onChange(value => setWallpaper(dropdown.selectEl.ownerDocument, value));
             });
 
         accessibilitySettings(contentEl);

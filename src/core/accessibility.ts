@@ -14,29 +14,30 @@ function brightness(layer: Layer) {
     return Number.isInteger(percent) && percent >= 85 && percent <= 115 ? percent : 100;
 }
 
-function showBrightness(layer: Layer, percent: number) {
+function showBrightness(doc: Document, layer: Layer, percent: number) {
     // At 100% there is no filter or extra compositing surface.
-    document.documentElement.style.setProperty(`--cells-${layer}-filter`, percent === 100 ? '' : `brightness(${percent}%)`);
+    doc.documentElement.style.setProperty(`--cells-${layer}-filter`, percent === 100 ? '' : `brightness(${percent}%)`);
 }
 
-function showContrast(on: boolean) {
-    document.documentElement.toggleAttribute('data-garden-high-contrast', on);
+function showContrast(doc: Document, on: boolean) {
+    doc.documentElement.toggleAttribute('data-garden-high-contrast', on);
 }
 
-export function applyAccessibility() {
-    showContrast(local.get(CONTRAST) === 'true');
-    showBrightness('ground', brightness('ground'));
-    showBrightness('plant', brightness('plant'));
+export function applyAccessibility(doc: Document) {
+    showContrast(doc, local.get(CONTRAST) === 'true');
+    showBrightness(doc, 'ground', brightness('ground'));
+    showBrightness(doc, 'plant', brightness('plant'));
 }
 
 export function accessibilitySettings(el: HTMLElement) {
+    const doc = el.ownerDocument;
     new Setting(el).setHeading().setName('Accessibility').setDesc('On this device.');
     new Setting(el).setName('High contrast').setDesc('Stronger text, borders and focus indicators.')
         .addToggle(toggle => {
             toggle.toggleEl.setAttribute('aria-label', 'High contrast');
-            toggle.setValue(document.documentElement.hasAttribute('data-garden-high-contrast')).onChange(on => {
+            toggle.setValue(doc.documentElement.hasAttribute('data-garden-high-contrast')).onChange(on => {
                 local.set(CONTRAST, String(on));
-                showContrast(on);
+                showContrast(doc, on);
             });
         });
 
@@ -54,7 +55,7 @@ export function accessibilitySettings(el: HTMLElement) {
         describe();
         const update = () => {
             describe();
-            showBrightness(layer, input.valueAsNumber);
+            showBrightness(doc, layer, input.valueAsNumber);
         };
         const save = () => local.set(key(layer), input.value);
         input.addEventListener('input', update);

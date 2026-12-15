@@ -102,7 +102,7 @@ class SignInModal extends Modal {
         google.addEventListener('click', () => void this.continueWithGoogle(status));
         contentEl.createDiv({
             cls: 'auth-or',
-            text: 'or sign in with an existing email + password. New account? Use Google or the emailed link so your address is verified.',
+            text: 'Or sign in with an existing email + password. New account? Use Google or the emailed link so your address is verified.',
         });
         contentEl.appendChild(status);
 

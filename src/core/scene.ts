@@ -26,37 +26,35 @@ export function currentWallpaper(value = local.get(WALLPAPER_KEY)) {
     return wallpapers.find(option => option.value === value) ?? wallpapers[0];
 }
 
-function applyWallpaper(image: string) {
-    document.documentElement.style.setProperty('--cells-garden-wallpaper', image);
+function applyWallpaper(doc: Document, image: string) {
+    doc.documentElement.style.setProperty('--cells-garden-wallpaper', image);
 }
 
-export function setWallpaper(value: string) {
+export function setWallpaper(doc: Document, value: string) {
     const wallpaper = currentWallpaper(value);
     local.set(WALLPAPER_KEY, wallpaper.value);
-    applyWallpaper(wallpaper.image);
+    applyWallpaper(doc, wallpaper.image);
 }
 
 export function currentScene(): Scene {
     return local.get(KEY) === 'mountains' ? 'mountains' : 'forest';
 }
 
-function refreshScene() {
-    document.documentElement.dataset.scene = currentScene();
-    applyWallpaper(currentWallpaper().image);
-    applyAccessibility();
+function refreshScene(doc: Document) {
+    doc.documentElement.dataset.scene = currentScene();
+    applyWallpaper(doc, currentWallpaper().image);
+    applyAccessibility(doc);
 }
 
-function onStorage(event: StorageEvent) {
-    if (event.key === null || sceneKeys.has(event.key)) refreshScene();
+export function applyScene(doc: Document, signal?: AbortSignal) {
+    refreshScene(doc);
+    doc.defaultView?.addEventListener('storage', event => {
+        if (event.key === null || sceneKeys.has(event.key)) refreshScene(doc);
+    }, { signal });
 }
 
-export function applyScene(signal?: AbortSignal) {
-    refreshScene();
-    window.addEventListener('storage', onStorage, { signal });
-}
-
-export function setScene(scene: Scene) {
+export function setScene(doc: Document, scene: Scene) {
     local.set(KEY, scene); // Blocked storage: the scene still changes for this visit.
-    document.documentElement.dataset.scene = scene;
+    doc.documentElement.dataset.scene = scene;
 }
 

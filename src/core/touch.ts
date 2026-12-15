@@ -39,7 +39,7 @@ export function installTouchAdapter(host: HTMLElement): void {
     let resizing = false;
     let resizeTouch: Touch | null = null;
     const finishResize = () => {
-        if (resizing && resizeTouch) mouse('mouseup', resizeTouch, window);
+        if (resizing && resizeTouch) mouse('mouseup', resizeTouch, host.ownerDocument.defaultView ?? window);
         resizing = false;
         resizeTouch = null;
     };
@@ -77,7 +77,7 @@ export function installTouchAdapter(host: HTMLElement): void {
         if (resizing) {
             resizeTouch = touch;
             e.preventDefault();
-            mouse('mousemove', touch, window);
+            mouse('mousemove', touch, host.ownerDocument.defaultView ?? window);
             return;
         }
         if (start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > MOVE_TOLERANCE) start = null;
@@ -95,7 +95,7 @@ export function installTouchAdapter(host: HTMLElement): void {
         if (!s || !s.cell || !touch || !s.cell.isConnected) return;
         // A drag that Sortable moved is not a tap or a hold. (A hold alone only marks the
         // cell chosen; the ghost appears once it actually moves.)
-        if (document.querySelector('.sortable-ghost, .sortable-column-ghost, .sortable-fallback')) return;
+        if (host.ownerDocument.querySelector('.sortable-ghost, .sortable-column-ghost, .sortable-fallback')) return;
 
         const held = Date.now() - s.t;
         if (held >= HOLD_MS) {

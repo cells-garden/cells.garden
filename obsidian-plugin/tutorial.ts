@@ -1,3 +1,5 @@
+import { followDocument } from '../src/core/host-document';
+import { applyScene } from '../src/core/scene';
 import { GardenApp } from '../src/core/app';
 import { LOCAL_KEY, LocalStore } from '../src/core/store';
 import { installTouchAdapter } from '../src/core/touch';
@@ -36,10 +38,14 @@ function practiceGarden() {
 }
 
 /** Never attach a cloud client, even when the owner is signed in. */
-export async function openPractice(host: HTMLElement, back: () => void) {
+export async function openPractice(host: HTMLElement, back: () => void, signal: AbortSignal) {
     const store = new LocalStore(`${LOCAL_KEY}/tutorial`, practiceGarden);
     const garden = new GardenApp(store);
-    document.documentElement.dataset.board = 'shown';
+    const stop = followDocument(host, (doc, onPage) => {
+        applyScene(doc, onPage);
+        doc.documentElement.dataset.board = 'shown';
+    });
+    signal.addEventListener('abort', stop, { once: true });
     await garden.mount(host);
     if (!garden.gardenData.length) await garden.replaceGarden(practiceGarden());
     installTouchAdapter(host);

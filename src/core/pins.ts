@@ -247,7 +247,7 @@ export class PinnedNotes {
                     else stacks.set(key, stack);
                     const anchor = pin.anchor ?? this.anchor(stack.offsetLeft, stack.offsetTop);
                     if (anchor.stackWidth) stack.style.width = anchor.stackWidth + 'px';
-                    stack.setCssStyles({ left: '0px', top: '0px' });
+                    stack.addClass('is-placed');
                     this.placed.set(stack, anchor);
                 }
                 if (!pin.anchor) {

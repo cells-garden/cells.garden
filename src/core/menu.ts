@@ -3,6 +3,7 @@
  * three copies of the same builder, each with its styles written into the
  * elements; they are all this now, and the look lives in styles.css.
  */
+import { currentDocument } from './host-document';
 import './shim';
 
 export interface MenuItem {
@@ -80,7 +81,7 @@ let panelCount = 0;
  * once, so a menu whose element is drawn again while it is open stays put.
  */
 function pointOf(anchor: MenuAnchor): Point {
-    if (!(anchor instanceof HTMLElement)) return anchor;
+    if (!('getBoundingClientRect' in anchor)) return anchor;
     const rect = anchor.getBoundingClientRect();
     return { x: rect.left, y: rect.bottom + 4 };
 }
@@ -121,7 +122,7 @@ export function menuRow(
 export function openMenu(
     items: MenuItem[],
     anchor: MenuAnchor,
-    doc: Document = document,
+    doc: Document = 'ownerDocument' in anchor ? anchor.ownerDocument : currentDocument(),
     build?: (menu: HTMLElement, close: () => void) => void,
 ): HTMLElement {
     const win = doc.defaultView ?? window;
@@ -131,7 +132,7 @@ export function openMenu(
 
     const menu = doc.body.createDiv('garden-context-menu');
     // Focus goes back here when the menu closes with the focus inside it.
-    const opener = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
+    const opener = doc.activeElement instanceof win.HTMLElement ? doc.activeElement : null;
     const endings: ((cancelled: boolean) => void)[] = [];
     /** Every panel and the button that opens it: its row, or a row's ⋯. */
     const panels: { control: HTMLElement; panel: HTMLElement }[] = [];
@@ -184,7 +185,7 @@ export function openMenu(
         if (finger) return;
         const target = current ?? open.panel.querySelector<HTMLElement>('input, button');
         target?.focus({ preventScroll: true });
-        if (target instanceof HTMLInputElement && target.type === 'number') target.select();
+        if (target instanceof win.HTMLInputElement && target.type === 'number') target.select();
     };
 
     /** A button that acts and closes the menu: a row, a row's action, a heading's button. */
@@ -283,7 +284,7 @@ export function openMenu(
     // field keeps its own arrows.
     menu.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-        if (e.target instanceof HTMLInputElement) return;
+        if (e.target instanceof win.HTMLInputElement) return;
         const rows = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
             .filter((b) => !b.closest('.garden-menu-panel:not(.is-open)'));
         if (!rows.length) return;

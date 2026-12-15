@@ -3,6 +3,7 @@
  * https://cells.garden/ because that Site URL is always accepted by Supabase.
  * A same-tab website bridge forwards the PKCE code back to this extension.
  */
+import { currentDocument } from '../src/core/host-document';
 import '../src/core/shim';
 import '../src/web/app.css';
 import '../src/core/chrome.css';
@@ -21,7 +22,8 @@ import {
     type OAuthReturnMessage,
 } from './auth-bridge';
 
-const host = document.getElementById('app');
+const doc = currentDocument();
+const host = doc.getElementById('app');
 if (!host) throw new Error('cells.garden: #app element missing');
 const appHost: HTMLElement = host;
 

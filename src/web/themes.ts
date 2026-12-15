@@ -1,4 +1,5 @@
 /** Read Obsidian theme variables without installing a stylesheet or loading its assets. */
+import { currentDocument } from '../core/host-document';
 import { parseDocument } from 'yaml';
 
 export type Mode = 'dark' | 'light';
@@ -64,7 +65,7 @@ function metadata(css: string) {
 }
 
 function readMode(rules: CSSRuleList, mode: Mode) {
-    const doc = document.implementation.createHTMLDocument();
+    const doc = currentDocument().implementation.createHTMLDocument();
     doc.body.className = 'theme-' + mode;
     const all: Variables = {};
     function collect(list: CSSRuleList) {
@@ -123,7 +124,7 @@ export function palette(mode: Mode, vars: Variables) {
     for (const [key, value] of Object.entries(vars)) {
         if (variable.test(key) && simpleValue(value)) probe.style.setProperty(key, value);
     }
-    document.body.appendChild(probe);
+    currentDocument().body.appendChild(probe);
     const style = getComputedStyle(probe);
     const result: Variables = {};
     try {

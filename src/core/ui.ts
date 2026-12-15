@@ -2,6 +2,7 @@
  * Minimal stand-ins for Obsidian's Modal / Setting / component classes.
  * Only the surface Max's modals use is implemented.
  */
+import { currentDocument } from './host-document';
 import './shim';
 import { setIcon } from './icons';
 
@@ -32,7 +33,7 @@ export class Modal {
     };
 
     private onTop() {
-        const open = document.querySelectorAll('.modal-container');
+        const open = this.containerEl.ownerDocument.querySelectorAll('.modal-container');
         return open[open.length - 1] === this.containerEl;
     }
 
@@ -49,14 +50,15 @@ export class Modal {
     }
 
     open() {
-        document.body.appendChild(this.containerEl);
-        document.addEventListener('keydown', this._onKeyDown);
+        const doc = currentDocument();
+        doc.body.appendChild(this.containerEl);
+        doc.addEventListener('keydown', this._onKeyDown);
         this.onOpen();
     }
 
     close() {
         if (!this.containerEl.isConnected) return;
-        document.removeEventListener('keydown', this._onKeyDown);
+        this.containerEl.ownerDocument.removeEventListener('keydown', this._onKeyDown);
         this.containerEl.remove();
     }
 

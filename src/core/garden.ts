@@ -1,4 +1,5 @@
 import './shim';
+import { followDocument } from './host-document';
 import { splitHeight } from './split';
 import Sortable, { SortableEvent } from 'sortablejs';
 import type { GardenApp } from './app';
@@ -589,7 +590,7 @@ export class GardenView extends View {
     // Camera + kanban scroll are per surface (web, newtab, sidepanel): a camera saved from a
     // wide New Tab page would leave the world off-screen in a 360px side panel. Kept in
     // localStorage on this device only, never in the synced garden blob.
-    private _viewStateKey = 'cells.garden/view/' + (document.documentElement.dataset.context || 'web');
+    private _viewStateKey = 'cells.garden/view/' + (this.contentEl.ownerDocument.documentElement.dataset.context || 'web');
 
     private saveViewState() {
         const scrollContainer = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
@@ -1265,7 +1266,7 @@ export class GardenView extends View {
 
         // 1. Fade them in
         for (const f of this.fireflyState) {
-            f.el.setCssStyles({ opacity: '1' });
+            f.el.addClass('is-visible');
         }
 
         const world = this.world;
@@ -1419,21 +1420,57 @@ export class GardenView extends View {
     private inView = true;
     private visibilityObserver?: IntersectionObserver;
     private updateSky?: () => void;
-    private readonly motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    private motionPreference = (this.contentEl.ownerDocument.defaultView ?? window).matchMedia('(prefers-reduced-motion: reduce)');
     private motionChanged = () => {
         if (EXTRAS || this.fireflyState.length || this.world?.classList.contains('is-snowing')) this.scheduleRender();
     };
 
-    // A hidden Obsidian leaf still shares the active window's animation clock.
-    private watchVisibility() {
-        if (this.visibilityObserver || typeof IntersectionObserver === 'undefined') return;
-        this.visibilityObserver = new IntersectionObserver(entries => {
-            this.inView = entries[entries.length - 1].isIntersecting;
-            this.updateActivity();
+    private stopWindowWatch?: () => void;
+
+    // Moving a tab to another window should preserve its editors and camera.
+    // Bind once per window, independently of how often the scene renders.
+    private watchWindow = (doc: Document, signal: AbortSignal) => {
+        const win = doc.defaultView ?? window;
+        if (!this.openCell) this.installShortcuts(doc, signal);
+        if (this._seedWatchDoc) this.watchSeedPointer(doc);
+        win.addEventListener('mousemove', this.handleMouseMove, { signal });
+        win.addEventListener('mouseup', this.handleMouseUp, { signal });
+        win.addEventListener('mousemove', this.handleKanbanMouseMove, { signal });
+        win.addEventListener('mouseup', this.handleKanbanMouseUp, { signal });
+        this.motionPreference = win.matchMedia('(prefers-reduced-motion: reduce)');
+        this.motionPreference.addEventListener('change', this.motionChanged, { signal });
+        doc.addEventListener('visibilitychange', this.updateActivity, { signal });
+        if (win.IntersectionObserver) {
+            this.visibilityObserver = new win.IntersectionObserver(entries => {
+                if (signal.aborted) return;
+                this.inView = entries[entries.length - 1].isIntersecting;
+                this.updateActivity();
+            });
+            this.visibilityObserver.observe(this.contentEl);
+        }
+        const viewport = this.viewport, world = this.world;
+        if (viewport && world) this.watchViewport(viewport, world);
+        signal.addEventListener('abort', () => {
+            this.visibilityObserver?.disconnect();
+            this._viewportObserver?.disconnect();
+            if (this._viewportAnchorFrame) win.cancelAnimationFrame(this._viewportAnchorFrame);
+            this._viewportAnchorFrame = 0;
+            this._resizeCleanup?.();
+            this.handleKanbanMouseUp();
+            this.handleMouseUp();
+            this.cancelSettle();
+        }, { once: true });
+    };
+
+    private watchViewport(viewport: HTMLElement, world: HTMLElement) {
+        this._viewportObserver?.disconnect();
+        const win = viewport.ownerDocument.defaultView ?? window;
+        this._viewportObserver = new win.ResizeObserver(() => {
+            if (!viewport.isConnected) return;
+            this.resizeCameraToViewport(viewport, world);
+            this.followPeek();
         });
-        this.visibilityObserver.observe(this.contentEl);
-        this.contentEl.ownerDocument.addEventListener('visibilitychange', this.updateActivity);
-        this.motionPreference.addEventListener('change', this.motionChanged);
+        this._viewportObserver.observe(viewport);
     }
 
     private updateActivity = () => {
@@ -1507,7 +1544,7 @@ export class GardenView extends View {
     async onOpen() {
         if (this.closed) return;
         if (this.layoutHeld()) { this.scheduleRender(); return; }
-        if (!this.openCell) this.installShortcuts();
+        this.stopWindowWatch ??= followDocument(this.contentEl, this.watchWindow);
         const thisGeneration = ++this._renderGeneration;
         try {
             // Stop animations BEFORE destroying the DOM to prevent stale intervals
@@ -1547,8 +1584,8 @@ export class GardenView extends View {
             // Emptying first showed a blank board for as long as the images took to
             // load, then a jump back to the scroll position: the board shook on
             // every edit.
-            if (getComputedStyle(container).position === 'static') container.setCssStyles({ position: 'relative' });
-                const stage = container.createDiv('garden-render-stage');
+            if (getComputedStyle(container).position === 'static') container.addClass('garden-positioned');
+            const stage = container.createDiv('garden-render-stage');
             try {
                 await this.renderGarden(stage);
             } catch (e) {
@@ -1651,7 +1688,6 @@ export class GardenView extends View {
             }
             
 
-            this.watchVisibility();
             this.updateActivity();
             this.onRendered?.();
             
@@ -1857,7 +1893,7 @@ export class GardenView extends View {
     private _viewportAnchorFrame = 0;
 
     private isPopupSurface(): boolean {
-        return document.documentElement.dataset.context === 'popup';
+        return this.contentEl.ownerDocument.documentElement.dataset.context === 'popup';
     }
 
     /** Where the plant horizon currently sits inside the visible canvas. */
@@ -1960,8 +1996,8 @@ export class GardenView extends View {
     /** Run after real layout has settled, not against the hidden render stage's first measurement. */
     private scheduleStableGroundAnchor(ratio: number | null | undefined) {
         if (this.isPopupSurface()) return;
-        if (this._viewportAnchorFrame) cancelAnimationFrame(this._viewportAnchorFrame);
-        const win = this.containerEl.ownerDocument.defaultView || window;
+        const win = this.containerEl.ownerDocument.defaultView ?? window;
+        if (this._viewportAnchorFrame) win.cancelAnimationFrame(this._viewportAnchorFrame);
         this._viewportAnchorFrame = win.requestAnimationFrame(() => {
             this._viewportAnchorFrame = win.requestAnimationFrame(() => {
                 this._viewportAnchorFrame = 0;
@@ -1978,17 +2014,10 @@ export class GardenView extends View {
     async onClose() {
         this.closed = true;
         ++this._renderGeneration;
-        this.visibilityObserver?.disconnect();
-        this.contentEl.ownerDocument.removeEventListener('visibilitychange', this.updateActivity);
-        this.motionPreference.removeEventListener('change', this.motionChanged);
-        this._resizeCleanup?.();
+        this.stopWindowWatch?.();
+        this.stopWindowWatch = undefined;
         if (this.isDrawingMode) this.exitDrawingMode();
-        this.removeShortcuts();
-        this._viewportObserver?.disconnect();
         this._viewportObserver = null;
-        if (this._viewportAnchorFrame) cancelAnimationFrame(this._viewportAnchorFrame);
-        this._viewportAnchorFrame = 0;
-        this.cancelSettle();
         // A chip being written in keeps what was written; its timers stop with the view.
         this.hidePeek();
         this.hoverPart(null);
@@ -2000,15 +2029,6 @@ export class GardenView extends View {
         this.trail?.clear();
         this.trail = null;
         this._renderDebounce = stop(this._renderDebounce);
-
-        for (const [type, fn] of [
-            ['mousemove', this.handleKanbanMouseMove],
-            ['mouseup', this.handleKanbanMouseUp],
-            ['mousemove', this.handleMouseMove],
-            ['mouseup', this.handleMouseUp],
-        ] as [string, EventListener][]) {
-            window.removeEventListener(type, fn);
-        }
 
         const viewport = this.viewport;
         if (!viewport) return;
@@ -2044,17 +2064,14 @@ export class GardenView extends View {
         if (isMiddle || isLeftEmpty) {
             e.preventDefault();
             const focused = container.ownerDocument.activeElement;
-            if (isLeftEmpty && focused instanceof HTMLElement && container.contains(focused)) focused.blur();
+            if (isLeftEmpty && focused instanceof (container.ownerDocument.defaultView ?? window).HTMLElement && container.contains(focused)) focused.blur();
             this.clearSelection(); // Clear multi-selection when clicking empty space
             this.isPanningKanban = true;
             this.kanbanStartX = e.clientX;
             this.kanbanStartY = e.clientY;
             this.kanbanScrollLeft = container.scrollLeft;
             this.kanbanScrollTop = container.scrollTop;
-            container.setCssStyles({ cursor: 'grabbing', userSelect: 'none' });
-
-            window.addEventListener('mousemove', this.handleKanbanMouseMove);
-            window.addEventListener('mouseup', this.handleKanbanMouseUp);
+            container.addClass('is-panning');
         }
     };
 
@@ -2075,10 +2092,8 @@ export class GardenView extends View {
         this.isPanningKanban = false;
         const container = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
         if (container) {
-            container.setCssStyles({ cursor: '', userSelect: '' });
+            container.removeClass('is-panning');
         }
-        window.removeEventListener('mousemove', this.handleKanbanMouseMove);
-        window.removeEventListener('mouseup', this.handleKanbanMouseUp);
         
         this.scheduleViewStateSave(); 
     };
@@ -2340,7 +2355,7 @@ export class GardenView extends View {
     private _settleTimeout: number | null = null;
 
     private cancelSettle() {
-        if (this._settleFrame) cancelAnimationFrame(this._settleFrame);
+        if (this._settleFrame) window.cancelAnimationFrame(this._settleFrame);
         this._settleFrame = 0;
         if (this._settleTimeout) window.clearTimeout(this._settleTimeout);
         this._settleTimeout = null;
@@ -2469,7 +2484,7 @@ export class GardenView extends View {
     }
 
     private boardHidden(): boolean {
-        return document.documentElement.dataset.board === 'hidden';
+        return this.contentEl.ownerDocument.documentElement.dataset.board === 'hidden';
     }
 
     /** The plant under a point in the viewport, if the point is on it. */
@@ -2850,7 +2865,7 @@ export class GardenView extends View {
     }
 
     private inPeek(target: EventTarget | null): boolean {
-        return !!this._peekEl && target instanceof Node && this._peekEl.contains(target);
+        return !!this._peekEl && target instanceof (this._peekEl.ownerDocument.defaultView ?? window).Node && this._peekEl.contains(target);
     }
 
     /**
@@ -3030,7 +3045,6 @@ export class GardenView extends View {
         const layoutScale = this.zoom < 0.5 && world.classList.contains('large-mobile-world') && CSS.supports('zoom', '0.5')
             ? 2 ** Math.ceil(Math.log2(this.zoom)) : 1;
         world.style.zoom = layoutScale === 1 ? '' : String(layoutScale);
-        world.setCssStyles({ transformOrigin: '0 0' });
         world.style.transform = `translate(${this.currentTranslateX / layoutScale}px, ${this.currentTranslateY / layoutScale}px) scale(${this.zoom / layoutScale})`;
         this.notes.move(this.currentTranslateX, this.currentTranslateY + this._dynamicGroundLineY * this.zoom, this.zoom);
         this.followPeek();
@@ -3100,10 +3114,8 @@ export class GardenView extends View {
             this._resizeCleanup?.();
             const doc = resizer.ownerDocument;
             const win = doc.defaultView || window;
-            const previousCursor = doc.body.style.cursor;
-            const previousSelection = doc.body.style.userSelect;
             resizer.addClass('is-dragging');
-            doc.body.setCssStyles({ cursor: 'row-resize', userSelect: 'none' });
+            doc.body.addClass('garden-resizing-board');
 
             const onMouseMove = (ev: MouseEvent) => {
                 const rect = splitContainer.getBoundingClientRect();
@@ -3114,7 +3126,7 @@ export class GardenView extends View {
             };
             const finish = () => {
                 resizer.removeClass('is-dragging');
-                doc.body.setCssStyles({ cursor: previousCursor, userSelect: previousSelection });
+                doc.body.removeClass('garden-resizing-board');
                 win.removeEventListener('mousemove', onMouseMove);
                 win.removeEventListener('mouseup', finish);
                 win.removeEventListener('blur', finish);
@@ -3445,13 +3457,7 @@ export class GardenView extends View {
         }
         // A divider drag, side-panel open/close, phone rotation or window resize
         // keeps the same horizon ratio instead of reusing stale pixel translateY.
-        this._viewportObserver = new ResizeObserver(() => {
-            if (!viewport.isConnected) return;
-            this.resizeCameraToViewport(viewport, world);
-            // The board shown again (its toggle, or B) takes the chip away; otherwise it keeps to its part.
-            this.followPeek();
-        });
-        this._viewportObserver.observe(viewport);
+        this.watchViewport(viewport, world);
 
 
         viewport.addEventListener('mousedown', this.handleMouseDown);
@@ -3469,13 +3475,7 @@ export class GardenView extends View {
         viewport.addEventListener('touchmove', this.handleTouchMove, { passive: false });
         viewport.addEventListener('touchend', this.handleTouchEnd);
         viewport.addEventListener('touchcancel', this.handleTouchEnd);
-        
-        // Clean up global listeners to prevent duplicates on re-render
-        window.removeEventListener('mousemove', this.handleMouseMove);
-        window.removeEventListener('mouseup', this.handleMouseUp);
-        window.addEventListener('mousemove', this.handleMouseMove);
-        window.addEventListener('mouseup', this.handleMouseUp);
-    }
+            }
 
     // Pre-calculate above-ground height and underground depth for a project
     private calculateProjectExtents(project: ProjectData): { aboveHeight: number; undergroundDepth: number } {
@@ -3797,34 +3797,21 @@ export class GardenView extends View {
     // On the document, so they work wherever focus is, and ignored while
     // typing into a field or a cell, in a menu, or while a dialog is open.
 
-    private _shortcutsInstalled = false;
     /** Cells copied or cut here, so a paste keeps their art and state. */
     private _clipboardItems: LayerItem[] = [];
 
-    private installShortcuts() {
-        if (this._shortcutsInstalled) return;
-        this._shortcutsInstalled = true;
-        document.addEventListener('keydown', this.handleShortcut);
+    private installShortcuts(doc: Document, signal: AbortSignal) {
+        doc.addEventListener('keydown', this.handleShortcut, { signal });
         if (systemClipboard) {
-            document.addEventListener('copy', this.handleCopy);
-            document.addEventListener('cut', this.handleCut);
-            document.addEventListener('paste', this.handlePaste);
-        }
-    }
-
-    private removeShortcuts() {
-        this._shortcutsInstalled = false;
-        document.removeEventListener('keydown', this.handleShortcut);
-        if (systemClipboard) {
-            document.removeEventListener('copy', this.handleCopy);
-            document.removeEventListener('cut', this.handleCut);
-            document.removeEventListener('paste', this.handlePaste);
+            doc.addEventListener('copy', this.handleCopy, { signal });
+            doc.addEventListener('cut', this.handleCut, { signal });
+            doc.addEventListener('paste', this.handlePaste, { signal });
         }
     }
 
     private shortcutsBlocked(target: EventTarget | null): boolean {
-        if (document.documentElement.dataset.context === 'popup') return true;
-        if (document.querySelector('.modal-container')) return true;
+        if (this.isPopupSurface()) return true;
+        if (this.contentEl.ownerDocument.querySelector('.modal-container')) return true;
         const el = target as HTMLElement | null;
         if (!el || !el.closest) return false;
         // Board shortcuts stay out of editors, pin controls and menus.
@@ -4018,7 +4005,7 @@ export class GardenView extends View {
         if (key === 'Escape') {
             this.hidePeek();
             this.clearSelection();
-            (document.activeElement as HTMLElement | null)?.blur?.();
+            (this.contentEl.ownerDocument.activeElement as HTMLElement | null)?.blur?.();
             return;
         }
         if (e.shiftKey && key !== '?') return;
@@ -4035,7 +4022,7 @@ export class GardenView extends View {
             void this.createNewProject('right');
         } else if (lower === 'b') {
             e.preventDefault();
-            (document.querySelector<HTMLElement>('.garden-board-toggle'))?.click();
+            this.containerEl.querySelector<HTMLElement>('.garden-board-toggle')?.click();
         } else if (key === '?') {
             e.preventDefault();
             new ShortcutsModal().open();
@@ -4513,7 +4500,7 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
 
         // Opened from the keyboard (Enter on the dots) the click has no point: the menu
         // opens under the dots and takes the focus, so the arrows work in it.
-        const dots = e.type === 'click' && e.detail === 0 && e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+        const dots = e.type === 'click' && e.detail === 0 && e.currentTarget instanceof (this.containerEl.ownerDocument.defaultView ?? window).HTMLElement ? e.currentTarget : null;
         const menu = openMenu(items, dots ?? { x: e.clientX, y: e.clientY }, this.containerEl.ownerDocument);
         if (dots) menu.querySelector<HTMLElement>('.garden-menu-item')?.focus();
     }
@@ -5216,7 +5203,6 @@ private _splitRatio = 0.5; // persisted divider position (0 = top, 1 = bottom)
         seedContent.contentEditable = "false";
         
         // Apply Hue Filter
-        seedContent.setCssStyles({ color: '#6e7f9c' });
         seedContent.style.filter = `hue-rotate(${project.hue ?? 0}deg)`;
 
         seedContent.addEventListener("click", (e) => {

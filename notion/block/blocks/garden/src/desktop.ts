@@ -1,14 +1,16 @@
+import { currentDocument } from '../../../../../src/core/host-document';
 import type { GardenTask } from './scene';
 import { taskView } from './view';
 import './desktop.css';
 
 type Snapshot = { tasks: GardenTask[]; hasMore: boolean; databaseId?: string };
 const scheme = window.matchMedia('(prefers-color-scheme: dark)');
-document.documentElement.classList.add('nds');
+const doc = currentDocument();
+doc.documentElement.classList.add('nds');
 function applyScheme() {
     const mode = scheme.matches ? 'dark' : 'light';
-    document.documentElement.dataset.displayMode = mode;
-    document.documentElement.style.colorScheme = mode;
+    doc.documentElement.dataset.displayMode = mode;
+    doc.documentElement.style.colorScheme = mode;
 }
 applyScheme();
 scheme.addEventListener('change', applyScheme);
@@ -27,14 +29,14 @@ const view = taskView<GardenTask>(
     },
 );
 
-const header = document.querySelector<HTMLElement>('.task-panel header')!;
+const header = doc.querySelector<HTMLElement>('.task-panel header')!;
 const link = header.createEl('a', { text: 'Open in Notion' });
 link.target = '_blank';
 link.rel = 'noopener noreferrer';
 link.hidden = true;
 const reload = header.createEl('button', { type: 'button', text: 'Refresh' });
 reload.onclick = () => void refresh();
-document.title = 'Cells.garden for Notion';
+doc.title = 'Cells.garden for Notion';
 
 let current: Snapshot = { tasks: [], hasMore: false };
 let limit = 100;
@@ -100,6 +102,6 @@ async function refresh() {
 
 view.more.onclick = () => { limit = Math.min(999, limit + 100); void refresh(); };
 window.addEventListener('focus', () => void refresh());
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
-window.setInterval(() => { if (!document.hidden && !reading) void refresh(); }, 20_000);
+doc.addEventListener('visibilitychange', () => { if (!doc.hidden) void refresh(); });
+window.setInterval(() => { if (!doc.hidden && !reading) void refresh(); }, 20_000);
 void refresh();

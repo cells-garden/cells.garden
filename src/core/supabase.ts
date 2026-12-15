@@ -11,6 +11,7 @@
  * merges it with ours over the last version we both knew (merge.ts) and tries
  * again.
  */
+import { currentDocument } from './host-document';
 import { createClient, REALTIME_SUBSCRIBE_STATES, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import { mergeGardens } from './merge';
 import type { Garden } from './model';
@@ -290,14 +291,15 @@ export class SupabaseStore implements GardenStore {
         };
         join();
 
-        const doc = typeof document !== 'undefined' ? document : null;
+        const doc = typeof window !== 'undefined' ? currentDocument() : null;
         const onVisible = () => { if (!doc || doc.visibilityState === 'visible') void this.catchUp(); };
-        window.addEventListener('focus', onVisible);
-        window.addEventListener('online', onVisible);
+        const win = doc?.defaultView ?? window;
+        win.addEventListener('focus', onVisible);
+        win.addEventListener('online', onVisible);
         doc?.addEventListener('visibilitychange', onVisible);
         this.stopWatching = () => {
-            window.removeEventListener('focus', onVisible);
-            window.removeEventListener('online', onVisible);
+            win.removeEventListener('focus', onVisible);
+            win.removeEventListener('online', onVisible);
             doc?.removeEventListener('visibilitychange', onVisible);
             if (retry !== null) window.clearTimeout(retry);
             retry = null;

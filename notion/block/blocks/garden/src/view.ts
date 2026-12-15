@@ -1,3 +1,4 @@
+import { currentDocument } from '../../../../../src/core/host-document';
 import '@notionhq/custom-blocks/nds.css';
 import '@notionhq/custom-blocks/scrollbars.css';
 import { createScene, type GardenTask } from './scene';
@@ -7,13 +8,14 @@ export function taskView<Task extends GardenTask>(
     open: (task: Task) => void | Promise<void>,
     save: (task: Task, done: boolean) => Promise<void>,
 ) {
-    const host = document.querySelector<HTMLElement>('.garden-scene')!;
-    const heading = document.querySelector<HTMLElement>('#task-source')!;
-    const count = document.querySelector<HTMLElement>('#task-count')!;
-    const status = document.querySelector<HTMLElement>('#task-status')!;
-    const error = document.querySelector<HTMLElement>('#task-error')!;
-    const list = document.querySelector<HTMLUListElement>('#task-list')!;
-    const more = document.querySelector<HTMLButtonElement>('#task-more')!;
+    const doc = currentDocument();
+    const host = doc.querySelector<HTMLElement>('.garden-scene')!;
+    const heading = doc.querySelector<HTMLElement>('#task-source')!;
+    const count = doc.querySelector<HTMLElement>('#task-count')!;
+    const status = doc.querySelector<HTMLElement>('#task-status')!;
+    const error = doc.querySelector<HTMLElement>('#task-error')!;
+    const list = doc.querySelector<HTMLUListElement>('#task-list')!;
+    const more = doc.querySelector<HTMLButtonElement>('#task-more')!;
 
     let tasks = new Map<string, Task>();
     let scene: ReturnType<typeof createScene> | undefined;

@@ -57,6 +57,7 @@ class GardenTabView extends ItemView {
     }
 
     async onOpen() {
+        if (Platform.isIosApp) this.contentEl.ownerDocument.documentElement.dataset.lite = 'true';
         this.contentEl.addClass('cells-garden-tab');
         await this.show('garden');
     }
@@ -85,15 +86,15 @@ class GardenTabView extends ItemView {
 
             // A fresh host leaves the previous view's touch handlers behind.
             const host = this.contentEl.createDiv('view-content cells-garden-host');
+            const lifetime = this.lifetime = new AbortController();
             if (mode === 'practice') {
-                this.garden = await openPractice(host, () => void this.show('garden'));
+                this.garden = await openPractice(host, () => void this.show('garden'), lifetime.signal);
             } else {
                 const fresh = local.get(LOCAL_KEY) === null;
                 const practice = () => void this.show('practice');
-                const lifetime = this.lifetime = new AbortController();
                 this.garden = await bootGarden(host, {
                     redirectTo: RETURN_URL,
-                    openOAuth: (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
+                    openOAuth: (url) => { (host.ownerDocument.defaultView ?? window).open(url, '_blank', 'noopener,noreferrer'); },
                     onClient: client => { this.client = client; },
                     embedded: {
                         signal: lifetime.signal,
@@ -132,9 +133,6 @@ export default class CellsGardenPlugin extends Plugin {
     private warned = false;
 
     async onload() {
-        // On an iPhone or iPad the garden starts light (styles.css, data-lite): the
-        // moving and blurred layers cost a phone's small web view the most memory.
-        if (Platform.isIosApp) document.documentElement.dataset.lite = 'true';
         await this.usePluginStorage();
         this.registerView(VIEW_TYPE, (leaf) => new GardenTabView(leaf));
         this.registerObsidianProtocolHandler('cells-garden', (params) => void this.finishSignIn(params));

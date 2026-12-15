@@ -63,4 +63,6 @@ remain blocked; nothing is merged or deployed automatically.
 
 Run `npm run test:review` after building. The clean root install includes the Notion SDK types used by the repository-wide review. Keep those versions aligned with `notion/block/package.json`.
 
+Check the build tools with `npm audit` and `npm audit --prefix notion/block`. The two dependency overrides in the root package select patched versions of the file matching libraries used by Workbox and the lint rules. Revisit them when upgrading those tools. Run the offline web check and lint after changing them.
+
 An Obsidian release uses the exact manifest version as its tag. Attach only `main.js`, `manifest.json` and `styles.css`. The desktop and Chrome archives use a separate `apps-<version>` release. The desktop page keeps the existing 0.3.1 download working until the next release. Publishing is limited to the main branch.

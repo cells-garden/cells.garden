@@ -19,7 +19,7 @@ function link(host: HTMLElement, text: string, href: string) {
 }
 
 function page(host: HTMLElement, title: string): HTMLElement {
-    document.title = `${title} · cells.garden`;
+    host.ownerDocument.title = `${title} · cells.garden`;
     host.addClass('site-page');
     const content = host.createEl('main', { cls: 'site-content' });
     const nav = content.createEl('nav', { attr: { 'aria-label': 'Main navigation' } });
@@ -37,8 +37,8 @@ export function missingPage(host: HTMLElement) {
 }
 
 export async function tutorialPage(host: HTMLElement) {
-    document.title = 'Tutorial garden · cells.garden';
-    applyScene();
+    host.ownerDocument.title = 'Tutorial garden · cells.garden';
+    applyScene(host.ownerDocument);
     const store = new LocalStore(`${LOCAL_KEY}/tutorial`, tutorialGarden);
     const app = new GardenApp(store);
     // Show the instructions on entry without changing the saved preference.

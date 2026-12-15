@@ -1,3 +1,4 @@
+import { currentDocument } from '../core/host-document';
 import changelog from 'virtual:changelog';
 import { CHANGELOG_SEEN_KEY, changelogDate, entriesNotShown, entriesToShow, type ChangelogEntry } from '../core/changelog';
 import { Modal } from '../core/ui';
@@ -48,7 +49,7 @@ export function showChangelog(returning: boolean) {
     const seen = read(CHANGELOG_SEEN_KEY);
     const fresh = entriesToShow(entries, seen, returning);
     // Something else is already asking for attention: try again next visit.
-    if (fresh.length && document.querySelector('.modal-container')) return;
+    if (fresh.length && currentDocument().querySelector('.modal-container')) return;
     // Remember the newest either way, so a first visit starts counting from now.
     write(CHANGELOG_SEEN_KEY, entries[0].sha);
     if (fresh.length) new ChangelogModal(fresh, entriesNotShown(entries, seen, fresh.length)).open();

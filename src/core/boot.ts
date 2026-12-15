@@ -5,6 +5,7 @@
  * gardens shared by link (`#join=<token>`) and lets the user switch between
  * their own garden and shared ones from the pill menu.
  */
+import { followDocument } from './host-document';
 import './shim';
 import { GardenApp, type Account } from './app';
 import { assignNotice } from './assign';
@@ -133,7 +134,6 @@ export interface BootOptions extends AuthOptions {
 }
 
 export async function bootGarden(host: HTMLElement, options: BootOptions = {}): Promise<GardenApp> {
-    applyScene(options.embedded?.signal);
     // Extension pages never receive a link, so only the web app looks.
     const inExtension = !!(window as { chrome?: { runtime?: { id?: string } } }).chrome?.runtime?.id;
     const routes = options.routes === true;
@@ -148,7 +148,12 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
     const app = new GardenApp(anonymous);
 
     // Apply the stored board state before the camera measures its first frame.
-    new BoardToggleButton(host);
+    const board = new BoardToggleButton(host);
+    const stopScene = followDocument(host, (doc, signal) => {
+        applyScene(doc, signal);
+        board.restoreVisibility();
+    });
+    embedded?.signal.addEventListener('abort', stopScene, { once: true });
     try {
         await app.mount(host);
     } catch (e) {
@@ -740,7 +745,7 @@ export async function bootGarden(host: HTMLElement, options: BootOptions = {}): 
                 people = directory;
                 app.account = makeAccount(uid, directory);
                 app.view?.refreshAssignees();
-                const inbox = new NotificationCenter(supabase, uid, (n) => notify(host, n.title));
+                const inbox = new NotificationCenter(supabase, uid, (n) => notify(host, n.title), host);
                 center = inbox;
                 inbox.watch(showUnread);
                 const connect = async () => {

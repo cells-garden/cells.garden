@@ -39,12 +39,12 @@ async function gardenArchive(app: GardenApp): Promise<{ name: string; bytes: Uin
     return { name: archiveFileName(), bytes };
 }
 
-function saveToDisk(name: string, bytes: Uint8Array) {
+function saveToDisk(doc: Document, name: string, bytes: Uint8Array) {
     // A standalone copy of the bytes: a Blob must not be handed a view onto a
     // buffer that something else may still be writing into.
     const blob = new Blob([bytes.slice().buffer], { type: 'application/zip' });
     const url = URL.createObjectURL(blob);
-    const link = document.body.createEl('a', { attr: { href: url, download: name } });
+    const link = doc.body.createEl('a', { attr: { href: url, download: name } });
     link.click();
     link.remove();
     // Revoking straight away can cancel the download in some browsers.
@@ -258,7 +258,7 @@ class GardenFilesModal extends Modal {
         button.disabled = true;
         await this.run('Packing…', 'Could not build the archive', 'export', async () => {
             const { name, bytes } = await gardenArchive(this.app);
-            saveToDisk(name, bytes);
+            saveToDisk(button.ownerDocument, name, bytes);
             this.setStatus([`Saved ${name}.`]);
         });
         button.disabled = false;
@@ -364,22 +364,26 @@ export class BoardToggleButton {
         this.el = host.createEl('button', { cls: 'garden-board-toggle', attr: { type: 'button' } });
         setIcon(this.el, ICONS.board);
         const saved = local.get(BoardToggleButton.KEY);
-        const ios = document.documentElement.dataset.lite === 'true';
+        const ios = this.el.ownerDocument.documentElement.dataset.lite === 'true';
         this.apply(!startShown && (saved === 'hidden' || (ios && saved !== 'shown')));
         this.el.addEventListener('click', (e) => {
             e.stopPropagation();
-            const next = document.documentElement.dataset.board !== 'hidden';
+            const next = this.el.ownerDocument.documentElement.dataset.board !== 'hidden';
             local.set(BoardToggleButton.KEY, next ? 'hidden' : 'shown'); // Blocked storage: it still toggles for this visit.
             this.apply(next);
         });
     }
 
+    restoreVisibility() {
+        this.el.ownerDocument.documentElement.dataset.board = this.el.getAttribute('aria-expanded') === 'false' ? 'hidden' : 'shown';
+    }
+
     private apply(hidden: boolean) {
-        document.documentElement.dataset.board = hidden ? 'hidden' : 'shown';
         const label = hidden ? 'Show the board' : 'Hide the board';
         this.el.title = label;
         this.el.setAttribute('aria-label', label);
         this.el.setAttribute('aria-expanded', String(!hidden));
+        this.restoreVisibility();
         this.el.toggleClass('is-active', !hidden);
     }
 }

@@ -1,3 +1,4 @@
+import { followDocument } from './host-document';
 import './shim';
 import { AssetManager } from './assets';
 import { GardenView } from './garden';
@@ -95,6 +96,7 @@ export class GardenApp {
     private _persistQueue: Promise<void> = Promise.resolve();
     private _retryOnline: (() => void) | null = null;
     private closed = false;
+    private stopPageWatch?: () => void;
     private pending = false;
     private queued: Promise<boolean> | null = null;
 
@@ -194,13 +196,16 @@ export class GardenApp {
         if (this.closed) return;
 
         this.subscribeStore();
-        window.addEventListener('pagehide', this.flush);
+        this.stopPageWatch = followDocument(host, (doc, signal) => {
+            doc.defaultView?.addEventListener('pagehide', this.flush, { signal });
+        });
     }
 
     async unmount() {
         this.closed = true;
         this.finishNoteEdit();
-        window.removeEventListener('pagehide', this.flush);
+        this.stopPageWatch?.();
+        this.stopPageWatch = undefined;
         this.clearRetry();
         this._unsubscribe?.();
         this._unsubscribe = null;

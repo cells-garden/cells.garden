@@ -171,7 +171,13 @@ export async function checkPinStacks(page, shot) {
         await touch('touchMove', g.x + 10 + last.x - before.x + 2, g.y + 10 + last.y + last.height - before.y + 4);
     };
     await align();
+    const dragPreview = page.locator('.garden-pin-stack.is-dragging');
+    await dragPreview.waitFor({ state: 'visible', timeout: 3000 });
     await touch('touchCancel');
+    // The browser can acknowledge touchCancel before delivering pointercancel.
+    // Require the temporary copy to disappear before measuring the real card.
+    await dragPreview.waitFor({ state: 'detached', timeout: 3000 });
+    assert.equal(await page.locator('.garden-pin.is-moving').count(), 0);
     assert.deepEqual(await middle.boundingBox(), before, 'a cancelled snap leaves the note alone');
     // A redraw queued at startup or by sync can land between pressing the
     // grip and the first move. The grip must keep its pointer until release.

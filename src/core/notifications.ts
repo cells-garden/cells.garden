@@ -7,6 +7,7 @@
  * keeps it for the sender's rate limit and removes it from the recipient's
  * inbox on every device. The bell and panel live in notify-panel.ts.
  */
+import { followDocument } from './host-document';
 import { REALTIME_SUBSCRIBE_STATES, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { AssignNotice } from './assign';
 import type { CellTarget } from './notify-core';
@@ -97,6 +98,7 @@ export class NotificationCenter {
     private refreshPage: number | null = null;
     private channel: RealtimeChannel | null = null;
     private stopped = false;
+    private stopPageWatch?: () => void;
     private retry: number | null = null;
     private retryDelay = 1000;
     private lastRefresh = 0;
@@ -106,7 +108,7 @@ export class NotificationCenter {
     private readonly userId: string;
     private readonly arrived: (notification: GardenNotification) => void;
 
-    constructor(client: SupabaseClient, userId: string, arrived: (notification: GardenNotification) => void) {
+    constructor(client: SupabaseClient, userId: string, arrived: (notification: GardenNotification) => void, private readonly host?: HTMLElement) {
         this.client = client;
         this.userId = userId;
         this.arrived = arrived;
@@ -145,13 +147,15 @@ export class NotificationCenter {
         await this.load();
         if (!this.available || this.stopped) return;
         this.join();
-        window.addEventListener('focus', this.catchUp);
-        window.addEventListener('online', this.catchUp);
-        document.addEventListener('visibilitychange', this.catchUp);
+        if (this.host) this.stopPageWatch = followDocument(this.host, (doc, signal) => {
+            doc.defaultView?.addEventListener('focus', this.catchUp, { signal });
+            doc.defaultView?.addEventListener('online', this.catchUp, { signal });
+            doc.addEventListener('visibilitychange', this.catchUp, { signal });
+        });
     }
 
     private catchUp = () => {
-        if (this.stopped || document.visibilityState === 'hidden' || Date.now() - this.lastRefresh < 1000) return;
+        if (this.stopped || this.host?.ownerDocument.visibilityState === 'hidden' || Date.now() - this.lastRefresh < 1000) return;
         this.lastRefresh = Date.now();
         void this.load();
     };
@@ -206,9 +210,8 @@ export class NotificationCenter {
         this.watchers.clear();
         if (this.refreshPage !== null) window.clearTimeout(this.refreshPage);
         if (this.retry !== null) window.clearTimeout(this.retry);
-        window.removeEventListener('focus', this.catchUp);
-        window.removeEventListener('online', this.catchUp);
-        document.removeEventListener('visibilitychange', this.catchUp);
+        this.stopPageWatch?.();
+        this.stopPageWatch = undefined;
         if (this.channel) void this.client.removeChannel(this.channel);
         this.channel = null;
     }

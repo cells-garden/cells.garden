@@ -1,3 +1,4 @@
+import { currentDocument } from '../core/host-document';
 import '../core/shim';
 import './app.css';
 import '../core/chrome.css';
@@ -12,15 +13,16 @@ import { localNavigation, missingPage, profilePage, tutorialPage } from './pages
 import { hadGardenBefore, showChangelog } from './changelog';
 import { openAppearance, startAppearance } from './appearance';
 
-const host = document.getElementById('app');
+const doc = currentDocument();
+const host = doc.getElementById('app');
 if (!host) throw new Error('cells.garden: #app element missing');
 
 // Light mode keeps clouds and fireflies moving near the horizon and skips the star layers.
 const nav: Navigator = navigator;
 const IOS = isIos(nav.userAgent, nav.maxTouchPoints);
-if (IOS) document.documentElement.dataset.lite = 'true';
+if (IOS) doc.documentElement.dataset.lite = 'true';
 if (/iPhone|iPod/.test(nav.userAgent)) {
-    const root = document.documentElement;
+    const root = doc.documentElement;
     const display = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
     const fitScreen = () => {
         if (!(nav as Navigator & { standalone?: boolean }).standalone && !display.matches) {
@@ -45,7 +47,7 @@ if (/iPhone|iPod/.test(nav.userAgent)) {
     window.addEventListener('orientationchange', fitScreen);
     window.addEventListener('pageshow', fitScreen);
     window.visualViewport?.addEventListener('resize', fitScreen);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) fitScreen(); });
+    doc.addEventListener('visibilitychange', () => { if (!doc.hidden) fitScreen(); });
 }
 
 /** What went wrong, on screen, with the system version: a screenshot is enough to report it. */
@@ -53,9 +55,9 @@ function showProblem(message: string) {
     if (!IOS) return;
     const ios = /OS (\d+)_(\d+)/.exec(nav.userAgent);
     const where = ios ? `iOS ${ios[1]}.${ios[2]}` : 'iOS';
-    let bar = document.querySelector<HTMLElement>('.garden-problem');
+    let bar = doc.querySelector<HTMLElement>('.garden-problem');
     if (!bar) {
-        bar = document.body.createDiv('garden-problem');
+        bar = doc.body.createDiv('garden-problem');
         bar.onclick = () => bar?.remove();
     }
     bar.textContent = `Something went wrong: ${message} (${where}). Tap to hide.`;
@@ -76,7 +78,7 @@ window.addEventListener('unhandledrejection', (e) => {
 // Safari zooms the whole page on a pinch whatever the viewport says. Only the
 // garden canvas zooms, and it reads the touches itself, so the page gesture goes.
 for (const type of ['gesturestart', 'gesturechange']) {
-    document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+    doc.addEventListener(type, (e) => e.preventDefault(), { passive: false });
 }
 
 const extensionOAuthHandoff = Boolean(
@@ -111,14 +113,14 @@ if (!extensionOAuthHandoff) {
             void update();
             if (location.hostname === 'dev.cells.garden') {
                 const check = () => {
-                    if (document.visibilityState === 'visible' && navigator.onLine) void update();
+                    if (doc.visibilityState === 'visible' && navigator.onLine) void update();
                 };
                 window.setInterval(check, 15000);
-                document.addEventListener('visibilitychange', check);
+                doc.addEventListener('visibilitychange', check);
             }
         },
         onNeedRefresh() {
-            const busy = () => document.querySelector('.modal-container, .is-editing') !== null;
+            const busy = () => doc.querySelector('.modal-container, .is-editing') !== null;
             const apply = () => {
                 if (busy()) {
                     window.setTimeout(apply, 1200);

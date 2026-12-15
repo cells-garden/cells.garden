@@ -68,6 +68,18 @@ images:
 // The parts of Obsidian's API the plugin touches.
 const STUB = `
 window.__notices = [];
+const migrations = new Map();
+HTMLElement.prototype.onWindowMigrated = function (callback) {
+    migrations.set(callback, this);
+    return () => migrations.delete(callback);
+};
+window.__moveView = (tab, doc) => {
+    doc.body.appendChild(tab);
+    for (const [callback, host] of migrations) {
+        if (tab.contains(host)) callback(doc.defaultView);
+    }
+};
+window.__migrationCount = () => migrations.size;
 window.__commands = [];
 window.__writes = 0;
 window.open = (url) => { window.__external = url; };
@@ -287,6 +299,36 @@ try {
     await page.getByRole('button', { name: 'Back to my garden' }).click();
     await page.locator('.auth-pill-label:text-is("Sign in")').waitFor({ timeout: 5000 });
     assert.equal(await welcome.count(), 0, 'returning from practice skips onboarding');
+    // Obsidian moves the same DOM into a new window. The old document must
+    // release its keyboard listeners, even after switching out of practice.
+    const windows = await page.evaluate(() => {
+        const tab = document.querySelector('.workspace-leaf-content');
+        const toggle = tab.querySelector('.garden-board-toggle');
+        const frame = document.body.appendChild(document.createElement('iframe'));
+        const other = frame.contentDocument;
+        const key = doc => doc.body.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', {
+            key: 'b', bubbles: true, cancelable: true,
+        }));
+        window.__moveView(tab, other);
+        const scene = other.documentElement.dataset.scene;
+        const start = other.documentElement.dataset.board;
+        key(document);
+        const oldWindow = other.documentElement.dataset.board;
+        key(other);
+        const newWindow = other.documentElement.dataset.board;
+        window.__moveView(tab, document);
+        const restored = document.documentElement.dataset.board;
+        key(other);
+        const afterReturn = document.documentElement.dataset.board;
+        key(document);
+        const final = document.documentElement.dataset.board;
+        frame.remove();
+        return { scene, start, oldWindow, newWindow, restored, afterReturn, final, expanded: toggle.ariaExpanded };
+    });
+    assert.deepEqual(windows, {
+        scene: 'mountains', start: 'shown', oldWindow: 'shown', newWindow: 'hidden',
+        restored: 'hidden', afterReturn: 'hidden', final: 'shown', expanded: 'true',
+    }, 'scene and keyboard controls follow a tab into a pop-out and back');
     // A native theme can change at runtime. Only the seed dialog drops the host's shadow.
     const hostTheme = await page.addStyleTag({ content: `
         body.theme-dark { --background-primary: #14211b; --text-normal: #efe6d3; }
@@ -367,6 +409,7 @@ try {
     await page.getByRole('button', { name: 'Continue with Google' }).click();
     await page.waitForFunction(() => window.__external?.includes('provider=google'));
     await closeGarden();
+    assert.equal(await page.evaluate(() => window.__migrationCount()), 0, 'closing the garden releases every window listener');
     assert.equal(await page.locator('.modal-container').count(), 0);
     await page.evaluate(() => window.__protocol.handler({ code: 'sample-code' }));
     await page.locator('.seed-content:text-is("Cloud garden")').waitFor({ timeout: 6000 });

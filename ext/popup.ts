@@ -4,6 +4,7 @@
  * itself is the same GardenView, aimed by focusProject(). A compact, collapsible
  * copy of the current plant's kanban card sits below the scene.
  */
+import { currentDocument } from '../src/core/host-document';
 import { local } from '../src/core/local';
 import { setIcon } from '../src/core/icons';
 import type { ProjectData } from '../src/core/model';
@@ -26,8 +27,9 @@ function readKanbanOpen(): boolean {
 }
 
 void ready.then((app) => {
-    const scene = document.querySelector<HTMLElement>('#app')!;
-    const footer = document.body.createDiv('popup-footer');
+    const doc = currentDocument();
+    const scene = doc.querySelector<HTMLElement>('#app')!;
+    const footer = doc.body.createDiv('popup-footer');
     const capture = taskCapture(footer, app, notice);
     const row = scene.createDiv('popup-row');
     const prev = row.createEl('button', { cls: 'popup-arrow', text: '‹', attr: { 'aria-label': 'Previous plant', title: 'Previous plant' } });
@@ -53,7 +55,7 @@ void ready.then((app) => {
     let garden = '';
 
     const syncKanbanOpenClass = () => {
-        document.documentElement.classList.toggle('popup-kanban-open', kanban.open);
+        doc.documentElement.classList.toggle('popup-kanban-open', kanban.open);
         kanbanSummary.setAttribute('aria-label', kanban.open ? 'Hide Kanban' : 'Show Kanban');
         local.set(KANBAN_KEY, kanban.open ? '1' : '0');
     };
@@ -100,9 +102,9 @@ void ready.then((app) => {
 
         app.view?.focusProject(app.gardenData.indexOf(project));
         // The first aim jumps; every later one glides (ext.css keys the transition on this class).
-        if (!document.documentElement.classList.contains('popup-aimed')) {
-            void document.body.offsetWidth;
-            document.documentElement.classList.add('popup-aimed');
+        if (!doc.documentElement.classList.contains('popup-aimed')) {
+            void doc.body.offsetWidth;
+            doc.documentElement.classList.add('popup-aimed');
         }
     };
 
@@ -118,9 +120,9 @@ void ready.then((app) => {
 
     prev.onclick = () => show(-1);
     next.onclick = () => show(1);
-    document.addEventListener('keydown', (e) => {
+    doc.addEventListener('keydown', (e) => {
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .modal, .garden-context-menu')) return;
+        if (e.target instanceof (doc.defaultView ?? window).Element && e.target.closest('input, textarea, select, [contenteditable="true"], .modal, .garden-context-menu')) return;
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
         show(e.key === 'ArrowLeft' ? -1 : 1);
@@ -143,21 +145,21 @@ void ready.then((app) => {
         };
     } else if (desktop) {
         const host = desktop;
-        document.documentElement.classList.add('desktop-popup');
+        doc.documentElement.classList.add('desktop-popup');
         openPanel.remove();
         openGarden.title = 'Open full garden';
         openGarden.setAttribute('aria-label', openGarden.title);
         openGarden.onclick = () => host.openGarden();
-        const resize = new ResizeObserver(() => host.resize(document.body.offsetHeight));
-        resize.observe(document.body);
+        const resize = new ResizeObserver(() => host.resize(doc.body.offsetHeight));
+        resize.observe(doc.body);
         // The taskbar can reopen the same window with a layer menu or a
         // board button still focused. Make the saved draft ready for typing.
         host.onCapture(() => {
-            if (document.querySelector('.modal, .garden-context-menu')) return;
+            if (doc.querySelector('.modal, .garden-context-menu')) return;
             footer.querySelector<HTMLInputElement>('.popup-capture input')?.focus({ preventScroll: true });
         });
         window.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('.modal, .garden-context-menu')) {
+            if (event.key === 'Escape' && !event.defaultPrevented && !doc.querySelector('.modal, .garden-context-menu')) {
                 host.dismiss();
             }
         });

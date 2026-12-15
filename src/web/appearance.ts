@@ -1,3 +1,4 @@
+import { currentDocument } from '../core/host-document';
 import { local } from '../core/local';
 import { Modal, Setting } from '../core/ui';
 import { christmas, christmasCredit, importTheme, lightDefaults, palette, properties, type Mode, type Theme, type Variables } from './themes';
@@ -87,7 +88,7 @@ function colorHex(color: string) {
 }
 
 function apply(s: Appearance) {
-    const root = document.documentElement;
+    const root = currentDocument().documentElement;
     const mode = scheme(s);
     for (const key of properties) root.style.removeProperty(key);
     root.style.colorScheme = mode;
@@ -227,7 +228,7 @@ class AppearanceModal extends Modal {
         if (active && !Object.keys(active[scheme(s)]).length) themeRow.setDesc('No colors for this scheme. Try the other mode.');
         this.choice('Interface font', { Theme: 'From theme', System: 'System', Serif: 'Serif', Monospace: 'Monospace' },
             s.font, v => { s.font = v; });
-        this.color('Accent color', getComputedStyle(document.documentElement).getPropertyValue('--interactive-accent').trim(),
+        this.color('Accent color', getComputedStyle(currentDocument().documentElement).getPropertyValue('--interactive-accent').trim(),
             v => { s.accent = v; }, !!s.accent);
 
         const mode = scheme(s);

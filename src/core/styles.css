@@ -4,6 +4,8 @@
     height: 100%;
 }
 
+.garden-container.garden-positioned { position: relative; }
+
 .garden-split-container {
     display: flex;
     flex-direction: column;
@@ -39,6 +41,7 @@
    a rim around the garden (VOID_REACH in garden.ts). */
 .garden-world {
     position: absolute;
+    transform-origin: 0 0;
     top: 0;
     left: 0;
     overflow: hidden;
@@ -270,6 +273,8 @@
     transition: background-color 30s ease, opacity 2s ease-in;
     will-change: transform, opacity;
 }
+
+.garden-firefly.is-visible { opacity: 1; }
 
 @media (prefers-reduced-motion: no-preference) {
     .garden-firefly {
@@ -619,6 +624,7 @@
 
 
 .seed-content {
+    color: #6e7f9c;
     flex-grow: 1;
     font-size: 13px; /* Matches header */
     font-weight: 600;
@@ -1248,6 +1254,9 @@
    blocks pack downward. Short plants move down as a whole instead of growing
    empty space inside their cards.
    ======================================== */
+
+body.garden-resizing-board { cursor: row-resize; user-select: none; }
+.kanban-scroll-container.is-panning { cursor: grabbing; user-select: none; }
 
 .kanban-scroll-container {
     display: flex;

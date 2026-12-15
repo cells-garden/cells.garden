@@ -28,7 +28,7 @@ export function taskCapture(parent: HTMLElement, app: GardenApp, notice: (messag
     const update = () => {
         const writing = !!target && field.value.length > 0;
         destination.hidden = !writing;
-        document.documentElement.classList.toggle('popup-writing', writing);
+        parent.ownerDocument.documentElement.classList.toggle('popup-writing', writing);
         field.readOnly = saving;
         layer.disabled = saving;
         submit.disabled = saving || (!!target && !field.value.trim());
@@ -121,7 +121,7 @@ export function taskCapture(parent: HTMLElement, app: GardenApp, notice: (messag
             name.title = title;
             name.setText(title);
             submit.setText('Add');
-            if (document.activeElement === document.body) field.focus();
+            if (field.ownerDocument.activeElement === field.ownerDocument.body) field.focus();
         }
         update();
     };

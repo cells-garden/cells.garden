@@ -159,9 +159,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .garden-pin-stack .garden-pin + .garden-pin { margin-top: var(--pin-gap); }
 .garden-pin-stack .garden-pin.opens-above { display: flex; flex-direction: column-reverse; }
 .garden-pin.is-moving { opacity: 0; }
+.garden-pin-stack.is-placed, .garden-pin-stack.is-dragging { top: 0; left: 0; }
 .garden-pin-stack.is-dragging {
-    top: 0;
-    left: 0;
     max-height: none;
     overflow: visible;
     pointer-events: none;

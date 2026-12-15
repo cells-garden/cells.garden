@@ -1,0 +1,9 @@
+*.xcodeproj
+App/Info.plist
+Widget/Info.plist
+build/
+sim/
+Payload/
+shots/
+*.ipa
+__pycache__/

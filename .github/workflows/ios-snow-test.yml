@@ -1,0 +1,82 @@
+# Builds the snow widget test app on this branch only. Read-only: it uploads an unsigned
+# .ipa to sideload and a few simulator pictures of the app. Nothing is signed or released.
+name: Build the iOS snow test
+
+on:
+  push:
+    branches: [ios-snow-test]
+    paths:
+      - 'ios-snow-test/**'
+      - '.github/workflows/ios-snow-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-snow-test-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: ios-snow-test
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build for iPhone, unsigned
+        run: |
+          xcodebuild -quiet -project GardenSnowTest.xcodeproj -scheme GardenSnowTest -configuration Release \
+            -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/GardenSnowTest.app Payload/
+          ls Payload/GardenSnowTest.app Payload/GardenSnowTest.app/PlugIns/GardenSnowWidget.appex
+          zip -qry GardenSnowTest.ipa Payload
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: GardenSnowTest-unsigned-ipa
+          path: ios-snow-test/GardenSnowTest.ipa
+          if-no-files-found: error
+
+  pictures:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build for the simulator
+        run: |
+          xcodebuild -quiet -project GardenSnowTest.xcodeproj -scheme GardenSnowTest -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath sim build
+      - name: Run the app and take pictures
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          newest = sorted(k for k in runtimes if "SimRuntime.iOS" in k and any("iPhone" in d["name"] for d in runtimes[k]))[-1]
+          print(next(d["udid"] for d in runtimes[newest] if "iPhone" in d["name"] and "SE" not in d["name"]))')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" sim/Build/Products/Debug-iphonesimulator/GardenSnowTest.app
+          xcrun simctl launch "$udid" garden.cells.snowtest
+          sleep 25
+          mkdir shots
+          for n in 1 2 3 4 5 6 7 8 9 10; do xcrun simctl io "$udid" screenshot "shots/app-$n.png"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: simulator-pictures
+          path: ios-snow-test/shots
+          if-no-files-found: warn

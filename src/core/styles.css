@@ -2565,53 +2565,6 @@
 }
 
 
-/* --- The worm's drawing toolbar --- */
-.drawing-toolbar {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: 100;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 4px;
-    background: rgba(0, 0, 0, 0.6);
-    border-radius: 6px;
-}
-
-.drawing-toolbar-row {
-    display: flex;
-    gap: 4px;
-}
-
-.drawing-toolbar-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: #ccc;
-    font-size: 14px;
-    cursor: pointer;
-}
-
-.drawing-toolbar-btn.is-active {
-    background: rgba(255, 255, 255, 0.25);
-}
-
-.drawing-toolbar-label {
-    padding: 0 4px 2px;
-    font-size: 10px;
-    color: #767d5e;
-    text-align: center;
-    white-space: nowrap;
-    user-select: none;
-}
-
 /* --- Items: what stands in the garden, placed from the Items menu --- */
 .garden-items-layer {
     position: absolute;

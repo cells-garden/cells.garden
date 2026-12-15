@@ -20,6 +20,7 @@ npm run lint         # Obsidian review rules, including the Notion sources
 npm run test:unit
 npm run build        # web (dist/), extension (dist-ext/) and Obsidian plugin (obsidian-plugin/)
 npm run test:web     # uses port 4173
+npm run test:iphone  # Home Screen regression, requires npx playwright install webkit
 ```
 
 Also run `npm run test:ext` when you touch `ext/`, and `npm run test:obsidian` when you touch `obsidian-plugin/`. Commit the rebuilt `obsidian-plugin/main.js` and `styles.css`.

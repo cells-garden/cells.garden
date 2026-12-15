@@ -51,8 +51,8 @@ jobs:
           npm ci --prefix notion/block --ignore-scripts
           npm run build:notion
           npm run test:security
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
       - name: Design preview smoke
         run: npm run test:design:preview
       - name: Reviewed artwork round trip
@@ -61,6 +61,8 @@ jobs:
         run: npm run test:design:studio
       - name: Web/PWA smoke
         run: npm run test:web
+      - name: iPhone Home Screen layout in WebKit
+        run: npm run test:iphone
       - name: Offline recovery and view lifecycle
         run: npm run test:lifecycle
       - name: Notion connector and custom block

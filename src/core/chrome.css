@@ -20,7 +20,8 @@
    viewport-fit=cover draws under the status bar and the home indicator, so the
    sky reaches the top edge; the corner controls stay inside the safe area. */
 .auth-pill,
-.garden-files-button {
+.garden-files-button,
+.drawing-toolbar {
     position: fixed;
     top: calc(var(--corner-gap) + env(safe-area-inset-top, 0px));
     left: calc(var(--corner-gap) + env(safe-area-inset-left, 0px));
@@ -141,12 +142,42 @@
 }
 .garden-board-toggle:hover { opacity: 1; }
 
-/* The worm's drawing toolbar takes this corner (garden.ts, attachDrawingMode):
-   while drawing, the corner buttons step aside and its ✕ is the way out. */
-:root[data-drawing] .garden-board-toggle,
-:root[data-drawing] .garden-bell-toggle {
-    display: none;
+/* The worm temporarily trades the account label for four controls. */
+.is-drawing-garden > :is(.auth-pill, .garden-files-button) { visibility: hidden; }
+.drawing-toolbar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    box-sizing: border-box;
+    width: var(--drawing-width, 124px);
+    height: var(--drawing-height, 30px);
+    padding: 0;
+    overflow: hidden;
+    backdrop-filter: blur(6px);
+    touch-action: manipulation;
 }
+.drawing-toolbar .drawing-toolbar-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    color: var(--text-normal);
+    font: 400 min(14px, calc(var(--drawing-width, 124px) / 6)) / 1 var(--font-ui, system-ui);
+    cursor: pointer;
+}
+.drawing-toolbar .drawing-toolbar-btn.is-active {
+    background: color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+    color: var(--interactive-accent);
+}
+.drawing-toolbar-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 
 /* --- The notification bell (notify-panel.ts), left of the board toggle --- */
 .garden-bell-toggle {

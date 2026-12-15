@@ -278,6 +278,19 @@ async function checkBoardToggle(page) {
     }
 }
 
+async function checkDrawingFrame(page, frame) {
+    const toolbar = page.getByRole('group', { name: 'Drawing tools' });
+    await toolbar.waitFor();
+    assert.deepEqual(await toolbar.boundingBox(), frame, 'the drawing tools keep the exact account frame');
+    assert.equal(await page.locator('.auth-pill, .garden-files-button').first().isVisible(), false);
+    assert.equal(await page.locator('.garden-board-toggle').isVisible(), true);
+    assert.equal(await toolbar.locator('button').count(), 4);
+    assert(await toolbar.locator('button').evaluateAll(buttons => buttons.every(button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return width > 0 && height > 0 && document.elementFromPoint(x + width / 2, y + height / 2) === button;
+    })), 'each drawing control is directly tappable');
+}
+
 async function chipState(page) {
     await page.evaluate(spriteReader);
     return page.evaluate(async () => {
@@ -605,7 +618,7 @@ async function snowScenario(browser, errors) {
     await litePage.goto(`${BASE}?snow`, { waitUntil: 'networkidle' });
     await litePage.waitForSelector('.garden-snow-layer');
     const launchStyle = await litePage.locator('head style[media*="standalone"]').textContent();
-    assert.match(launchStyle, /html,\s*body\s*\{[^}]*height:\s*100vh/, 'the installed document must request the large viewport before scripts run');
+    assert.match(launchStyle, /html,\s*body,\s*#app\s*\{[^}]*height:\s*100vh/, 'the installed document must request the large viewport before scripts run');
     assert.equal(await litePage.evaluate(() => document.documentElement.dataset.lite), 'true', 'an iPhone runs the garden light');
     assert.equal(await litePage.evaluate(() => getComputedStyle(document.querySelector('.garden-snow-layer')).display), 'block', 'the snow falls in lite mode');
     const bottom = selector => litePage.locator(selector).evaluate(el => el.getBoundingClientRect().bottom);
@@ -613,6 +626,8 @@ async function snowScenario(browser, errors) {
         for (const selector of ['html', 'body', '#app', '.garden-canvas-viewport']) {
             assert.equal(await bottom(selector), height, label + ' ' + selector);
         }
+        assert.equal(await litePage.locator('#app').evaluate(el => getComputedStyle(el).position), 'relative',
+            'the garden contributes its height to the Home Screen page');
         await litePage.waitForFunction(h => {
             const world = document.querySelector('.garden-world').getBoundingClientRect();
             const ground = document.querySelector('.garden-ground-layer').getBoundingClientRect();
@@ -651,7 +666,7 @@ async function snowScenario(browser, errors) {
     assert.deepEqual(heights, { viewport: 797, screen: 844, app: 844, garden: 844 },
         'the installed garden reaches the bottom of the physical screen');
     await litePage.setViewportSize({ width: 390, height: 844 });
-    await litePage.waitForFunction(() => !document.documentElement.style.getPropertyValue('--app-height'));
+    await litePage.waitForFunction(() => document.documentElement.style.getPropertyValue('--app-height') === '844px');
     await fillsScreen('after the Home Screen expands');
     await zoomOut('expanded Home Screen');
     await checkBoardToggle(litePage);
@@ -918,9 +933,12 @@ async function smallBoardScenario(browser, errors) {
             const ground = await page.locator('.garden-worm-trail-layer').boundingBox();
             const soilY = (ground.y + Math.min(ground.y + ground.height, pane.y + pane.height)) / 2;
             const visible = await worm.boundingBox();
+            const corner = page.locator('.auth-pill, .garden-files-button').first();
+            const frame = await corner.boundingBox();
             await page.touchscreen.tap(visible.x + visible.width / 2, visible.y + visible.height / 2);
             const toolbar = page.locator('.drawing-toolbar');
             await toolbar.waitFor({ timeout: 3000 });
+            await checkDrawingFrame(page, frame);
             const tool = name => toolbar.getByRole('button', { name }).tap();
             await tool('Clear canvas');
             const ink = () => page.locator('.garden-worm-trail-layer canvas').evaluateAll(tiles =>
@@ -936,6 +954,8 @@ async function smallBoardScenario(browser, errors) {
             assert(await ink() < painted / 2, 'the eraser removes a touch stroke');
             await tool('Exit drawing mode');
             await toolbar.waitFor({ state: 'detached' });
+            assert.deepEqual(await corner.boundingBox(), frame);
+            assert(await corner.isVisible());
         }
         await ctx.close();
     }
@@ -2014,17 +2034,12 @@ async function scenario(browser, errors) {
     await page.click('.garden-board-toggle');
     await page.waitForFunction(() => document.documentElement.dataset.board === 'shown');
 
-    // The worm's drawing toolbar takes the corner the board toggle sits in: the
-    // toggle steps aside while drawing, even when a sync draws the garden again,
-    // and comes back with the toolbar's ✕.
+    // The tools temporarily occupy the account frame, including across redraws.
     await gardenSettled(page);
-    const corner = () => page.evaluate(() => ({
-        toggle: !!document.querySelector('.garden-board-toggle')?.getClientRects().length,
-        toolbars: document.querySelectorAll('.drawing-toolbar').length,
-    }));
+    const corner = page.locator('.auth-pill, .garden-files-button').first();
+    const frame = await corner.boundingBox();
     await page.$eval('.garden-worm-hitbox', (el) => el.click());
-    await page.waitForSelector('.drawing-toolbar');
-    assert.deepEqual(await corner(), { toggle: false, toolbars: 1 }, 'drawing should hide the board toggle under its toolbar');
+    await checkDrawingFrame(page, frame);
     // A stroke across the edge between two of the trail's tiles (trail.ts, 254
     // world pixels a side), in the middle of the ground on screen. Each tile
     // gets its side of it, and the edge it shares with the other.
@@ -2063,12 +2078,14 @@ async function scenario(browser, errors) {
     });
     await page.waitForFunction(() => [...document.querySelectorAll('.seed-content')].some((el) => el.textContent === 'Drawn over'));
     await gardenSettled(page);
-    assert.deepEqual(await corner(), { toggle: false, toolbars: 1 }, 'a redraw while drawing should keep the toolbar, and the toggle aside');
+    await checkDrawingFrame(page, frame);
     assert.deepEqual(await trailAt(spots), [1, 2, 1], 'what was drawn on the ground is still there when the garden is drawn again');
     await page.click('.drawing-toolbar-btn:has-text("⌫")');
     assert.deepEqual(await trailAt(spots), [0, 0, 0], 'clearing the drawing rubs it all out');
     await page.click('.drawing-toolbar-btn:has-text("✕")');
-    assert.deepEqual(await corner(), { toggle: true, toolbars: 0 }, 'leaving drawing mode should bring the board toggle back');
+    assert.equal(await page.locator('.drawing-toolbar').count(), 0);
+    assert(await corner.isVisible());
+    assert.deepEqual(await corner.boundingBox(), frame, 'the account returns in its original place');
 
     // Experimental pet switches and unavailable items stay in storage.
     const held = await page.evaluate(() => {
@@ -3641,7 +3658,16 @@ async function accountScenario(browser, errors) {
     await problem.tap();
     assert.equal(await problem.count(), 0);
     await checkBoardToggle(phone);
-    await phone.tap('.garden-board-toggle');
+    if (await phone.getAttribute('.garden-board-toggle', 'aria-expanded') === 'false') await phone.tap('.garden-board-toggle');
+    const accountButton = phone.locator('.auth-pill');
+    const accountFrame = await accountButton.boundingBox();
+    await phone.locator('.garden-worm-hitbox').evaluate(el => el.click());
+    await checkDrawingFrame(phone, accountFrame);
+    assert(await phone.locator('.garden-bell-toggle').isVisible(), 'the inbox stays accessible while drawing');
+    await shot(phone, '15-drawing-tools.png');
+    await phone.keyboard.press('Escape');
+    assert(await accountButton.isVisible());
+    assert.deepEqual(await accountButton.boundingBox(), accountFrame);
     await phone.$eval('.kanban-scroll-container .garden-item[data-id="s_long"]', (el) => el.scrollIntoView({ block: 'center' }));
     await phone.waitForTimeout(300);
     const iphone = await assigneeGeometry(phone, ['f_one', 's_four', 's_plain', 's_long', 'r_gone', 'm_me']);

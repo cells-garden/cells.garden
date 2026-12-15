@@ -19,21 +19,28 @@ if (!host) throw new Error('cells.garden: #app element missing');
 const nav: Navigator = navigator;
 const IOS = isIos(nav.userAgent, nav.maxTouchPoints);
 if (IOS) document.documentElement.dataset.lite = 'true';
-const installed = (nav as Navigator & { standalone?: boolean }).standalone === true
-    || window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
-if (installed && /iPhone|iPod/.test(nav.userAgent)) {
+if (/iPhone|iPod/.test(nav.userAgent)) {
     const root = document.documentElement;
-    root.dataset.standalone = 'iphone';
+    const display = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
     const fitScreen = () => {
+        if (!(nav as Navigator & { standalone?: boolean }).standalone && !display.matches) {
+            delete root.dataset.standalone;
+            root.style.removeProperty('--app-height');
+            return;
+        }
+        root.dataset.standalone = 'iphone';
         // Use the width to detect rotation. The keyboard can make a portrait
         // window shorter than it is wide without rotating the phone.
         const short = Math.min(screen.width, screen.height);
         const long = Math.max(screen.width, screen.height);
         const full = Math.abs(innerWidth - short) <= Math.abs(innerWidth - long) ? long : short;
-        if (innerHeight < full) root.style.setProperty('--app-height', `${full}px`);
-        else root.style.removeProperty('--app-height');
+        // WebKit can update innerHeight before 100vh catches up. Removing
+        // this minimum at that point clips one status bar off the bottom.
+        root.style.setProperty('--app-height', `${full}px`);
     };
     fitScreen();
+    display.addEventListener('change', fitScreen);
+    window.addEventListener('load', fitScreen);
     window.addEventListener('resize', fitScreen);
     window.addEventListener('orientationchange', fitScreen);
     window.addEventListener('pageshow', fitScreen);

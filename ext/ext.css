@@ -7,11 +7,13 @@
    stays compact so the pill covers as little of the sky as possible. */
 html[data-context="sidepanel"] .auth-pill,
 html[data-context="popup"] .auth-pill {
-    top: 6px;
-    left: 6px;
     max-width: 150px;
     padding: 3px 8px 3px 5px;
     font-size: 11px;
+}
+html:is([data-context="sidepanel"], [data-context="popup"]) :is(.auth-pill, .drawing-toolbar, .garden-files-button) {
+    top: 6px;
+    left: 6px;
 }
 
 html[data-context="popup"] .auth-pill {

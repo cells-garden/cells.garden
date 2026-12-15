@@ -1,0 +1,75 @@
+// A Home Screen window can grow by one status bar before WebKit updates vh.
+// Check the pixels as well as the boxes. A clipped viewport can look correct
+// in the layout tree while the bottom rows of the screenshot are transparent.
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { webkit } from 'playwright';
+import { preview } from 'vite';
+
+const width = 461, height = 997, gap = 55;
+const shots = process.env.SCREENSHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const server = await preview({
+    configFile: false, preview: { host: '127.0.0.1', port: 4197 },
+});
+let browser;
+try {
+    browser = await webkit.launch();
+    const page = await browser.newPage({
+        viewport: { width, height: height - gap }, screen: { width, height },
+        hasTouch: true, isMobile: true, deviceScaleFactor: 1, colorScheme: 'dark', serviceWorkers: 'block',
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    await page.goto(server.resolvedUrls.local[0] + '?snow', { waitUntil: 'networkidle' });
+    const board = page.locator('.garden-board-toggle');
+    assert.equal(await board.getAttribute('aria-expanded'), 'false');
+    const scene = page.locator('.garden-world');
+    await scene.waitFor();
+    const launch = await scene.boundingBox();
+    assert.equal(await page.locator('.garden-canvas-viewport').evaluate(el => el.clientHeight), height);
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(h => innerHeight === h, height);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await scene.boundingBox(), launch, 'expanding the visual viewport must keep the camera still');
+    for (const selector of ['html', 'body', '#app', '.garden-canvas-viewport', '.garden-ground-layer']) {
+        const bottom = await page.locator(selector).evaluate(el => el.getBoundingClientRect().bottom);
+        assert(bottom >= height - 1, selector + ' stopped at ' + bottom);
+    }
+    const png = await page.screenshot({ path: shots && join(shots, 'iphone-home-screen.png') });
+    const rows = await page.evaluate(async ({ image, gap }) => {
+        const source = new Image();
+        source.src = image;
+        await source.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = source.width;
+        canvas.height = gap;
+        const context = canvas.getContext('2d');
+        context.drawImage(source, 0, gap - source.height);
+        const pixels = context.getImageData(0, 0, canvas.width, gap).data;
+        return Array.from({ length: gap }, (_, y) => {
+            const colors = new Set();
+            for (let x = 0; x < canvas.width; x++) {
+                const offset = (y * canvas.width + x) * 4;
+                if (pixels[offset + 3] !== 255) return false;
+                colors.add(pixels[offset] * 65536 + pixels[offset + 1] * 256 + pixels[offset + 2]);
+            }
+            return colors.size > 1;
+        });
+    }, { image: 'data:image/png;base64,' + png.toString('base64'), gap });
+    assert(rows.every(Boolean), 'every row through the bottom of the screen must show textured soil');
+    for (const expanded of ['true', 'false']) {
+        await board.tap();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await board.getAttribute('aria-expanded'), expanded);
+        assert.deepEqual(await scene.boundingBox(), launch);
+    }
+    assert.deepEqual(errors, []);
+    console.log('WebKit Home Screen passed. All 55 bottom rows contain artwork and board toggles keep the camera still.');
+} finally {
+    await browser?.close();
+    await server.close();
+}

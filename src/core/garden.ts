@@ -1668,18 +1668,13 @@ export class GardenView extends View {
         this.attachDrawingMode();
     }
 
-    /**
-     * Drawing mode on the viewport there is now. A render builds a new one, so
-     * it gets the toolbar and the pen again, with the tool in hand kept. The
-     * board's toggle sits where the toolbar does: while drawing it steps aside
-     * (chrome.css), and the toolbar's ✕ is the way out.
-     */
+    /** A redraw replaces the viewport. The tools stay in the same corner. */
     private attachDrawingMode() {
-        this.containerEl.ownerDocument.documentElement.dataset.drawing = 'on';
-        this.showDrawingToolbar();
+        if (!this.drawingToolbarEl?.isConnected) this.showDrawingToolbar();
         const viewport = this.viewport;
         if (!viewport) return;
         viewport.addClass('is-drawing');
+        this.updateToolbarUI();
         viewport.addEventListener('mousedown', this.handleDrawStart);
         viewport.addEventListener('contextmenu', this.preventContextMenu);
     }
@@ -1688,12 +1683,16 @@ export class GardenView extends View {
         this.isDrawingMode = false;
         this.isCurrentlyDrawing = false;
         this.touchStroke = null;
-        delete this.containerEl.ownerDocument.documentElement.dataset.drawing;
+        this.containerEl.removeClass('is-drawing-garden');
+        const restoreFocus = this.drawingToolbarEl?.contains(this.containerEl.ownerDocument.activeElement);
         this.drawingToolbarEl?.remove();
         this.drawingToolbarEl = null;
+        if (restoreFocus && !this.closed) {
+            this.containerEl.querySelector<HTMLElement>('.auth-pill, .garden-files-button')?.focus({ preventScroll: true });
+        }
         const viewport = this.viewport;
         if (!viewport) return;
-        viewport.removeClass('is-drawing');
+        viewport.removeClass('is-drawing', 'is-erasing');
         viewport.removeEventListener('mousedown', this.handleDrawStart);
         viewport.removeEventListener('contextmenu', this.preventContextMenu);
     }
@@ -1788,13 +1787,21 @@ export class GardenView extends View {
     }
 
     private showDrawingToolbar() {
-        this.drawingToolbarEl?.remove();
-        const viewport = this.viewport;
-        if (!viewport) return;
-
-        const toolbar = viewport.createDiv('drawing-toolbar');
+        // Keep the account button mounted so sync and name changes are ready
+        // when drawing ends. A sibling avoids nesting buttons inside a button.
+        const frame = this.containerEl.querySelector<HTMLElement>('.auth-pill, .garden-files-button');
+        const rect = frame?.getBoundingClientRect();
+        const toolbar = this.containerEl.createDiv({
+            cls: 'drawing-toolbar', attr: { role: 'group', 'aria-label': 'Drawing tools' },
+        });
+        if (rect?.width && rect.height) {
+            toolbar.setCssProps({
+                '--drawing-width': rect.width + 'px',
+                '--drawing-height': rect.height + 'px',
+            });
+        }
+        this.containerEl.addClass('is-drawing-garden');
         this.drawingToolbarEl = toolbar;
-        const row = toolbar.createDiv('drawing-toolbar-row');
 
         const tools: { glyph: string; label: string; onClick: () => void }[] = [
             { glyph: '✎', label: 'Drawing mode', onClick: () => this.selectTool(false) },
@@ -1803,20 +1810,15 @@ export class GardenView extends View {
             { glyph: '✕', label: 'Exit drawing mode', onClick: () => this.exitDrawingMode() },
         ];
         for (const tool of tools) {
-            const btn = row.createEl('button', {
+            const btn = toolbar.createEl('button', {
                 cls: 'drawing-toolbar-btn', text: tool.glyph,
-                attr: { type: 'button', 'aria-label': tool.label },
+                attr: { type: 'button', 'aria-label': tool.label, title: tool.label },
             });
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 tool.onClick();
             });
-            btn.addEventListener('mouseenter', () => this.setToolbarLabel(tool.label));
-            btn.addEventListener('mouseleave', () => this.setToolbarLabel());
         }
-
-        toolbar.createDiv({ cls: 'drawing-toolbar-label', text: 'Drawing mode' });
-        this.updateToolbarUI();
     }
 
     private selectTool(eraser: boolean) {
@@ -1828,17 +1830,12 @@ export class GardenView extends View {
         this.trail?.clear();
     }
 
-    /** The label under the buttons: what the pointer is over, or the tool in hand. */
-    private setToolbarLabel(text = this.selectedToolEraser ? 'Eraser' : 'Drawing mode') {
-        const label = this.drawingToolbarEl?.querySelector('.drawing-toolbar-label');
-        if (label) label.setText(text);
-    }
-
     private updateToolbarUI() {
         const btns = this.drawingToolbarEl?.querySelectorAll('.drawing-toolbar-btn');
         btns?.[0]?.toggleClass('is-active', !this.selectedToolEraser);
         btns?.[1]?.toggleClass('is-active', this.selectedToolEraser);
-        this.setToolbarLabel();
+        btns?.[0]?.setAttribute('aria-pressed', String(!this.selectedToolEraser));
+        btns?.[1]?.setAttribute('aria-pressed', String(this.selectedToolEraser));
         this.viewport?.toggleClass('is-erasing', this.selectedToolEraser);
     }
 
@@ -3963,6 +3960,11 @@ export class GardenView extends View {
         if (this.shortcutsBlocked(e.target)) return;
         const mod = e.ctrlKey || e.metaKey;
         const key = e.key;
+        if (this.isDrawingMode && key === 'Escape') {
+            e.preventDefault();
+            this.exitDrawingMode();
+            return;
+        }
 
         if (e.shiftKey && !mod && key.toLowerCase() === 'd') {
             const locs = this.selectedLocations();

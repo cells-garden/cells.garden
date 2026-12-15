@@ -25,14 +25,15 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <style>html { background: #1e1e1e; }</style>
+    <!-- A Home Screen launch may report browser mode for its first layout. -->
+    <style>html, body { height: 100vh; margin: 0; } html { background: #1e1e1e; }</style>
     <noscript>
         <link rel="stylesheet" href="/site.css">
         <style>#app { display: none; } html, body { overflow: auto; }</style>
     </noscript>
     <!-- The first Home Screen layout happens before the application boots. -->
     <style media="(display-mode: standalone), (display-mode: fullscreen)">
-        html, body { height: 100vh; margin: 0; overflow: hidden; }
+        html, body, #app { height: 100vh; margin: 0; overflow: hidden; }
     </style>
     <meta name="apple-mobile-web-app-title" content="Garden">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">

@@ -20,7 +20,7 @@
 html, body {
     margin: 0;
     padding: 0;
-    height: 100%;
+    height: 100vh;
     overflow: hidden;
     overscroll-behavior: none;
     /* The page scrolls but never zooms; the garden canvas does its own pinch. */
@@ -62,42 +62,37 @@ body {
     background: var(--background-primary);
 }
 
-/* A portrait Home Screen launch can start one status bar short. WebKit
-   needs both document boxes sized in vh from first layout to expand its
-   drawing area. A larger #app alone just gets clipped. */
+/* Keep the installed app in the document flow. A fixed or absolutely
+   positioned canvas cannot expand a short Home Screen layout in WebKit. */
 @media (display-mode: standalone), (display-mode: fullscreen) {
-    html, body {
+    html, body, #app {
         height: 100vh;
     }
 
     #app {
-        height: auto;
+        position: relative;
+        inset: auto;
     }
 }
 
-/* navigator.standalone also covers launches before the media query matches.
-   Keep vh as the actual height. The screen measurement is only a minimum
-   during rotation and while WebKit is catching up. */
+/* Keep the physical screen as a minimum, including when WebKit has updated
+   the visual viewport but still resolves vh against the shorter launch size. */
 :root[data-standalone="iphone"],
-:root[data-standalone="iphone"] body {
+:root[data-standalone="iphone"] body,
+:root[data-standalone="iphone"] #app {
     height: 100vh;
     min-height: var(--app-height, 0px);
-}
-
-:root[data-standalone="iphone"] {
-    background-color: var(--background-primary);
-}
-
-:root[data-standalone="iphone"] body {
-    position: relative;
 }
 
 :root[data-standalone="iphone"] #app {
-    position: absolute;
-    bottom: auto;
-    height: 100vh;
-    min-height: var(--app-height, 0px);
+    position: relative;
+    inset: auto;
     isolation: isolate;
+}
+
+/* Let the same artwork show through while the first viewport is settling. */
+:root[data-standalone="iphone"][data-board="hidden"] :is(body, #app) {
+    background-color: transparent;
 }
 
 /* Preserve the top and side edges of the world. The same ground tile

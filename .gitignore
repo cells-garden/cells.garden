@@ -5,7 +5,10 @@ dist/
 *.log
 dist-ext/
 dist-desktop/
-.env.local
+.env
+.env.*
+!.env.example
+!.env.local.example
 # Local task snapshots can contain private workspace data.
 *.notion.json
 !notion/fixtures/tasks.notion.json

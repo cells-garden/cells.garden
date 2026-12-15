@@ -61,7 +61,7 @@ interface GardenStore {
 
 Select text in an editable task and press **Ctrl+B** or **Cmd+B** to toggle bold. A cell stores plain text and optional character ranges. Markdown backups keep those ranges in the `bold` frontmatter field because the original plugin uses `**…**` for Highlight. Highlight still brightens the plant part independently.
 
-The `.env` file carries the Supabase URL and publishable key on purpose. Both are public by design and RLS protects the data. Private credentials must never enter the repository. See [supabase/README.md](../supabase/README.md) for the migrations and dashboard settings.
+The public Supabase URL and browser publishable key in `config/public-supabase.json` let clean checkouts sign in and sync. Row-level security protects the data. Local `.env` files are ignored. Private credentials must never enter the repository or a client build. See [supabase/README.md](../supabase/README.md) for the migrations and dashboard settings.
 
 ## Seasonal items
 

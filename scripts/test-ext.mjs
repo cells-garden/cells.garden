@@ -59,7 +59,7 @@ function newestMtime(path) {
 function distIsFresh() {
     if (!existsSync(MANIFEST)) return false;
     const built = statSync(MANIFEST).mtimeMs;
-    const sources = ['ext', 'src', 'vite.ext.config.ts', 'package.json', 'package-lock.json'];
+    const sources = ['ext', 'src', 'config/public-supabase.json', 'vite.config.ts', 'vite.ext.config.ts', 'package.json', 'package-lock.json'];
     for (const entry of readdirSync(ROOT)) {
         if (entry.startsWith('.env')) sources.push(entry);
     }

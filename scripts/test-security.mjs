@@ -78,7 +78,11 @@ for (const path of runtimeFiles) {
     for (const [pattern, label] of forbidden) assert(!pattern.test(source), path + ': forbidden ' + label);
 }
 
-for (const path of ['.env','.env.local.example','vercel.json','package.json','vite.config.ts','vite.ext.config.ts','vite.obsidian.config.ts',...runtimeFiles]) {
+const publicDefaults = JSON.parse(read('config/public-supabase.json'));
+assert.deepEqual(Object.keys(publicDefaults).sort(), ['publishableKey', 'url']);
+assert(/^sb_publishable_[A-Za-z0-9_-]+$/.test(publicDefaults.publishableKey), 'Expected a publishable browser key');
+assert(/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(publicDefaults.url), 'Expected a public project URL');
+for (const path of ['config/public-supabase.json','.env.local.example','vercel.json','package.json','vite.config.ts','vite.ext.config.ts','vite.obsidian.config.ts',...runtimeFiles]) {
     const source = read(path);
     assert(!new RegExp('sb_' + 'secret_', 'i').test(source), path + ': secret Supabase key');
     assert(!new RegExp('service' + '_role', 'i').test(source), path + ': service-role key/reference');
@@ -140,7 +144,9 @@ for (const [fn, body] of latestFunctions) {
 // private key and the service role key live only in the notify function's
 // secrets: never in a tracked file, an untracked one about to be, or a build.
 
-const dotenv = read('.env');
+const dotenv = existsSync(join(ROOT, '.env')) ? read('.env') : '';
+const publicEnv = dotenv.split(/\r?\n/).filter(line => /^\s*VITE_/.test(line)).join('\n');
+assert(!/sb_secret_|service_role/i.test(publicEnv), 'A browser variable contains a private key');
 const vapidPublic = /^VITE_VAPID_PUBLIC_KEY=(.*)$/m.exec(dotenv)?.[1]?.trim() ?? '';
 if (vapidPublic) {
     const point = Buffer.from(vapidPublic, 'base64url');
@@ -165,7 +171,7 @@ function repoFiles() {
                 if (entry.isSymbolicLink()) continue;
                 if (entry.isDirectory()) {
                     if (!skipDir(entry.name)) walkAll(path);
-                } else if (entry.name !== '.env.local') {
+                } else if (!/^\.env(?:\.|$)/.test(entry.name) || entry.name.endsWith('.example')) {
                     files.push(path);
                 }
             }

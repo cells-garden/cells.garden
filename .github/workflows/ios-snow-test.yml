@@ -1,5 +1,7 @@
 # Builds the snow widget test app on this branch only. Read-only: it uploads an unsigned
 # .ipa to sideload and a few simulator pictures of the app. Nothing is signed or released.
+# Hosted macOS runners are short of capacity at times, so each job runs on an arm64 and
+# an Intel image. One finished job of each kind is enough.
 name: Build the iOS snow test
 
 on:
@@ -23,7 +25,12 @@ defaults:
 
 jobs:
   ipa:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -42,12 +49,17 @@ jobs:
           zip -qry GardenSnowTest.ipa Payload
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: GardenSnowTest-unsigned-ipa
+          name: GardenSnowTest-unsigned-ipa-${{ matrix.os }}
           path: ios-snow-test/GardenSnowTest.ipa
           if-no-files-found: error
 
   pictures:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -77,6 +89,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: simulator-pictures
+          name: simulator-pictures-${{ matrix.os }}
           path: ios-snow-test/shots
           if-no-files-found: warn

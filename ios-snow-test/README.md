@@ -15,8 +15,10 @@ draw the original artwork.
 Every push to `ios-snow-test` runs the "Build the iOS snow test" workflow. Its run page
 holds two downloads:
 
-- `GardenSnowTest-unsigned-ipa`: the app with its widget, not signed.
-- `simulator-pictures`: ten screenshots of the app in a simulator, a moment apart.
+- `GardenSnowTest-unsigned-ipa-…`: the app with its widget, not signed.
+- `simulator-pictures-…`: ten screenshots of the app in a simulator, a moment apart.
+
+Each comes once per macOS image the workflow ran on. Either copy will do.
 
 Install the `.ipa` with a sideloading tool and your own Apple ID; the tool signs it.
 Then open the app once and add the Garden snow widget, small or medium.

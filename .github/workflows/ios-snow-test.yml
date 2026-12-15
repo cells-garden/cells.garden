@@ -107,8 +107,9 @@ jobs:
       - name: Take pictures of the Home Screen
         continue-on-error: true
         run: |
-          for n in $(seq -w 1 12); do xcrun simctl io "$UDID" screenshot --type=jpeg "shots/home-$n.jpg"; done
-          for n in $(seq -w 1 4); do xcrun simctl io "$UDID" screenshot "shots/home-exact-$n.png"; done
+          sleep 10
+          for n in $(seq -w 1 4); do xcrun simctl io "$UDID" screenshot --type=jpeg "shots/home-$n.jpg"; done
+          for n in $(seq -w 1 12); do xcrun simctl io "$UDID" screenshot "shots/home-exact-$n.png"; done
           xcrun simctl io "$UDID" recordVideo --codec=h264 --force shots/home.mp4 &
           recorder=$!
           sleep 12

@@ -23,7 +23,7 @@ struct SnowWidgetView: View {
     let entry: SnowEntry
 
     var body: some View {
-        GardenPicture(wide: family != .systemSmall, base: entry.date.addingTimeInterval(-10))
+        GardenPicture(wide: family != .systemSmall, base: entry.date.addingTimeInterval(-60))
     }
 }
 

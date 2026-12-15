@@ -4,7 +4,7 @@ import SwiftUI
 /// without leaving the app. The real test is the widget on the Home Screen.
 @main
 struct SnowTestApp: App {
-    private let started = Date().addingTimeInterval(-10)
+    private let started = Date().addingTimeInterval(-60)
 
     var body: some Scene {
         WindowGroup {

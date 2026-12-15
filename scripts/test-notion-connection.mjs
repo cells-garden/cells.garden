@@ -3,13 +3,95 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium, webkit } from 'playwright';
-import { testConnection, source } from './notion-test-server.mjs';
+import { testConnection, testStore, source } from './notion-test-server.mjs';
+import { gardenPositions } from '../notion/connection/placement.mjs';
+import notion from '../api/notion/[action].js';
 
 const shots = process.env.SCREENSHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
+test('only the dev preview on its registered host can reach the connection', async () => {
+    const original = process.env;
+    try {
+        for (const [mode, branch, host] of [
+            ['production', 'dev', 'dev.cells.garden'],
+            ['preview', 'main', 'dev.cells.garden'],
+            ['preview', 'dev', 'cells.garden'],
+        ]) {
+            process.env = { VERCEL_ENV: mode, VERCEL_GIT_COMMIT_REF: branch };
+            let status;
+            await notion({ headers: { host } }, {
+                writeHead(code) { status = code; return { end() {} }; },
+            });
+            assert.equal(status, 404);
+        }
+    } finally {
+        process.env = original;
+    }
+});
+
+test('slots survive cold starts, partial reads, deletion and restoration without storing page IDs', async () => {
+    const storage = testStore();
+    const service = () => gardenPositions('test-blob', 'layout-test-key', storage);
+    const ids = Array.from({ length: 999 }, (_, i) => 'example-page-' + i);
+    const first = service();
+    assert.deepEqual(await first(source, []), []);
+    assert.equal(storage.writes, 0);
+    assert.deepEqual(await first(source, ids.slice(0, 100)), Array.from({ length: 100 }, (_, i) => i));
+    assert.deepEqual(await first(source, [ids[70], ids[12]]), [70, 12]);
+    assert.equal(storage.reads, 1, 'a repeated read can reuse an already committed slot');
+    assert.deepEqual(await service()(source, [ids[2], ids[0]]), [2, 0]);
+    assert.equal(storage.writes, 1, 'an unchanged view on another device needs no write');
+    const more = await service()(source, ids);
+    assert.equal(more.at(-1), 998);
+    assert.deepEqual(await first(source, [ids[998], 'new-page', ids[40]]), [998, 999, 40]);
+    assert.deepEqual(await service()(source, [ids[1], ids[998], 'new-page']), [1, 998, 999]);
+    assert.deepEqual(await service()('another-source', [ids[1]]), [0]);
+    const records = [...storage.files.entries()];
+    assert.equal(records.length, 2);
+    const stored = JSON.stringify(records);
+    for (const hidden of [source, 'test-blob', 'layout-test-key', 'example-page', 'new-page', 'another-source']) {
+        assert(!stored.includes(hidden));
+    }
+    const digests = records.map(([, file]) => JSON.parse(file.body));
+    assert.notEqual(digests[0][1], digests[1][0], 'the same page cannot be tracked across two databases');
+});
+
+test('simultaneous first opens and additions preserve both writers and converge on the same spots', async () => {
+    const storage = testStore();
+    const service = () => gardenPositions('test-blob', 'layout-test-key', storage);
+    const phone = service(), laptop = service();
+    const [left, right] = await Promise.all([
+        phone(source, ['one', 'two']), laptop(source, ['two', 'one', 'three']),
+    ]);
+    assert.deepEqual(left, right.slice(0, 2).reverse());
+    const [a, b] = await Promise.all([
+        phone(source, ['two', 'four']), laptop(source, ['five', 'four', 'three']),
+    ]);
+    assert.equal(a[1], b[1]);
+    const all = await service()(source, ['one', 'two', 'three', 'four', 'five']);
+    assert.deepEqual(all, [left[0], left[1], right[2], a[1], b[0]]);
+    assert.equal(new Set(all).size, 5);
+    assert(storage.conflicts >= 2, 'the test exercised both create and update collisions');
+});
+
+test('storage errors never replace a saved layout with a reordered garden', async () => {
+    const storage = testStore();
+    const service = () => gardenPositions('test-blob', 'layout-test-key', storage);
+    await service()(source, ['a']);
+    const file = [...storage.files.values()][0];
+    file.body = '["bad"]';
+    await assert.rejects(service()(source, ['b']), { status: 503, message: 'placement' });
+    assert.equal(file.body, '["bad"]');
+    assert.equal(storage.writes, 1);
+    await assert.rejects(gardenPositions('', '', storage)(source, ['a']), { status: 503 });
+    storage.files.clear();
+    storage.put = async () => { throw new Error('private-error-detail'); };
+    await assert.rejects(service()(source, ['a']), { status: 503, message: 'placement' });
+});
+
 test('sign-in, isolated page reads, rejected writes, renewal and revocation', async t => {
-    const { settings, events, rows, close } = await testConnection();
+    const { settings, events, rows, storage, close } = await testConnection();
     t.after(close);
     const origin = settings.origin;
     const url = origin + '/api/notion/';
@@ -67,10 +149,19 @@ test('sign-in, isolated page reads, rejected writes, renewal and revocation', as
     const query = { ...selection, limit: 100 };
     assert.equal((await request('pages', { ...query, limit: 1000 })).status, 400);
     assert.equal((await request('pages', { ...query, source: rows[0].id })).status, 409);
+    events.deny = true;
+    assert.equal((await request('pages', query)).status, 403);
+    events.deny = false;
+    rows.push(structuredClone(rows[0]));
+    assert.equal((await request('pages', query)).status, 409);
+    rows.pop();
+    assert.equal(storage.reads + storage.writes, 0, 'only a valid, authorised page set can reach storage');
     const list = (await request('pages', query)).data;
     assert.equal(list.pages.length, 6);
     assert.equal(list.pages[0].title, 'Basil');
-    assert.deepEqual(Object.keys(list.pages[0]).sort(), ['id', 'title']);
+    assert.deepEqual(Object.keys(list.pages[0]).sort(), ['id', 'slot', 'title']);
+    assert.deepEqual(list.pages.map(p => p.slot), [0, 1, 2, 3, 4, 5]);
+    assert.equal(storage.writes, 1);
     assert.equal((await request('done', { ...selection, id: rows[0].id, done: false })).status, 404);
     assert.equal(events.writes, 0);
     const properties = rows[0].properties;
@@ -130,6 +221,130 @@ test('mobile WebKit can start the Notion connection without disclosing the page 
     assert.equal(events.writes, 0);
 });
 
+async function mockConsent(page, origin) {
+    // Intercept the first response. The browser follows a 303 directly
+    // without consulting Playwright's route handler a second time.
+    await page.route(origin + '/api/notion/start', async route => {
+        const response = await route.fetch({ maxRedirects: 0 });
+        const approve = new URL(response.headers().location);
+        assert.equal(approve.origin, 'https://api.notion.com');
+        const target = new URL(origin + '/api/notion/callback');
+        target.searchParams.set('state', approve.searchParams.get('state'));
+        target.searchParams.set('code', 'approved');
+        return route.fulfill({ response, headers: { ...response.headers(), location: target.href } });
+    });
+}
+
+test('page locations and species survive a new sign-in, browser and server instance', { timeout: 65000 }, async t => {
+    const phone = await testConnection();
+    const desktop = await testConnection({ storage: phone.storage, key: phone.settings.key });
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); await phone.close(); await desktop.close(); });
+    const errors = [];
+    async function signIn(server, mobile) {
+        const page = await browser.newPage({
+            viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+            isMobile: mobile, hasTouch: mobile, colorScheme: 'dark',
+        });
+        page.on('pageerror', error => errors.push(error.message));
+        page.setDefaultTimeout(10000);
+        const { origin } = server.settings;
+        await mockConsent(page, origin);
+        await page.goto(origin + '/notion/');
+        await page.locator('#connect').click();
+        await page.locator('#source').selectOption({ value: source });
+        await page.locator('#open').click();
+        return page;
+    }
+    const add = (n, name) => {
+        const next = structuredClone(phone.rows[0]);
+        next.id = '20202020-0000-4000-8000-' + String(n).padStart(12, '0');
+        next.properties.Name.title[0].plain_text = name;
+        return next;
+    };
+    async function snapshot(page, count) {
+        await page.waitForFunction(count => {
+            const cells = document.querySelectorAll('.garden-part[role=link]');
+            return cells.length === count && [...cells].every(el => el.offsetHeight > 0);
+        }, count);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        return page.locator('.garden-part[role=link]').evaluateAll(list =>
+            Object.fromEntries(list.map(el => [el.dataset.itemId, {
+                plant: el.closest('.garden-plant-wrapper').dataset.projectId,
+                layer: el.classList.contains('garden-stem-part') ? 'stem' : 'mineral',
+                level: el.style.top, image: el.style.backgroundImage, flip: el.dataset.flipped === 'true',
+            }])));
+    }
+    const compare = (a, b) => {
+        for (const id of Object.keys(a)) assert.deepEqual(b[id], a[id], 'Stable location and sprite for ' + id);
+    };
+    async function refresh(page) {
+        const before = await page.locator('.garden-world').elementHandle();
+        await page.locator('.garden-options summary').click();
+        await page.locator('#refresh').click();
+        await page.waitForFunction(el => !el.isConnected, before);
+        await before.dispose();
+    }
+    const handset = await signIn(phone, true);
+    const start = await snapshot(handset, 6);
+    const seedX = async () => {
+        const box = await handset.locator('.garden-seed-part').first().boundingBox();
+        return box.x + box.width / 2;
+    };
+    const x = await seedX();
+    for (let n = 7; n <= 10; n++) phone.rows.push(add(n, 'Herb ' + n));
+    await refresh(handset);
+    const ten = await snapshot(handset, 10);
+    compare(start, ten);
+    assert(Math.abs(await seedX() - x) <= 1, 'adding leaves must not move the plant');
+    const extra = add(11, 'Aloe');
+    phone.rows.unshift(extra);
+    await refresh(handset);
+    const eleven = await snapshot(handset, 11);
+    compare(ten, eleven);
+    assert.equal(eleven[extra.id].plant, 'group_1');
+    const both = await handset.locator('.garden-seed-part').evaluateAll(seeds =>
+        seeds.every(seed => seed.getBoundingClientRect().left > 0 && seed.getBoundingClientRect().right < innerWidth));
+    assert(both, 'both plants should be visible when the new one fits beside the first');
+    if (shots) await handset.screenshot({ path: join(shots, 'stable-growth.png') });
+    const removed = phone.rows.splice(1, 2);
+    extra.properties.Name.title[0].plain_text = 'Zebra aloe';
+    phone.rows.reverse();
+    await refresh(handset);
+    const remaining = await snapshot(handset, 9);
+    compare(remaining, eleven);
+    for (const row of removed) assert(!(row.id in remaining));
+    await handset.reload();
+    compare(remaining, await snapshot(handset, 9));
+    await handset.context().close();
+
+    desktop.rows.splice(0, desktop.rows.length, ...structuredClone(phone.rows).reverse());
+    const laptop = await signIn(desktop, false);
+    compare(remaining, await snapshot(laptop, 9));
+    await laptop.getByRole('link', { name: 'Zebra aloe' }).waitFor();
+    assert.equal(phone.storage.writes, 3, 'a new session reuses the saved placements');
+    desktop.rows.unshift(...removed);
+    for (let n = 12; n <= 110; n++) desktop.rows.push(add(n, 'Herb ' + n));
+    await refresh(laptop);
+    compare(eleven, await snapshot(laptop, 100));
+    await laptop.locator('#garden-more').click();
+    const all = await snapshot(laptop, 110);
+    compare(eleven, all);
+    assert.equal(new Set(Object.values(all).map(p => p.plant)).size, 11);
+    const shapes = await laptop.locator('.garden-plant-wrapper').evaluateAll(plants =>
+        plants.map(el => Array.from(el.querySelectorAll('.garden-stem-part'), part => part.style.backgroundImage).join('|')));
+    assert.equal(new Set(shapes).size, 11, 'each plant has a distinct species before the cycle repeats');
+    if (shots) await laptop.screenshot({ path: join(shots, 'garden-species.png') });
+    assert.equal(phone.events.grants, 1);
+    assert.equal(desktop.events.grants, 1);
+    assert.equal(phone.events.writes + desktop.events.writes, 0);
+    for (const [path, { body }] of phone.storage.files) {
+        assert(!(path + body).includes('Aloe'));
+        for (const row of desktop.rows) assert(!(path + body).includes(row.id));
+    }
+    assert.deepEqual(errors, []);
+});
+
 test('open Notion pages from garden cells and follow edits made in Notion', { timeout: 65000 }, async t => {
     const { settings, rows, events, close } = await testConnection();
     const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
@@ -142,17 +357,7 @@ test('open Notion pages from garden cells and follow edits made in Notion', { ti
     const errors = [];
     page.setDefaultTimeout(7500);
     page.on('pageerror', error => errors.push(error.message));
-    // Intercept the first response. The browser follows a 303 directly
-    // without consulting Playwright's route handler a second time.
-    await page.route(origin + '/api/notion/start', async route => {
-        const response = await route.fetch({ maxRedirects: 0 });
-        const approve = new URL(response.headers().location);
-        assert.equal(approve.origin, 'https://api.notion.com');
-        const target = new URL(origin + '/api/notion/callback');
-        target.searchParams.set('state', approve.searchParams.get('state'));
-        target.searchParams.set('code', 'approved');
-        return route.fulfill({ response, headers: { ...response.headers(), location: target.href } });
-    });
+    await mockConsent(page, origin);
     const shot = async name => {
         if (!shots) return;
         await page.evaluate(() => document.fonts.ready);

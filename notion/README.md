@@ -12,26 +12,30 @@
 
 Open [cells.garden for Notion](https://dev.cells.garden/notion/) to preview the garden or connect a database. Once connected, each cell links to its page in Notion.
 
-On a phone, open the garden in Safari or Chrome. You can save the link as a bookmark on a Notion page. [Notion mobile cannot sign in to an embedded website](https://www.notion.com/help/embed-and-connect-other-apps). Use the same browser when you return to your connected garden.
+On a phone, open the garden in Safari or Chrome. You can save the link as a bookmark on a Notion page. [Notion mobile cannot sign in to an embedded website](https://www.notion.com/help/embed-and-connect-other-apps). On a new device, sign in and choose the same database to see the same layout.
 
 1. Select **Connect Notion** and choose your workspace. Share just the database you want to grow. Sharing a parent page also grants access to its children.
 2. On **Choose a garden**, pick the database and select **Open garden**. The garden uses the existing page titles. You can leave your columns as they are.
 3. Tap a stem or mineral to open its page in Notion. The garden refreshes when you return and every 30 seconds while visible.
 4. Tap the garden name for **Switch garden**, **Refresh**, **Open in Notion** or **Disconnect**. You can also manage access under **Settings → Connections** in Notion.
 
-One plant holds up to ten pages. Use **Show more plants** to load up to 999 rows. See the [privacy policy](https://dev.cells.garden/notion/privacy/) and [terms of use](https://dev.cells.garden/notion/terms/).
+Each plant holds up to ten pages. New pages grow from the soil upwards or appear as minerals. The garden cycles through eleven species. Adding or renaming a page leaves the others on their plants, at the same height or depth. A missing page leaves its place reserved in case it returns. Use **Show more plants** to load up to 999 rows. See the [privacy policy](https://dev.cells.garden/notion/privacy/) and [terms of use](https://dev.cells.garden/notion/terms/).
 
 ### Connection development
 
 The [public connection](https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview) uses OAuth. The garden only reads pages. The original registration also requests update access. Its registered callback is `https://dev.cells.garden/api/notion/callback`. The server entry point accepts only the `dev` preview on that host. Set `NOTION_CLIENT_ID` and the private `NOTION_CLIENT_SECRET` and `NOTION_SESSION_KEY` values on that branch. The session key is 32 random bytes encoded in hexadecimal. Use Vercel’s Secret type for both private values. Never expose them through a browser environment variable. Rotating the session key signs browsers out.
 
-Run `npm ci`, `npm run build:connection`, `npx playwright install chromium webkit` and `npm run test:connection` from the repository root. Tests use the real callback and encrypted cookies on loopback with a simulated Notion API. They require no credentials. `npm run build:web` also builds the connection into `dist/notion`. The Notion app and the regular garden have separate builds and neither precaches Notion page data.
+The dev function uses the existing private Preview Blob store through `PIP_NOTION_READ_WRITE_TOKEN`. Under `notion-garden/dev/v1/`, each authenticated source has an append-only array of keyed page digests. The index determines the plant, layer and level. The function checks Notion access before consulting this index. Conditional writes preserve simultaneous additions. Keep the session key stable across deployments since it also derives the layout keys. Rotating it starts a new layout namespace.
+
+Run `npm ci`, `npm run build:connection`, `npx playwright install chromium webkit` and `npm run test:connection` from the repository root. Tests exercise fresh sign-ins and independent servers with simulated Notion and Blob endpoints. They require no credentials. `npm run build:web` also builds the connection into `dist/notion`. The Notion app and the regular garden have separate builds and neither precaches Notion page data.
 
 ## Native block
 
-The block reads the linked database with the viewer’s permissions. Open a page by selecting a cell in the garden. Each plant holds up to ten pages. Pages alternate between stems and minerals in title order. Both open their original pages.
+The block reads the linked database with the viewer’s permissions. Open a page by selecting a cell in the garden. Each plant holds up to ten pages. Pages alternate between stems and minerals. Both open their original pages.
 
-The garden loads up to 100 active rows in title order. **Show more plants** increases the limit in groups of 100 up to 999. Rows with inaccessible titles are omitted. Each block instance can use a different data source. The block needs no API token, external network grants or cells.garden account. It keeps its data in Notion.
+The garden loads up to 100 active rows. **Show more plants** increases the limit in groups of 100 up to 999. Rows with inaccessible titles are omitted. Each block instance can use a different data source. The block needs no API token, external network grants or cells.garden account. It keeps its data in Notion.
+
+The native block and local companion work independently of the hosted layout service. They order the available pages by creation time and page ID when opened and remember positions while running. They can rebuild a different layout after deletions or changes to the set of visible pages. For shared placement history across devices, use the [Notion connection](#notion-connection).
 
 ### Build and preview
 

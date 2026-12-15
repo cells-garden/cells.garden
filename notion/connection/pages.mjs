@@ -36,25 +36,27 @@ async function selectGarden(auth, input) {
     return { binding };
 }
 
-async function list({ request, session }, input) {
+async function list({ request, session }, input, positions) {
     const { binding } = session;
     const { limit } = input;
     if (!Number.isInteger(limit) || limit < 1 || limit > 999) invalid();
     const path = 'data_sources/' + binding.id + '/query?filter_properties=title';
     const pages = [];
+    const ids = new Set();
     let cursor;
     const seen = new Set();
     do {
         const batch = await request('POST', path, {
             page_size: Math.min(100, limit - pages.length), start_cursor: cursor,
-            sorts: [{ property: 'title', direction: 'ascending' }],
+            sorts: [{ timestamp: 'created_time', direction: 'ascending' }],
         });
         if (batch.request_status?.type === 'incomplete') throw new Problem(502, 'incomplete');
         for (const page of batch.results) {
             if (!active(page)) continue;
-            if (!uuid(page.id) || page.object !== 'page' || page.parent?.data_source_id !== binding.id) {
+            if (!uuid(page.id) || page.object !== 'page' || page.parent?.data_source_id !== binding.id || ids.has(page.id.toLowerCase())) {
                 throw new Problem(409, 'schema');
             }
+            ids.add(page.id.toLowerCase());
             const title = props(page).find(p => p.type === 'title');
             if (!Array.isArray(title?.title)) throw new Problem(409, 'schema');
             pages.push({ id: page.id, title: plain(title.title).slice(0, 2000) || 'Untitled page' });
@@ -64,15 +66,16 @@ async function list({ request, session }, input) {
         if (!cursor || seen.has(cursor) || seen.size >= 12) throw new Problem(502, 'incomplete');
         seen.add(cursor);
     } while (pages.length < limit);
-    return { pages, hasMore: Boolean(cursor) };
+    const slots = await positions(binding.id, [...ids]);
+    return { pages: pages.map((page, i) => ({ ...page, slot: slots[i] })), hasMore: Boolean(cursor) };
 }
 
-export async function gardenRequest(action, auth, input) {
+export async function gardenRequest(action, auth, input, positions) {
     if (!auth.session) throw new Problem(401, 'expired');
     if (action === 'sources') return sources(auth.request, input);
     if (action === 'select') return selectGarden(auth, input);
     if (action !== 'pages') throw new Problem(404, 'unknown');
     const binding = auth.session.binding;
     if (!binding || input.source !== binding.id) throw new Problem(409, 'switched');
-    return list(auth, input);
+    return list(auth, input, positions);
 }

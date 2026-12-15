@@ -3,6 +3,7 @@ import type { DataSourceQueryItem, NotionDataSource } from '@notionhq/custom-blo
 export interface GardenEntry {
     id: string;
     title: string;
+    createdTime?: string;
     page: DataSourceQueryItem['page'];
 }
 
@@ -21,6 +22,7 @@ function readGardenEntry({ page, data }: DataSourceQueryItem): GardenEntry | nul
     if (title?.type !== 'title' || title.restricted) return null;
     return {
         id: page.target.pageId,
+        ...(data.createdTime ? { createdTime: data.createdTime } : {}),
         title: title.title.map(part => part.plainText).join('').trim() || 'Untitled page',
         page,
     };
@@ -48,7 +50,7 @@ export function watchPages(source: NotionDataSource, render: (list: GardenSnapsh
     function query() {
         stopQuery();
         const current = generation;
-        const rows = source.createQuery({ sorts: [{ key: 'title', direction: 'ascending' }] });
+        const rows = source.createQuery({});
         unsubscribe = rows.subscribe({
             limit,
             onSnapshot(snapshot) {

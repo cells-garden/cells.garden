@@ -25,14 +25,14 @@ export function gardenView<Page extends GardenPage>(open: (page: Page) => void |
         }
     }
 
-    function render(state: {source: string; pages: Page[]; message: string; hasMore: boolean}) {
+    function render(state: {source: string; databaseId?: string; pages: Page[]; message: string; hasMore: boolean}) {
         pages = new Map(state.pages.map(page => [page.id, page]));
         heading.textContent = state.source;
         status.textContent = state.message;
         more.hidden = !state.hasMore;
         host.hidden = !pages.size;
         if (pages.size) {
-            scene ??= createScene(host, id => void openPage(id));
+            scene ??= createScene(host, id => void openPage(id), state.databaseId);
             scene.update(state.pages);
         } else {
             error.textContent = '';

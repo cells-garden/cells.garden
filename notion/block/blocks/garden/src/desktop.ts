@@ -49,7 +49,8 @@ async function readGarden(data: object): Promise<unknown> {
 function isPage(value: unknown): value is GardenPage {
     return typeof value === 'object' && value !== null
         && 'id' in value && typeof value.id === 'string'
-        && 'title' in value && typeof value.title === 'string';
+        && 'title' in value && typeof value.title === 'string'
+        && (!('createdTime' in value) || typeof value.createdTime === 'string');
 }
 
 function isSnapshot(value: unknown): value is Snapshot {

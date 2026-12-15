@@ -202,6 +202,7 @@ function buildFiles() {
 const secretPatterns = [
     [/\b(?:ntn|nrt)_[A-Za-z0-9_-]{30,}/, 'a Notion integration token'],
     [/^\s*(?:export\s+)?(?:VITE_)?NOTION_(?:API_KEY|TOKEN|ACCESS_TOKEN|REFRESH_TOKEN|CLIENT_SECRET|SESSION_KEY)\s*=\s*\S+/m, 'a Notion credential assignment'],
+    [/\bvercel_blob_rw_[A-Za-z0-9_-]{20,}/, 'a Blob read-write token'],
     [/-----BEGIN (?:EC |ENCRYPTED )?PRIVATE KEY-----/, 'a PEM private key'],
     [/"d"\s*:\s*"[A-Za-z0-9_-]{43}"/, 'a JWK private key'],
     [/VAPID_PRIVATE_KEY\s*[=:]\s*["']?[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/, 'the VAPID private key'],
@@ -222,7 +223,7 @@ function hasServiceRoleJwt(source) {
 // The exact private key, when the one checking has it at hand (VAPID_PRIVATE_KEY, or a file named by VAPID_PRIVATE_KEY_FILE).
 const knownSecret = (process.env.VAPID_PRIVATE_KEY
     || (process.env.VAPID_PRIVATE_KEY_FILE && existsSync(process.env.VAPID_PRIVATE_KEY_FILE) ? readFileSync(process.env.VAPID_PRIVATE_KEY_FILE, 'utf8') : '')).trim();
-const privateNotionValues = [process.env.NOTION_CLIENT_SECRET, process.env.NOTION_SESSION_KEY]
+const privateNotionValues = [process.env.NOTION_CLIENT_SECRET, process.env.NOTION_SESSION_KEY, process.env.PIP_NOTION_READ_WRITE_TOKEN]
     .filter(value => value && value.length >= 16);
 
 const scanned = [...new Set([...repoFiles(), ...buildFiles()])].filter((path) => !BINARY.test(path) && existsSync(join(ROOT, path)) && statSync(join(ROOT, path)).isFile());

@@ -51,7 +51,7 @@ export function gardenSource(sourceId, api = notion) {
             do {
                 const batch = await api('POST', 'data_sources/' + sourceId + '/query', {
                     page_size: Math.min(100, limit - pages.length),
-                    sorts: [{ property: 'title', direction: 'ascending' }],
+                    sorts: [{ timestamp: 'created_time', direction: 'ascending' }],
                     ...(cursor ? { start_cursor: cursor } : {}),
                 }, ['title']);
                 for (const page of batch.results) {
@@ -60,7 +60,7 @@ export function gardenSource(sourceId, api = notion) {
                     const property = Object.values(page.properties ?? {}).find(p => p.type === 'title');
                     if (!Array.isArray(property?.title)) throw new Conflict('Page title unavailable.');
                     const title = property.title.map(part => part.plain_text).join('').trim() || 'Untitled page';
-                    pages.push({ id: page.id, title });
+                    pages.push({ id: page.id, title, ...(page.created_time ? { createdTime: page.created_time } : {}) });
                 }
                 cursor = batch.has_more && batch.next_cursor;
                 if (!batch.results.length) break;

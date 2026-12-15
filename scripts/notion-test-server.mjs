@@ -1,10 +1,11 @@
-// Serve the built connection on loopback. Only the outgoing Notion API is
-// replaced. The OAuth exchange, encrypted cookies and serving code are real.
+// Serve the built connection on loopback. The Notion and private storage
+// endpoints are simulated. The session, layout and serving code are real.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync } from 'node:fs';
 import { handle } from '../notion/connection/server.mjs';
+import { gardenPositions } from '../notion/connection/placement.mjs';
 
 export const source = '10101010-0000-4000-8000-000000000001';
 const second = '10101010-0000-4000-8000-000000000002';
@@ -20,7 +21,34 @@ const assets = new Map(['index.html', 'privacy/index.html', 'terms/index.html', 
     ...readdirSync(new URL('assets/', directory)).map(file => 'assets/' + file),
 ].map(path => ['/notion/' + path.replace(/index\.html$/, ''), new URL(path, directory)]));
 
-export async function testConnection() {
+export function testStore() {
+    const files = new Map();
+    return {
+        files, reads: 0, writes: 0, conflicts: 0,
+        async get(path, options) {
+            assert.equal(options.access, 'private');
+            assert.equal(options.useCache, false);
+            this.reads++;
+            const file = files.get(path);
+            return file ? { statusCode: 200, stream: new Response(file.body).body, blob: { etag: file.etag } } : null;
+        },
+        async put(path, body, options) {
+            assert.match(path, /^notion-garden\/dev\/v1\/[\w-]{43}\.json$/);
+            assert.equal(options.access, 'private');
+            assert.equal(options.addRandomSuffix, false);
+            assert.equal(options.allowOverwrite, Boolean(options.ifMatch));
+            if (files.get(path)?.etag !== options.ifMatch) {
+                this.conflicts++;
+                throw new Error('Version mismatch');
+            }
+            const etag = 'v' + ++this.writes;
+            files.set(path, { etag, body });
+            return { etag };
+        },
+    };
+}
+
+export async function testConnection({ storage = testStore(), key = randomBytes(32).toString('hex') } = {}) {
     const rows = fixture.rows.map((row, i) => ({
         object: 'page', id: '20202020-0000-4000-8000-' + String(i + 1).padStart(12, '0'),
         last_edited_time: '2026-01-01T00:00:00Z', parent: { data_source_id: source, database_id: db },
@@ -31,7 +59,8 @@ export async function testConnection() {
     }));
     const events = { grants: 0, refreshes: 0, revocations: 0, reads: 0, writes: 0, deny: false, expire: false, errors: [] };
     const settings = {
-        key: randomBytes(32).toString('hex'), client: 'sample', secret: randomBytes(24).toString('hex'),
+        key, client: 'sample', secret: randomBytes(24).toString('hex'),
+        positions: gardenPositions('test-blob', key, storage),
         async fetcher(target, init) {
             try {
                 const url = new URL(target);
@@ -73,6 +102,7 @@ export async function testConnection() {
                 }
                 if (path === '/v1/data_sources/' + source + '/query') {
                     assert.equal(init.method, 'POST');
+                    assert.deepEqual(body.sorts, [{ timestamp: 'created_time', direction: 'ascending' }]);
                     assert.deepEqual(url.searchParams.getAll('filter_properties'), ['title']);
                     const offset = Number(body.start_cursor || 0);
                     const end = offset + body.page_size;
@@ -98,7 +128,7 @@ export async function testConnection() {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     settings.origin = 'http://127.0.0.1:' + server.address().port;
     return {
-        settings, rows, events,
+        settings, rows, events, storage,
         async close() {
             await new Promise(resolve => server.close(resolve));
             assert.deepEqual(events.errors, []);

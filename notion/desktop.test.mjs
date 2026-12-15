@@ -22,6 +22,7 @@ function fixture() {
     const pages = gardenSource(source, async (method, path, body, filters) => {
         if (method === 'POST') {
             assert.equal(path, 'data_sources/' + source + '/query');
+            assert.deepEqual(body.sorts, [{ timestamp: 'created_time', direction: 'ascending' }]);
             assert.deepEqual(filters, ['title']);
             return { results: [row], has_more: false };
         }

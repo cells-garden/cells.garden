@@ -61,7 +61,7 @@ export async function handle(req, res, settings) {
             await auth.disconnect();
             return json(200, { connected: false });
         }
-        return json(200, await gardenRequest(action, auth, body));
+        return json(200, await gardenRequest(action, auth, body, settings.positions));
     } catch (error) {
         // Never forward Notion errors, page data or request URLs to clients or logs.
         if (oauth) return redirect('/notion/?result=failed');

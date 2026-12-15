@@ -3,6 +3,42 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from './src/index.ts';
 import { watchPages } from './blocks/garden/src/pages.ts';
+import { pageOrder, plantPages } from './blocks/garden/src/layout.ts';
+
+test('the eleven plant species repeat predictably and stems grow away from the seed', () => {
+    const pages = Array.from({ length: 112 }, (_, slot) => ({ id: 'p' + slot, title: 'Same title', slot }));
+    const layout = rows => plantPages(pageOrder()(rows), 0, (species, level) => species + '/' + level, id => id);
+    const plants = layout([...pages].reverse());
+    assert.equal(plants.length, 12);
+    assert.equal(new Set(plants.map(p => p.plantType)).size, 11);
+    assert.equal(plants[0].plantType, plants[11].plantType);
+    assert.deepEqual(plants[0].stem.map(item => item.id), ['p8', 'p6', 'p4', 'p2', 'p0']);
+    assert.equal(plants[0].stem.at(-1).imagePath, layout([pages[0]])[0].stem[0].imagePath);
+    const remaining = layout([pages[12], pages[17]]);
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].id, plants[1].id);
+    assert.equal(remaining[0].plantType, plants[1].plantType);
+    assert.equal(remaining[0].stem.at(-1).content, '');
+    assert.deepEqual(remaining[0].stem[0], plants[1].stem.at(-2));
+    assert.equal(remaining[0].minerals[0], undefined);
+    assert.deepEqual(remaining[0].minerals[3], plants[1].minerals[3]);
+});
+
+test('offline scenes use creation time and ID, independent of titles or incoming order', () => {
+    const initial = [
+        { id: 'p2', title: 'A', createdTime: '2026-12-10T00:00:00Z' },
+        { id: 'p1', title: 'Z', createdTime: '2026-12-10T00:00:00Z' },
+        { id: 'p3', title: 'B', createdTime: '2026-12-09T00:00:00Z' },
+    ];
+    const order = pageOrder();
+    const read = rows => rows.map(p => [p.id, p.slot]);
+    assert.deepEqual(read(order(initial)), [['p3', 0], ['p1', 1], ['p2', 2]]);
+    initial[0].title = 'Zebra';
+    const added = { id: 'p0', title: 'Aloe', createdTime: '2026-12-11T00:00:00Z' };
+    assert.deepEqual(read(order([added, initial[0]])), [['p2', 2], ['p0', 3]]);
+    const again = [added, ...initial.reverse()];
+    assert.deepEqual(read(pageOrder()(again)), read(order(again)));
+});
 
 test('the Worker can only read the bound source', () => {
     const [capability] = worker.capabilities;
@@ -42,7 +78,7 @@ function localSource() {
             return () => { active = false; };
         },
         createQuery(args) {
-            assert.deepEqual(args.sorts, [{ key: 'title', direction: 'ascending' }]);
+            assert.deepEqual(args, {}, 'The host must not reorder the garden by title');
             return {
                 subscribe({ limit, onSnapshot }) {
                     const query = { limit, onSnapshot, stopped: false };

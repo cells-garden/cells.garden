@@ -64,7 +64,7 @@ Optional phone notifications can alert you when someone assigns you a cell. On i
 
 ## Grow a garden in Notion
 
-[Choose a garden](https://dev.cells.garden/notion/) from the databases you share with cells.garden in Notion. Each page becomes a cell. Tap the cell to open its original page. When you add pages, the garden grows.
+[Choose a garden](https://dev.cells.garden/notion/) from the databases you share with cells.garden in Notion. Each page becomes a cell. Tap the cell to open its original page. Plants grow in different shapes. When you reconnect to the same database on another device, each page keeps its place.
 
 You can also use the [native Notion block](notion/README.md#native-block) or [open a garden locally](notion/README.md#local-garden). The [file import](notion/README.md#file-import) is a separate way to bring a snapshot into the regular garden.
 

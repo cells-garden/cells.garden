@@ -29,6 +29,7 @@ const errors: Record<string, string> = {
     schema: 'The database changed. Choose your garden again.',
     switched: 'The database changed in another tab. Reload this page.',
     incomplete: 'Notion returned an incomplete list. Choose a smaller database.',
+    placement: 'Could not load the saved garden layout. Retrying shortly.',
     unavailable: 'This preview is offline. You can still try the sample.',
     failed: 'Notion could not finish connecting. Please try again.',
     cancelled: 'Connection cancelled.',
@@ -36,7 +37,8 @@ const errors: Record<string, string> = {
 const describe = (e: unknown) => e instanceof Error && Object.hasOwn(errors, e.message)
     ? errors[e.message] : 'Could not reach Notion. Try again.';
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const isPage = (value: unknown): value is GardenPage => record(value) && typeof value.id === 'string' && typeof value.title === 'string';
+const isPage = (value: unknown): value is GardenPage => record(value) && typeof value.id === 'string' && typeof value.title === 'string'
+    && typeof value.slot === 'number' && Number.isSafeInteger(value.slot) && value.slot >= 0;
 const choice = (value: unknown): value is Choice => record(value) && typeof value.id === 'string' && typeof value.name === 'string';
 const binding = (value: unknown): value is Binding => record(value)
     && (value.database === null || typeof value.database === 'string') && choice(value);
@@ -93,7 +95,10 @@ function render() {
     const demo = stage === 'sample';
     const pages = demo ? example : rows;
     const message = !pages.length ? 'Add a page in Notion to start growing.' : '';
-    view.render({ pages, source: demo ? 'Sample garden' : selected?.name ?? 'Garden', message, hasMore: hasMore && limit < 999 });
+    view.render({
+        pages, source: demo ? 'Sample garden' : selected?.name ?? 'Garden',
+        databaseId: selected?.database ?? selected?.id, message, hasMore: hasMore && limit < 999,
+    });
 }
 
 function clearPages() {
@@ -119,7 +124,8 @@ async function reload() {
     try {
         const result = await send('pages', { source: selected.id, limit });
         if (run !== generation) return;
-        if (!Array.isArray(result.pages) || !result.pages.every(isPage) || typeof result.hasMore !== 'boolean') throw new Error();
+        if (!Array.isArray(result.pages) || !result.pages.every(isPage) || typeof result.hasMore !== 'boolean'
+            || new Set(result.pages.map(p => p.slot)).size !== result.pages.length) throw new Error();
         rows = result.pages;
         hasMore = result.hasMore;
         render();
@@ -127,6 +133,7 @@ async function reload() {
     } catch (error) {
         if (run !== generation && !(error instanceof Error && error.message === 'expired')) return;
         if (error instanceof Error && ['access', 'switched', 'schema'].includes(error.message)) clearPages();
+        view.status.textContent = '';
         notice.textContent = describe(error);
     } finally {
         reading = refresh.disabled = false;

@@ -1600,7 +1600,7 @@ export class GardenView extends View {
             // Save canvas/camera anchors before DOM is destroyed.
             const oldGroundLineY = this._dynamicGroundLineY;
             const oldViewport = this.viewport;
-            const oldSceneWidth = this.openCell ? this.world?.offsetWidth : undefined;
+            const oldPlants = this.openCell && this.world ? this.embeddedPlantPositions(this.world) : null;
             const oldGroundRatio = oldViewport ? this.groundScreenRatio(oldViewport) : null;
 
             const container = this.contentEl;
@@ -1638,10 +1638,26 @@ export class GardenView extends View {
             }
             while (stage.firstChild) container.appendChild(stage.firstChild);
             stage.remove();
-            if (oldSceneWidth && this.world && this.viewport) {
-                // A Notion pane can change width before its next data refresh.
-                // Keep its centred task columns at their current screen position.
-                this.currentTranslateX += (oldSceneWidth - this.world.offsetWidth) * this.zoom / 2;
+            if (oldPlants && this.world && this.viewport) {
+                // Fit a new plant beside its neighbours when the row fits.
+                // In a larger garden keep the nearest surviving plant in view.
+                const next = this.embeddedPlantPositions(this.world);
+                const width = this.viewport.clientWidth;
+                const span = (next.size - 1) * PLANT_SPACING + STEM_ORIGIN_WIDTH * PIXEL_SCALE;
+                if (oldPlants.size !== next.size && span * this.zoom <= width) {
+                    this.currentTranslateX = (width - this.world.offsetWidth * this.zoom) / 2;
+                } else {
+                    const middle = (width / 2 - this.currentTranslateX) / this.zoom;
+                    let nearest = Infinity;
+                    let shift = 0;
+                    for (const [id, x] of oldPlants) {
+                        const target = next.get(id);
+                        if (target === undefined || Math.abs(x - middle) >= nearest) continue;
+                        nearest = Math.abs(x - middle);
+                        shift = x - target;
+                    }
+                    this.currentTranslateX += shift * this.zoom;
+                }
                 this.applyWorldTransform(this.world, this.viewport);
             }
             this.settleCamera(false);
@@ -2575,7 +2591,7 @@ export class GardenView extends View {
         if (!project) return null;
         if (itemId === project.id) return { project, zone: null, item: null, text: project.seed };
         for (const zone of ['flowers', 'stem', 'roots', 'minerals'] as const) {
-            const item = project[zone].find(i => i.id === itemId);
+            const item = project[zone].find(i => i?.id === itemId);
             if (item) return { project, zone, item, text: item.content };
         }
         return null;
@@ -3276,6 +3292,14 @@ export class GardenView extends View {
         scrollContainer.setCssProps({ '--kanban-seed-offset': `${columnPaddingTop + tallestAbove}px` });
     }
 
+
+    private embeddedPlantPositions(world: HTMLElement): Map<string, number> {
+        const positions = new Map<string, number>();
+        for (const plant of Array.from(world.querySelectorAll<HTMLElement>('.garden-plant-wrapper'))) {
+            if (plant.dataset.projectId) positions.set(plant.dataset.projectId, parseFloat(plant.style.left));
+        }
+        return positions;
+    }
 
     private async renderGardenCanvas(parent: HTMLElement) {
         // The old pane's watcher would fire as it leaves, against this world half built.

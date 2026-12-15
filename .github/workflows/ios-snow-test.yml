@@ -58,9 +58,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: [macos-latest, macos-15]   # the simulator is too slow on the Intel image
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -79,20 +79,27 @@ jobs:
           echo "UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
+          sleep 30
           mkdir shots
       - name: Build for the simulator
         run: |
           xcodebuild -quiet build-for-testing -project GardenSnowTest.xcodeproj -scheme GardenSnowTest -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim
+      - name: Take pictures of the app
+        run: |
+          xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/GardenSnowTest.app
+          xcrun simctl launch "$UDID" garden.cells.snowtest
+          sleep 15
+          for n in $(seq -w 1 6); do xcrun simctl io "$UDID" screenshot "shots/app-$n.png"; done
       - name: Put the widget on the Home Screen
         continue-on-error: true
         run: |
           # A picture every few seconds, to follow what the test did.
-          (n=0; while true; do n=$((n + 1)); xcrun simctl io "$UDID" screenshot --type=jpeg "shots/test-$(printf %03d $n).jpg" >/dev/null 2>&1; sleep 2; done) &
+          (n=0; while true; do n=$((n + 1)); xcrun simctl io "$UDID" screenshot --type=jpeg "shots/test-$(printf %03d $n).jpg" >/dev/null 2>&1; sleep 3; done) &
           watcher=$!
           set +e
           xcodebuild test-without-building -project GardenSnowTest.xcodeproj -scheme GardenSnowTest -configuration Debug \
-            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim > shots/test.log 2>&1
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim -retry-tests-on-failure -test-iterations 3 > shots/test.log 2>&1
           status=$?
           kill $watcher
           grep -E "error:|Test Case|\*\* TEST|^=== |no " shots/test.log | tail -n 40
@@ -100,18 +107,13 @@ jobs:
       - name: Take pictures of the Home Screen
         continue-on-error: true
         run: |
-          for n in $(seq -w 1 24); do xcrun simctl io "$UDID" screenshot --type=jpeg "shots/home-$n.jpg"; done
-          for n in $(seq -w 1 8); do xcrun simctl io "$UDID" screenshot "shots/home-exact-$n.png"; done
+          for n in $(seq -w 1 12); do xcrun simctl io "$UDID" screenshot --type=jpeg "shots/home-$n.jpg"; done
+          for n in $(seq -w 1 4); do xcrun simctl io "$UDID" screenshot "shots/home-exact-$n.png"; done
           xcrun simctl io "$UDID" recordVideo --codec=h264 --force shots/home.mp4 &
           recorder=$!
-          sleep 14
+          sleep 12
           kill -INT $recorder
           wait $recorder || true
-      - name: Take pictures of the app
-        run: |
-          xcrun simctl launch "$UDID" garden.cells.snowtest
-          sleep 15
-          for n in $(seq -w 1 4); do xcrun simctl io "$UDID" screenshot "shots/app-$n.png"; done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

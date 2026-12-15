@@ -133,12 +133,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 .garden-pin {
     --pin-height: 34px;
+    --pin-top: 3px;
+    --pin-frame: calc(var(--pin-top) + var(--pin-height));
     --pin-ink: #22302e;
     --pin-label: #88c6bb;
     --paper-inset: 3px;
     --paper-height: 119px;
     --paper-rim: url('../assets/pins/rim.svg');
-    --paper-mark: right 8px bottom 6px;
+    --paper-mark: right 7px bottom 8px;
     --pin-lines: 1;
     isolation: isolate;
     position: relative;
@@ -152,7 +154,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     --paper-inset: 0px;
     --paper-height: 122px;
     --paper-rim: url('../assets/pins/checklist-rim.svg');
-    --paper-mark: right 6px bottom 6px;
+    --paper-mark: right 5px bottom 8px;
 }
 
 .garden-pin-stack .garden-pin + .garden-pin { margin-top: var(--pin-gap); }
@@ -190,28 +192,29 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .garden-pin-head {
     position: relative;
     box-sizing: border-box;
-    height: var(--pin-height);
+    height: var(--pin-frame);
     /* A fixed header keeps the grip, title and pin anchored when the note
        folds or a plain note becomes a checklist. */
-    padding: 0 0 0 9px;
+    padding: var(--pin-top) 0 0 9px;
     color: var(--pin-label);
     font-size: 14px;
     font-weight: 700;
     line-height: 24px;
 }
 
-/* Place the backing sheet behind both the tab and the paper. Keep its extra
-   length inside the note bounds so the next note snaps to the visible edge. */
+/* The back sheet extends 3px above the title. Paint it below the title
+   sprite even when it belongs to the later paper element. */
 .garden-pin-body::before, .garden-pin.is-folded .garden-pin-head::before {
     content: '';
     position: absolute;
-    z-index: -1;
+    z-index: -2;
     pointer-events: none;
-    inset: calc(-1 * var(--pin-height)) 11px 0 2.5px;
+    inset: calc(-1 * var(--pin-frame)) 11px 1px 2.5px;
     background: url('../assets/pins/paper.svg') center / 100% 100% no-repeat;
 }
 .garden-pin.is-folded .garden-pin-head::before {
     top: 0;
+    bottom: 0;
     background-image: url('../assets/pins/tab.svg');
 }
 .garden-pin-head::after {
@@ -219,7 +222,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     position: absolute;
     z-index: -1;
     pointer-events: none;
-    inset: 0 0 3px 49.5px;
+    inset: var(--pin-top) 0 3px 49.5px;
     background: url('../assets/pins/title.svg') center / 100% 100% no-repeat;
 }
 
@@ -322,7 +325,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     position: relative;
     box-sizing: border-box;
     padding: 0 var(--paper-inset) 0 6px;
-    min-height: min(173px, 42vh);
+    min-height: min(170px, 42vh);
 }
 .garden-pin-paper {
     box-sizing: border-box;

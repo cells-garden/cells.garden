@@ -10,7 +10,7 @@
 
 ## Notion connection
 
-Open [cells.garden for Notion](https://dev.cells.garden/notion/) to try the sample or connect a database. Tap a sample cell to see its fictional title.
+Open [cells.garden for Notion](https://dev.cells.garden/notion/) to preview the garden or connect a database. Once connected, each cell links to its page in Notion.
 
 On a phone, open the garden in Safari or Chrome. You can save the link as a bookmark on a Notion page. [Notion mobile cannot sign in to an embedded website](https://www.notion.com/help/embed-and-connect-other-apps). Use the same browser when you return to your connected garden.
 

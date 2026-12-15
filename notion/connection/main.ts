@@ -14,7 +14,8 @@ const notice = el('notice'), menu = doc.querySelector<HTMLDetailsElement>('.gard
 const openButton = el<HTMLButtonElement>('open'), refresh = el<HTMLButtonElement>('refresh');
 const database = el<HTMLAnchorElement>('notion');
 const confirmation = el<HTMLDialogElement>('confirm');
-const example: Task[] = sample.rows.map(row => ({ id: row.id, title: row.title, isComplete: row.done }));
+// Sample sprites have no destination. Only real pages get a link and a tooltip.
+const example: Task[] = sample.rows.map(row => ({ id: row.id, title: '', isComplete: row.done }));
 const scheme = window.matchMedia('(prefers-color-scheme: dark)');
 function applyScheme() {
     doc.documentElement.dataset.displayMode = scheme.matches ? 'dark' : 'light';
@@ -87,12 +88,7 @@ function screen(next: typeof stage) {
 }
 
 const view = gardenView<Task>(row => {
-    if (stage === 'tasks') {
-        window.open(notionUrl(row.id), '_blank', 'noopener,noreferrer');
-    } else if (stage === 'sample') {
-        // Sample cells have no real Notion page.
-        notice.textContent = notice.textContent === row.title ? '' : row.title;
-    }
+    if (stage === 'tasks') window.open(notionUrl(row.id), '_blank', 'noopener,noreferrer');
 });
 
 function render() {
@@ -258,7 +254,7 @@ confirmation.onclose = async () => {
     try {
         await send('disconnect');
         showSample();
-        notice.textContent = 'Notion disconnected.';
+        el('connect').focus({ preventScroll: true });
     } catch {
         notice.textContent = 'Could not disconnect. Try again or remove cells.garden from Notion’s connection settings.';
     }

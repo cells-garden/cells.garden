@@ -137,6 +137,9 @@ async function checkMovingPin(page) {
     assert(plainEdge.equals(await soil(beside)), 'the moving frame must not paint an extra shadow onto the soil');
     const opened = await soil(under);
     assert(!plainSoil.equals(opened));
+    const head = await note.locator('.garden-pin-head').boundingBox();
+    const edge = { x: head.x + 70, y: head.y + head.height - 5, width: 100, height: 1 };
+    const rim = await soil(edge);
     if (shots) await page.screenshot({ path: join(shots, 'iphone-pinned-note.png') });
     for (let turn = 0; turn < 3; turn++) {
         await drag(25 + turn * 20, 282);
@@ -144,6 +147,7 @@ async function checkMovingPin(page) {
         await drag(90, 671);
         await title.tap();
         assert.equal(await title.getAttribute('aria-expanded'), 'false');
+        assert(rim.equals(await soil(edge)), 'folding must preserve the dark edge below the title');
         await title.tap();
         assert(opened.equals(await soil(under)), 'returning the note must not darken it');
         assert(plainEdge.equals(await soil(beside)), 'the paper must not darken its surroundings');

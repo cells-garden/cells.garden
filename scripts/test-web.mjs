@@ -329,8 +329,8 @@ async function pinnedTitle(page, selector) {
     return page.locator(selector).evaluate(el => {
         const { left, top, width, height } = el.getBoundingClientRect();
         const pane = el.parentElement.getBoundingClientRect();
-        const bar = 34 + Math.max(0, Math.floor((height - 4) / 24) - 1) * 24;
-        return [left, Math.max(pane.top, Math.min(top, pane.bottom - bar - 173 - 8)), width, bar];
+        const header = 3 + 34 + Math.max(0, Math.floor((height - 4) / 24) - 1) * 24;
+        return [left, Math.max(pane.top, Math.min(top, pane.bottom - header - 170 - 8)), width, header];
     });
 }
 

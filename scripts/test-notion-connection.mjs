@@ -93,6 +93,15 @@ test('sign-in, isolated page reads, rejected writes, renewal and revocation', as
     assert.equal((await request('session', {})).status, 503);
 });
 
+async function checkSample(page) {
+    const sample = page.locator('.garden-part[data-item-id="garden-demo-5"]');
+    await sample.waitFor();
+    assert.equal(await page.locator('.garden-part[role=link], .garden-part[title], .garden-part[tabindex]').count(), 0);
+    await sample.tap();
+    assert.equal(await page.locator('.garden-messages :visible').count(), 0, 'sample taps keep the garden clear');
+    assert.equal(page.context().pages().length, 1, 'sample cells have no Notion destination');
+}
+
 test('mobile WebKit can start the Notion connection without disclosing the page URL', async t => {
     const { settings, close, events } = await testConnection();
     t.after(close);
@@ -110,9 +119,7 @@ test('mobile WebKit can start the Notion connection without disclosing the page 
     const connect = page.getByRole('link', { name: 'Connect Notion' });
     await connect.waitFor();
     assert.equal(await connect.getAttribute('href'), '/api/notion/start');
-    const sample = page.getByRole('link', { name: 'Water the seedlings' });
-    await sample.tap();
-    await page.locator('#notice').filter({ hasText: 'Water the seedlings' }).waitFor();
+    await checkSample(page);
     assert.equal(await page.locator('input[type=checkbox], #task-list, #task-count').count(), 0);
     assert.equal(events.writes, 0);
 });
@@ -158,10 +165,8 @@ test('open Notion pages from garden cells and follow edits made in Notion', { ti
     await page.locator('#connect').waitFor();
     await settle();
     await checkHidden();
+    await checkSample(page);
     await shot('sample');
-    const task = page.getByRole('link', { name: 'Water the seedlings' });
-    await task.press('Enter');
-    assert.equal(await page.locator('#notice').innerText(), 'Water the seedlings');
     assert.equal(events.writes, 0);
     await page.locator('#connect').click();
     await page.locator('#source option[value="' + source + '"]').waitFor({ state: 'attached' });
@@ -173,6 +178,7 @@ test('open Notion pages from garden cells and follow edits made in Notion', { ti
     await checkHidden();
     await shot('choose');
     await page.locator('#open').click();
+    const task = page.getByRole('link', { name: 'Water the seedlings' });
     await task.waitFor();
     assert.equal(await page.locator('input[type=checkbox], #task-list, #task-count').count(), 0);
     assert.equal(await page.locator('#task-source').innerText(), 'Windowsill herbs');
@@ -231,5 +237,6 @@ test('open Notion pages from garden cells and follow edits made in Notion', { ti
     await checkHidden();
     assert.equal(events.revocations, 1);
     assert.equal(await page.locator('#task-source').innerText(), 'Sample garden');
+    await checkSample(page);
     assert.deepEqual(errors, []);
 });

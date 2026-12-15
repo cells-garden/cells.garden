@@ -1,5 +1,6 @@
 html { color-scheme: light dark; }
 #root [hidden] { display: none; }
+#root.in-sample .garden-part { cursor: inherit; }
 #connect {
     position: absolute;
     top: max(12px, env(safe-area-inset-top));

@@ -14,7 +14,7 @@ const SNAP_DISTANCE = 8; // Screen pixels, independent of how far the garden is 
 const TAB_GAP = 2;
 const TITLE_HEIGHT = 34;
 const LINE_HEIGHT = 24;
-const PAPER_SPACE = 173;
+const SPACE_AROUND_TITLE = 3 + 170; // Backing above the title and paper below it.
 const titleHeight = (height: number) => TITLE_HEIGHT + Math.max(0, Math.floor((height - 4) / LINE_HEIGHT) - 1) * LINE_HEIGHT;
 
 interface SnapTarget {
@@ -166,7 +166,7 @@ export class PinnedNotes {
                 const pane = preview.parentElement?.clientHeight ?? 0;
                 // Lift the whole note near the lower edge. Its header always
                 // stays at the top, even after folding, dragging or stacking.
-                const lastTop = pane - height - PAPER_SPACE - 8;
+                const lastTop = pane - height - SPACE_AROUND_TITLE - 8;
                 const y = Math.max(0, Math.min(preview.offsetTop, lastTop));
                 pin.anchor = this.anchor(preview.offsetLeft, y);
                 pin.frame = { width: parseFloat(style.width), height };

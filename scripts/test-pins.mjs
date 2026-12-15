@@ -46,9 +46,15 @@ export async function checkPinTitles(page, shot) {
         await page.mouse.move(350, 390);
         assert.deepEqual(await geometry(), original, view + ' keeps the header in place');
         await shot(page, 'note-' + view + '.png');
+        // The dark lower edge is part of the title sprite. Painting the
+        // translucent backing over it washes it out only on open notes.
+        const head = await pin.locator('.garden-pin-head').boundingBox();
+        const clip = { x: head.x + 70, y: head.y + head.height - 5, width: 100, height: 1 };
+        const rim = await page.screenshot({ clip });
         await title.click();
         assert.deepEqual(await geometry(), original, view + ' folds in place');
         assert.equal(await pin.locator('.garden-pin-body').isVisible(), false);
+        assert(rim.equals(await page.screenshot({ clip })), view + ' preserves the title edge when folded');
         await shot(page, 'note-' + view + '-folded.png');
         await title.click();
         assert.deepEqual(await geometry(), original, view + ' reopens in place');

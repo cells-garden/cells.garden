@@ -21,7 +21,7 @@ on:
       - 'vercel.json'
       - 'manifest.json'
       - 'versions.json'
-      - '.env'
+      - 'config/public-supabase.json'
       - '.github/workflows/obsidian-plugin.yml'
 
 concurrency:
@@ -137,7 +137,7 @@ jobs:
             # A platform may finish on a later run after a runner-only fix.
             # Only add missing archives built from the same application sources.
             git fetch --depth=1 origin "refs/tags/$version:refs/tags/$version"
-            if git diff --quiet "$version" HEAD -- src ext desktop .env public/icon-512.png package.json package-lock.json vite.ext.config.ts LICENSE; then
+            if git diff --quiet "$version" HEAD -- src ext desktop config/public-supabase.json public/icon-512.png package.json package-lock.json vite.config.ts vite.ext.config.ts LICENSE; then
               for file in packages/cells.garden-*; do
                 if ! gh release view "$version" --json assets --jq '.assets[].name' | grep -Fxq "$(basename "$file")"; then
                   gh release upload "$version" "$file"

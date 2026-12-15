@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import publicSupabase from './config/public-supabase.json';
 import { changelogPlugin } from './scripts/changelog.mjs';
 
 /**
@@ -12,8 +13,8 @@ import { changelogPlugin } from './scripts/changelog.mjs';
  */
 export function supabaseEnv(mode: string) {
     const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), '');
-    const url = env.VITE_SUPABASE_URL || env.SUPABASE_URL || '';
-    const key = env.VITE_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || '';
+    const url = env.VITE_SUPABASE_URL ?? env.SUPABASE_URL ?? publicSupabase.url;
+    const key = env.VITE_SUPABASE_PUBLISHABLE_KEY ?? env.SUPABASE_PUBLISHABLE_KEY ?? publicSupabase.publishableKey;
     return {
         url,
         define: {

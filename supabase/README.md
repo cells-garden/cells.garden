@@ -15,7 +15,7 @@ Free tier. Sign in with Google or a one-time email link or code. Existing passwo
    | `VITE_SUPABASE_URL`        | Project URL                       |
    | `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key (`sb_publishable_…`) or the legacy anon key |
 
-   The repo's `.env` already carries both values, so Vercel and `npm run dev` pick them up with no extra configuration. `vite.config.ts` also accepts `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` without the `VITE_` prefix, and real environment variables override the file.
+   The public browser defaults in `config/public-supabase.json` work in a clean checkout. To use another project, set both values in the environment or an ignored local `.env` file. `vite.config.ts` also accepts `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` without the `VITE_` prefix. Only use publishable values in the client.
 
    For local sign-in, also add `http://localhost:5173` to the Redirect URLs.
 

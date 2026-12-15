@@ -23,13 +23,27 @@ try {
     });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'standalone', { value: true });
+        // A second render can begin before two animation frames have passed.
+        // Capture the first visible frame, excluding the off-screen stage.
+        const measure = () => {
+            const world = document.querySelector('.garden-container > .garden-split-container .garden-world');
+            if (!world) return requestAnimationFrame(measure);
+            window.firstGardenFrame = world.getBoundingClientRect().toJSON();
+        };
+        requestAnimationFrame(measure);
+    });
     await page.goto(server.resolvedUrls.local[0] + '?snow', { waitUntil: 'networkidle' });
     const board = page.locator('.garden-board-toggle');
     assert.equal(await board.getAttribute('aria-expanded'), 'false');
     const scene = page.locator('.garden-world');
     await scene.waitFor();
+    await page.waitForFunction(() => window.firstGardenFrame);
     const launch = await scene.boundingBox();
+    const first = await page.evaluate(() => window.firstGardenFrame);
+    assert.equal(first.y, 0, 'the first visible frame must already fill the Home Screen');
+    assert.equal(launch.y, first.y, 'a redraw during launch must not shift the view');
     assert.equal(await page.locator('.garden-canvas-viewport').evaluate(el => el.clientHeight), height);
     await page.setViewportSize({ width, height });
     await page.waitForFunction(h => innerHeight === h, height);

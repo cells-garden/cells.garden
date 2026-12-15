@@ -1593,48 +1593,56 @@ export class GardenView extends View {
                 this._hasLoadedInitialState = true;
                 if (persistedState) this.restoreScrollPositions(scrollStates);
 
-                const win = this.containerEl.ownerDocument.defaultView || window;
-                win.requestAnimationFrame(() => {
-                    win.requestAnimationFrame(() => {
-                        const viewport = this.viewport;
-                        const world = this.world;
-                        if (!viewport || !world) return;
+                const restore = () => {
+                    if (this.closed) return;
+                    const viewport = this.viewport;
+                    const world = this.world;
+                    if (!viewport || !world) return;
 
-                        const savedCameraVisible = !!persistedState && this.cameraInView();
-                        if (!savedCameraVisible) {
-                            const fillWidth = this.openCell || this.touchBoardVisible() ? viewport.offsetWidth / world.offsetWidth : 0;
-                            this.zoom = Math.min(this.zoomMax, Math.max(DEFAULT_GARDEN_ZOOM, this.fillHeightZoom(world, viewport), fillWidth));
-                            const middlePlantIndex = Math.floor(this.shownPlants().length / 2);
-                            const middlePlantWorldX = this.openCell ? world.offsetWidth / 2 : plantCentre(middlePlantIndex);
-                            this.currentTranslateX = viewport.offsetWidth / 2 - middlePlantWorldX * this.zoom;
+                    const savedCameraVisible = !!persistedState && this.cameraInView();
+                    if (!savedCameraVisible) {
+                        const fillWidth = this.openCell || this.touchBoardVisible() ? viewport.offsetWidth / world.offsetWidth : 0;
+                        this.zoom = Math.min(this.zoomMax, Math.max(DEFAULT_GARDEN_ZOOM, this.fillHeightZoom(world, viewport), fillWidth));
+                        const middlePlantIndex = Math.floor(this.shownPlants().length / 2);
+                        const middlePlantWorldX = this.openCell ? world.offsetWidth / 2 : plantCentre(middlePlantIndex);
+                        this.currentTranslateX = viewport.offsetWidth / 2 - middlePlantWorldX * this.zoom;
+                    }
+
+                    // New saves carry groundRatio. Legacy saves only carry pixel
+                    // translateY, so reject visibly stale top/bottom placements.
+                    const currentRatio = this.groundScreenRatio(viewport);
+                    const wantedRatio = persistedState?.groundRatio ?? currentRatio;
+                    const fullScreen = this.fitPhoneGarden(viewport, world);
+                    this.anchorGroundToRatio(viewport, world, this.openingGroundRatio(wantedRatio), !savedCameraVisible || fullScreen);
+                    this._lastViewportSize = this.viewportSize(viewport);
+
+                    if (!persistedState) {
+                        const scrollContainer = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
+                        if (scrollContainer) {
+                            const middle = (scrollContainer.scrollWidth - scrollContainer.clientWidth) / 2;
+                            const cols = scrollContainer.querySelectorAll('.project-column');
+                            const firstCol = cols[0] as HTMLElement | undefined;
+                            const secondCol = cols[1] as HTMLElement | undefined;
+                            const columnStep = firstCol && secondCol
+                                ? secondCol.offsetLeft - firstCol.offsetLeft
+                                : (firstCol?.offsetWidth ?? 0);
+                            scrollContainer.scrollLeft = columnStep > 0 && !this.boardOrigin(scrollContainer)
+                                ? Math.round(middle / columnStep) * columnStep
+                                : middle;
                         }
-
-                        // New saves carry groundRatio. Legacy saves only carry pixel
-                        // translateY, so reject visibly stale top/bottom placements.
-                        const currentRatio = this.groundScreenRatio(viewport);
-                        const wantedRatio = persistedState?.groundRatio ?? currentRatio;
-                        const fullScreen = this.fitPhoneGarden(viewport, world);
-                        this.anchorGroundToRatio(viewport, world, this.openingGroundRatio(wantedRatio), !savedCameraVisible || fullScreen);
-                        this._lastViewportSize = this.viewportSize(viewport);
-
-                        if (!persistedState) {
-                            const scrollContainer = this.contentEl.querySelector<HTMLElement>('.kanban-scroll-container');
-                            if (scrollContainer) {
-                                const middle = (scrollContainer.scrollWidth - scrollContainer.clientWidth) / 2;
-                                const cols = scrollContainer.querySelectorAll('.project-column');
-                                const firstCol = cols[0] as HTMLElement | undefined;
-                                const secondCol = cols[1] as HTMLElement | undefined;
-                                const columnStep = firstCol && secondCol
-                                    ? secondCol.offsetLeft - firstCol.offsetLeft
-                                    : (firstCol?.offsetWidth ?? 0);
-                                scrollContainer.scrollLeft = columnStep > 0 && !this.boardOrigin(scrollContainer)
-                                    ? Math.round(middle / columnStep) * columnStep
-                                    : middle;
-                            }
-                        }
-                        this.saveViewState();
-                    });
-                });
+                    }
+                    this.saveViewState();
+                };
+                // The installed iPhone view already has its physical height at
+                // the swap. Fit it before the first paint so a second render
+                // cannot save the temporary zoom and move the soil on launch.
+                const viewport = this.viewport;
+                if (viewport?.ownerDocument.documentElement.dataset.standalone === 'iphone' && viewport.offsetWidth && viewport.offsetHeight) {
+                    restore();
+                } else {
+                    const win = this.containerEl.ownerDocument.defaultView || window;
+                    win.requestAnimationFrame(() => win.requestAnimationFrame(restore));
+                }
             } else {
                 // Normal re-render: keep the old horizon on the same screen line even
                 // when a taller plant changes the world's sky height.

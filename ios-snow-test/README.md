@@ -16,7 +16,8 @@ Every push to `ios-snow-test` runs the "Build the iOS snow test" workflow. Its r
 holds two downloads:
 
 - `GardenSnowTest-unsigned-ipa-…`: the app with its widget, not signed.
-- `simulator-pictures-…`: ten screenshots of the app in a simulator, a moment apart.
+- `simulator-pictures-…`: a UI test adds the widget to a simulator's Home Screen; screenshots
+  and a short video of that, plus ten screenshots of the app.
 
 Each comes once per macOS image the workflow ran on. Either copy will do.
 
@@ -40,6 +41,7 @@ Say whether the app and the widget differ.
 ## Parts
 
 - `Shared/Snow.swift`: the snow, used by the app and the widget.
+- `UITests/HomeScreenTests.swift`: adds the widget to the simulator's Home Screen for the pictures.
 - `Shared/Fonts/GardenSnowFar1.ttf`, `Far2`, `Mid`, `Near`: seconds 00 to 59 become frames 0 to 29.
 - `Shared/Fonts/GardenSnowBlink.ttf`: a solid block on even seconds, nothing on odd ones.
 - `tools/mkfont.py Shared/Fonts` builds the fonts (needs fontTools). Speeds, density and
